@@ -39,7 +39,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 50981 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54214 $", interfaceVersion = 3, names = {}, urls = {})
 public class WikifeetCom extends PluginForDecrypt {
     public WikifeetCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -97,7 +97,7 @@ public class WikifeetCom extends PluginForDecrypt {
             /* Unsupported URL --> Developer mistake */
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
-        final String json = this.br.getRegex("tdata = (\\{.+\\});").getMatch(0);
+        final String json = this.br.getRegex("tdata = (\\{.+\\});\\s*(</script|tbody)").getMatch(0);
         if (json == null) {
             /* Not an image gallery */
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);

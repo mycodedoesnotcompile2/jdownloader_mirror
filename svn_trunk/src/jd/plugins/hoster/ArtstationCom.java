@@ -15,6 +15,12 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 package jd.plugins.hoster;
 
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.jdownloader.gui.translate._GUI;
+import org.jdownloader.plugins.components.config.ArtstationComConfig;
+import org.jdownloader.plugins.config.PluginJsonConfig;
+import org.jdownloader.plugins.controller.LazyPlugin;
+
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.Cookies;
@@ -29,19 +35,11 @@ import jd.plugins.DownloadLink;
 import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
+import jd.plugins.PluginBrowser;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.utils.net.httpconnection.HTTPConnection;
-import org.appwork.utils.net.httpconnection.SSLSocketStreamOptions;
-import org.appwork.utils.net.httpconnection.SSLSocketStreamOptionsModifier;
-import org.jdownloader.gui.translate._GUI;
-import org.jdownloader.plugins.components.config.ArtstationComConfig;
-import org.jdownloader.plugins.config.PluginJsonConfig;
-import org.jdownloader.plugins.controller.LazyPlugin;
-
-@HostPlugin(revision = "$Revision: 50525 $", interfaceVersion = 3, names = { "artstation.com" }, urls = { "https?://[a-z0-9\\-\\.]+\\.artstation\\.com/p/assets/.+" })
+@HostPlugin(revision = "$Revision: 54214 $", interfaceVersion = 3, names = { "artstation.com" }, urls = { "https?://[a-z0-9\\-\\.]+\\.artstation\\.com/p/assets/.+" })
 public class ArtstationCom extends PluginForHost {
     public ArtstationCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -174,18 +172,7 @@ public class ArtstationCom extends PluginForHost {
 
     @Override
     public Browser createNewBrowserInstance() {
-        final Browser ret = super.createNewBrowserInstance();
-        ret.setSSLSocketStreamOptions(new SSLSocketStreamOptionsModifier() {
-            @Override
-            public SSLSocketStreamOptions modify(SSLSocketStreamOptions sslSocketStreamOptions, HTTPConnection httpConnection) {
-                // may avoid cloudflare
-                sslSocketStreamOptions.getDisabledCipherSuites().clear();
-                sslSocketStreamOptions.getCustomFactorySettings().add("JSSE_TLS1.3_ENABLED");
-                sslSocketStreamOptions.getCustomFactorySettings().add("BC_TLS1.3_ENABLED");
-                return sslSocketStreamOptions;
-            }
-        });
-        return ret;
+        return new PluginBrowser<ArtstationCom>(this, true);
     }
 
     public void login(final Account account, boolean verify) throws Exception {

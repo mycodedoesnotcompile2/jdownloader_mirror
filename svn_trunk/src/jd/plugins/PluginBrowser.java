@@ -12,12 +12,14 @@ import org.appwork.storage.TypeRef;
 import org.appwork.utils.DebugMode;
 import org.appwork.utils.Files;
 import org.appwork.utils.StringUtils;
-import org.appwork.utils.net.HTTPHeader;
 import org.appwork.utils.net.httpconnection.DNSResolver;
+import org.appwork.utils.net.httpconnection.HTTPConnection;
 import org.appwork.utils.net.httpconnection.HTTPConnection.RequestMethod;
 import org.appwork.utils.net.httpconnection.HTTPConnectionImpl;
 import org.appwork.utils.net.httpconnection.HTTPConnectionUtils.IPVERSION;
 import org.appwork.utils.net.httpconnection.HTTPProxy;
+import org.appwork.utils.net.httpconnection.SSLSocketStreamOptions;
+import org.appwork.utils.net.httpconnection.SSLSocketStreamOptionsModifier;
 import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
 import org.jdownloader.controlling.filter.CompiledFiletypeFilter.CompiledFiletypeExtension;
 import org.jdownloader.plugins.controller.LazyPlugin.FEATURE;
@@ -28,6 +30,7 @@ import jd.http.BlockSourceType;
 import jd.http.BlockedTypeInterface;
 import jd.http.Browser;
 import jd.http.Cookies;
+import jd.http.DefaultHTTPHeader;
 import jd.http.Request;
 import jd.http.RequestHeader;
 import jd.http.URLConnectionAdapter;
@@ -41,8 +44,28 @@ public class PluginBrowser<T extends Plugin> extends Browser {
     }
 
     public PluginBrowser(final T plugin) {
+        this(plugin, plugin == null ? false : plugin.getLazy().getLazyPluginClass().getInterfaceVersion() >= 10);
+    }
+
+    public PluginBrowser(final T plugin, final boolean modernFirefoxVersion) {
+        this(plugin, modernFirefoxVersion ? "153.0" : null);
+    }
+
+    public PluginBrowser(final T plugin, final String uaFirefoxVersion) {
         super();
         this.plugin = plugin;
+        if (uaFirefoxVersion != null) {
+            getHeaders().put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_USER_AGENT, Request.getSuggestedUserAgent(uaFirefoxVersion)));
+            setSSLSocketStreamOptions(new SSLSocketStreamOptionsModifier() {
+                @Override
+                public SSLSocketStreamOptions modify(SSLSocketStreamOptions sslSocketStreamOptions, HTTPConnection httpConnection) {
+                    sslSocketStreamOptions.getDisabledCipherSuites().clear();
+                    sslSocketStreamOptions.getCustomFactorySettings().add("JSSE_TLS1.3_ENABLED");
+                    sslSocketStreamOptions.getCustomFactorySettings().add("BC_TLS1.3_ENABLED");
+                    return sslSocketStreamOptions;
+                }
+            });
+        }
     }
 
     @Override
@@ -202,27 +225,31 @@ public class PluginBrowser<T extends Plugin> extends Browser {
                 final DownloadLink link = ((PluginForHost) plugin).getDownloadLink();
                 url = link == null ? null : link.getPluginPatternMatcher();
             } else if (plugin instanceof PluginForDecrypt) {
-                final CrawledLink link = ((PluginForHost) plugin).getCurrentLink();
+                final CrawledLink link = ((PluginForDecrypt) plugin).getCurrentLink();
                 url = link == null ? null : link.getURL();
             }
             final String requestURLFile = request.getURL().getFile();
             if (url != null && StringUtils.equalsIgnoreCase(new URL(url).getFile(), requestURLFile)) {
-                requestHeaders.put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE, "navigate"));
+                requestHeaders.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE, "navigate"));
             }
         }
         if (firefoxVersion >= 120) {
-            if (!isRequestHeaderForAutoCompleteSet(request, "Sec-GPC")) {
-                requestHeaders.put("Sec-GPC", "1");
+            final String Sec_GPC = "Sec-GPC";
+            if (!isRequestHeaderForAutoCompleteSet(request, Sec_GPC)) {
+                requestHeaders.put(new DefaultHTTPHeader(Sec_GPC, "1"));
             }
         }
         if (chromeVersion >= 103) {
-            if (!isRequestHeaderForAutoCompleteSet(request, "sec-ch-ua")) {
-                requestHeaders.put("sec-ch-ua", new SecChUaGenerator().buildChromeSecChUa(chromeVersion));
+            final String sec_ch_ua = "sec-ch-ua";
+            if (!isRequestHeaderForAutoCompleteSet(request, sec_ch_ua)) {
+                requestHeaders.put(new DefaultHTTPHeader(sec_ch_ua, new SecChUaGenerator().buildChromeSecChUa(chromeVersion)));
             }
-            if (!isRequestHeaderForAutoCompleteSet(request, "sec-ch-ua-mobile")) {
-                requestHeaders.put("sec-ch-ua-mobile", "?0");
+            final String sec_ch_ua_mobile = "sec-ch-ua-mobile";
+            if (!isRequestHeaderForAutoCompleteSet(request, sec_ch_ua_mobile)) {
+                requestHeaders.put(new DefaultHTTPHeader(sec_ch_ua_mobile, "?0"));
             }
-            if (!isRequestHeaderForAutoCompleteSet(request, "sec-ch-ua-platform")) {
+            final String sec_ch_ua_platform = "sec-ch-ua-platform";
+            if (!isRequestHeaderForAutoCompleteSet(request, sec_ch_ua_platform)) {
                 final String platform;
                 if (StringUtils.containsIgnoreCase(userAgent, "Windows")) {
                     platform = "Windows";
@@ -233,7 +260,7 @@ public class PluginBrowser<T extends Plugin> extends Browser {
                 } else {
                     platform = "Unknown";
                 }
-                requestHeaders.put("sec-ch-ua-platform", "\"" + platform + "\"");
+                requestHeaders.put(new DefaultHTTPHeader(sec_ch_ua_platform, "\"" + platform + "\""));
             }
         }
         if (!isRequestHeaderForAutoCompleteSet(request, HTTPConstants.HEADER_REQUEST_SEC_FETCH_DEST)) {
@@ -253,13 +280,13 @@ public class PluginBrowser<T extends Plugin> extends Browser {
                     fetchDest = "document";
                 }
             }
-            requestHeaders.put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_SEC_FETCH_DEST, fetchDest));
+            requestHeaders.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_SEC_FETCH_DEST, fetchDest));
         }
         if (!isRequestHeaderForAutoCompleteSet(request, HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE)) {
             if (request.isXHR()) {
-                requestHeaders.put(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE, "cors");
+                requestHeaders.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE, "cors"));
             } else {
-                requestHeaders.put(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE, "cors");
+                requestHeaders.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE, "cors"));
             }
         }
         if (!isRequestHeaderForAutoCompleteSet(request, HTTPConstants.HEADER_REQUEST_SEC_FETCH_SITE)) {
@@ -280,13 +307,13 @@ public class PluginBrowser<T extends Plugin> extends Browser {
             } else {
                 fetchSite = "cross-site";
             }
-            requestHeaders.put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_SEC_FETCH_SITE, fetchSite));
+            requestHeaders.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_SEC_FETCH_SITE, fetchSite));
         }
         if ("navigate".equals(requestHeaders.getValue(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE)) && !isRequestHeaderForAutoCompleteSet(request, HTTPConstants.HEADER_REQUEST_SEC_FETCH_USER)) {
-            requestHeaders.put(HTTPConstants.HEADER_REQUEST_SEC_FETCH_USER, "?1");
+            requestHeaders.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_SEC_FETCH_USER, "?1"));
         }
         if (getBaseRequest() == null && "navigate".equals(requestHeaders.getValue(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE)) && !isRequestHeaderForAutoCompleteSet(request, HTTPConstants.HEADER_REQUEST_UPGRADE_INSECURE_REQUESTS)) {
-            requestHeaders.put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_UPGRADE_INSECURE_REQUESTS, "1"));
+            requestHeaders.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_UPGRADE_INSECURE_REQUESTS, "1"));
         }
     }
 

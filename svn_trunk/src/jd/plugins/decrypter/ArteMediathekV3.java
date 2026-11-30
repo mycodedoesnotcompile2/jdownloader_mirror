@@ -63,7 +63,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.ArteTv;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 54051 $", interfaceVersion = 4, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54215 $", interfaceVersion = 4, names = {}, urls = {})
 public class ArteMediathekV3 extends PluginForDecrypt {
     public ArteMediathekV3(PluginWrapper wrapper) {
         super(wrapper);
@@ -381,7 +381,11 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         final List<Map<String, Object>> streams = (List<Map<String, Object>>) JavaScriptEngineFactory.walkJson(player, "data/attributes/streams");
         final Map<String, Object> error = (Map<String, Object>) JavaScriptEngineFactory.walkJson(player, "data/attributes/error");
         if (streams.isEmpty() && error != null && error.containsKey("code")) {
-            logger.info("Cannot crawl HLS:" + error.get("code") + "|" + error.get("title"));
+            final Object errorCode = error.get("code");
+            if ("ERROR_GEOLOCATION".equals(errorCode)) {
+                throw new DecrypterRetryException(RetryReason.GEO, StringUtils.valueOfOrNull(error.get("title")));
+            }
+            logger.info("Cannot crawl HLS:" + errorCode + "|" + error.get("title"));
         }
         for (final Map<String, Object> stream : streams) {
             final List<Map<String, Object>> versions = (List<Map<String, Object>>) stream.get("versions");

@@ -65,7 +65,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 
-@HostPlugin(revision = "$Revision: 52974 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54216 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XvideosCore extends PluginForHost {
     public XvideosCore(PluginWrapper wrapper) {
         super(wrapper);
@@ -80,6 +80,11 @@ public abstract class XvideosCore extends PluginForHost {
         } else {
             return super.getPluginContentURL(link);
         }
+    }
+
+    @Override
+    public void init() {
+        Browser.setRequestIntervalLimitGlobal(getHost(), 350);
     }
 
     @Override
@@ -405,15 +410,19 @@ public abstract class XvideosCore extends PluginForHost {
         return requestFileInformation(link, account, false);
     }
 
+    protected static Object LOCK = new Object();
+
     public static void disableAutoTranslation(final Plugin plugin, final String host, Browser br) throws IOException {
-        br.getHeaders().put("Accept-Language", "en-gb");
-        final Browser brc = br.cloneBrowser();
-        brc.setFollowRedirects(true);
-        if (brc.getRequest() == null) {
-            brc.getPage("https://www." + host);
+        synchronized (LOCK) {
+            br.getHeaders().put("Accept-Language", "en-gb");
+            final Browser brc = br.cloneBrowser();
+            brc.setFollowRedirects(true);
+            if (brc.getRequest() == null) {
+                brc.getPage("https://www." + host);
+            }
+            brc.getPage("/change-language/en");
+            brc.postPage("/feature-disabled", "featureid=at");
         }
-        brc.getPage("/change-language/en");
-        brc.postPage("/feature-disabled", "featureid=at");
     }
 
     private AvailableStatus requestFileInformation(final DownloadLink link, Account account, final boolean isDownload) throws Exception {

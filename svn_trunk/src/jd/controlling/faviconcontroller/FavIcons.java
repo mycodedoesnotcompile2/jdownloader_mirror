@@ -119,8 +119,8 @@ public class FavIcons {
     private static final long                                RETRY_AFTER_MIN  = TimeUnit.SECONDS.toMillis(2);
     private static final long                                RETRY_AFTER_MAX  = TimeUnit.SECONDS.toMillis(20);
     /*
-     * Hosts are used as file name (see getFavIconFileName) and as theme key. Letters, digits (also non ascii ones of IDN hosts), dot, hyphen
-     * and underscore are enough for every real host and exclude path separators, drive/stream separators (":") and the like.
+     * Hosts are used as file name (see getFavIconFileName) and as theme key. Letters, digits (also non ascii ones of IDN hosts), dot,
+     * hyphen and underscore are enough for every real host and exclude path separators, drive/stream separators (":") and the like.
      */
     private static final Pattern                             VALID_HOST       = Pattern.compile("^[\\p{L}\\p{N}._-]{1,200}$");
     static {
@@ -403,8 +403,8 @@ public class FavIcons {
      * @param checkExisting
      *            true if the caller found no favicon file for the host just before (getFavIcon). The lookup runs without LOCK, so a loader
      *            of another thread may have finished (file written, host removed from QUEUE) in the meantime. In that case no second
-     *            download is started, the existing favicon is returned and the requestors that were queued so far are notified. false for
-     *            a refresh of an existing file, there the file is expected and the download must start.
+     *            download is started, the existing favicon is returned and the requestors that were queued so far are notified. false for a
+     *            refresh of an existing file, there the file is expected and the download must start.
      */
     private static Icon add(final String host, FavIconRequestor requestor, final boolean checkExisting) {
         final LogSource logger = getLogger(host, requestor);
@@ -585,8 +585,8 @@ public class FavIcons {
         if (favicon == null) {
             if (Thread.currentThread().isInterrupted()) {
                 /*
-                 * The loader was interrupted (e.g. on shutdown), so the host was not really tried. Do not remember it as failed, otherwise it
-                 * would not be tried again for RETRY_TIMEOUT. The next getFavIcon call starts a new loader.
+                 * The loader was interrupted (e.g. on shutdown), so the host was not really tried. Do not remember it as failed, otherwise
+                 * it would not be tried again for RETRY_TIMEOUT. The next getFavIcon call starts a new loader.
                  */
                 synchronized (LOCK) {
                     QUEUE.remove(host);
@@ -722,14 +722,11 @@ public class FavIcons {
      * <li>If the file already has exactly the same content (e.g. a favicon refresh of a plugin that always returns the same icon), nothing
      * is written at all.</li>
      * <li>Otherwise the bytes are written to a temporary file in the same directory (file name + ".tmp"), which then replaces the file in
-     * one step (Files.move with REPLACE_EXISTING). IO.secureWrite is not used on purpose: it deletes the target file before renaming, so
-     * the file would be missing for a short moment.</li>
+     * one step. IO.secureWrite is not used on purpose: it deletes the target file before renaming, so the file would be missing for a short
+     * moment.</li>
      * <li>On Windows the replacement fails while another thread has the file open for reading, so it is retried for a short time.</li>
      * </ul>
      * If anything fails, an existing file stays intact and the temporary file is removed. The parent directory must exist.
-     *
-     * TODO: The description above names Files.move with REPLACE_EXISTING, but the code uses IO.renameTo(tmpFile, file, true). Check what
-     * IO.renameTo does (atomic replace or delete + rename) and adjust the description or the code.
      *
      * @return true if the file has been written, false if it was already up to date
      */
@@ -1290,8 +1287,8 @@ public class FavIcons {
 
     /**
      * Returns how long to wait before a request is repeated that was answered with 429 (Too Many Requests): the value of the Retry-After
-     * header in seconds, but at least RETRY_AFTER_MIN and at most RETRY_AFTER_MAX. A missing or unusable header (e.g. a http date or a number
-     * that does not fit into a long) results in RETRY_AFTER_MIN respectively RETRY_AFTER_MAX for a number that is too big.
+     * header in seconds, but at least RETRY_AFTER_MIN and at most RETRY_AFTER_MAX. A missing or unusable header (e.g. a http date or a
+     * number that does not fit into a long) results in RETRY_AFTER_MIN respectively RETRY_AFTER_MAX for a number that is too big.
      */
     private static long getRetryAfterMillis(final URLConnectionAdapter con) {
         final String retryAfter = con == null ? null : con.getHeaderField(HTTPConstants.HEADER_RESPONSE_RETRY_AFTER);

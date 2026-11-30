@@ -22,9 +22,6 @@ import java.util.Map;
 
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
-import org.appwork.utils.net.httpconnection.HTTPConnection;
-import org.appwork.utils.net.httpconnection.SSLSocketStreamOptions;
-import org.appwork.utils.net.httpconnection.SSLSocketStreamOptionsModifier;
 import org.jdownloader.plugins.controller.host.HostPluginController;
 import org.jdownloader.plugins.controller.host.LazyHostPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
@@ -44,13 +41,14 @@ import jd.plugins.DecrypterRetryException.RetryReason;
 import jd.plugins.DownloadLink;
 import jd.plugins.FilePackage;
 import jd.plugins.LinkStatus;
+import jd.plugins.PluginBrowser;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.PluginForHost;
 import jd.plugins.hoster.ArtstationCom;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 48896 $", interfaceVersion = 3, names = { "artstation.com" }, urls = { "https?://(?:www\\.)?artstation\\.com/((?:artist|artwork|marketplace/p/[^^/\\s]+)/[^/\\s]+|(?!about|jobs|contests|blogs|users)[^/\\s]+(/likes)?)" })
+@DecrypterPlugin(revision = "$Revision: 54214 $", interfaceVersion = 3, names = { "artstation.com" }, urls = { "https?://(?:www\\.)?artstation\\.com/((?:artist|artwork|marketplace/p/[^^/\\s]+)/[^/\\s]+|(?!about|jobs|contests|blogs|users)[^/\\s]+(/likes)?)" })
 public class ArtstationComCrawler extends PluginForDecrypt {
     public ArtstationComCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -63,18 +61,7 @@ public class ArtstationComCrawler extends PluginForDecrypt {
 
     @Override
     public Browser createNewBrowserInstance() {
-        final Browser ret = super.createNewBrowserInstance();
-        ret.setSSLSocketStreamOptions(new SSLSocketStreamOptionsModifier() {
-            @Override
-            public SSLSocketStreamOptions modify(SSLSocketStreamOptions sslSocketStreamOptions, HTTPConnection httpConnection) {
-                // may avoid cloudflare
-                sslSocketStreamOptions.getDisabledCipherSuites().clear();
-                sslSocketStreamOptions.getCustomFactorySettings().add("JSSE_TLS1.3_ENABLED");
-                sslSocketStreamOptions.getCustomFactorySettings().add("BC_TLS1.3_ENABLED");
-                return sslSocketStreamOptions;
-            }
-        });
-        return ret;
+        return new PluginBrowser<ArtstationComCrawler>(this, true);
     }
 
     @SuppressWarnings({ "unchecked", "rawtypes" })

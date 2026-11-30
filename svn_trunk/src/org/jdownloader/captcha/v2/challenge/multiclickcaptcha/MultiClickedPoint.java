@@ -1,5 +1,7 @@
 package org.jdownloader.captcha.v2.challenge.multiclickcaptcha;
 
+import java.awt.Point;
+
 import org.appwork.storage.Storable;
 
 public class MultiClickedPoint implements Storable {
@@ -16,6 +18,20 @@ public class MultiClickedPoint implements Storable {
         /* No further validation here on purpose: MultiClickCaptchaChallenge#validateResponse reports the exact reason. */
         this.x = x;
         this.y = y;
+    }
+
+    public MultiClickedPoint(Point... points) {
+        if (points.length == 0) {
+            throw new IllegalArgumentException();
+        }
+        this.x = new int[points.length];
+        this.y = new int[points.length];
+        int index = 0;
+        for (final Point point : points) {
+            x[index] = point.x;
+            y[index] = point.y;
+            index++;
+        }
     }
 
     public int[] getX() {

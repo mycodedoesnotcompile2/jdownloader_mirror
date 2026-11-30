@@ -21,6 +21,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import org.appwork.storage.TypeRef;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.formatter.SizeFormatter;
+
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.Request;
@@ -31,15 +35,12 @@ import jd.plugins.DownloadLink;
 import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
+import jd.plugins.PluginBrowser;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-import org.appwork.storage.TypeRef;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.formatter.SizeFormatter;
-
-@HostPlugin(revision = "$Revision: 53517 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54214 $", interfaceVersion = 3, names = {}, urls = {})
 public class EasyuploadUs extends PluginForHost {
     public EasyuploadUs(PluginWrapper wrapper) {
         super(wrapper);
@@ -47,7 +48,7 @@ public class EasyuploadUs extends PluginForHost {
 
     @Override
     public Browser createNewBrowserInstance() {
-        final Browser br = super.createNewBrowserInstance();
+        final Browser br = new PluginBrowser<EasyuploadUs>(this, true);
         br.setFollowRedirects(true);
         return br;
     }

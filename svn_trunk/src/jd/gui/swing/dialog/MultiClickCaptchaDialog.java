@@ -13,7 +13,6 @@
 //
 //    You should have received a copy of the GNU General Public License
 //    along with this program.  If not, see <http://www.gnu.org/licenses/>.
-
 package jd.gui.swing.dialog;
 
 import java.awt.BasicStroke;
@@ -29,7 +28,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionAdapter;
-import java.util.ArrayList;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import javax.swing.JComponent;
 import javax.swing.JRootPane;
@@ -46,21 +45,19 @@ import org.jdownloader.gui.translate._GUI;
  * This Dialog is used to display a Inputdialog for the captchas
  */
 public class MultiClickCaptchaDialog extends AbstractImageCaptchaDialog<MultiClickedPoint> {
-
     /* Half size of the red X in pixels. */
-    private static final int MARKER_SIZE       = 14;
+    private static final int                  MARKER_SIZE       = 14;
     /* Clicking within this distance (pixels) of a marker removes it. */
-    private static final int MARKER_HIT_RADIUS = 18;
-    private ArrayList<Point> rp = null;
-    private final MultiClickCaptchaChallenge clickChallenge;
-    private ExtTextField counterField;
-
+    private static final int                  MARKER_HIT_RADIUS = 18;
+    private final CopyOnWriteArrayList<Point> rp                = new CopyOnWriteArrayList<Point>();
+    private final MultiClickCaptchaChallenge  clickChallenge;
+    private ExtTextField                      counterField;
     // public ClickCaptchaDialog(final int flag, DialogType type, final DomainInfo DomainInfo, final Image image, final String explain) {
     // this(flag, type, DomainInfo, new Image[] { image }, explain);
     // }
 
     public MultiClickCaptchaDialog(MultiClickCaptchaChallenge captchaChallenge, int flag, DialogType type, DomainInfo domainInfo, Image[] images, String explain) {
-        super(captchaChallenge, flag | Dialog.STYLE_HIDE_ICON,_GUI.T.gui_captchaWindow_askForInput(domainInfo.getTld()), type, domainInfo, explain, images);
+        super(captchaChallenge, flag | Dialog.STYLE_HIDE_ICON, _GUI.T.gui_captchaWindow_askForInput(domainInfo.getTld()), type, domainInfo, explain, images);
         this.clickChallenge = captchaChallenge;
     }
 
@@ -77,16 +74,19 @@ public class MultiClickCaptchaDialog extends AbstractImageCaptchaDialog<MultiCli
         /* okButton exists now, so apply the initial state (0 clicks). */
         updateOkButton();
         iconPanel.addMouseListener(new MouseListener() {
-
             @Override
             public void mouseReleased(MouseEvent e) {
                 final Point existing = getClickAt(e.getPoint());
-                if (existing != null) {
+                if (existing != null && rp.remove(existing)) {
                     /* Click on an existing marker -> remove that click again. */
-                    rp.remove(existing);
                     iconPanel.setCursor(Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR));
                     updateClickCounter();
                     iconPanel.repaint();
+                    return;
+                }
+                final int maxClicks = clickChallenge.getMaxClicks();
+                if (maxClicks > 0 && rp.size() >= maxClicks) {
+                    /* Maximum reached: the user has to remove a click first. */
                     return;
                 }
                 final Point resultPoint = e.getPoint();
@@ -96,14 +96,6 @@ public class MultiClickCaptchaDialog extends AbstractImageCaptchaDialog<MultiCli
                 resultPoint.y *= getScaleFaktor();
                 /* Click points are stored in the coordinates of the original image (the displayed image may be rotated). */
                 final Point originalPoint = toOriginalPoint(resultPoint);
-                if (rp == null) {
-                    rp = new ArrayList<Point>();
-                }
-                final int maxClicks = clickChallenge.getMaxClicks();
-                if (maxClicks > 0 && rp.size() >= maxClicks) {
-                    /* Maximum reached: the user has to remove a click first. */
-                    return;
-                }
                 rp.add(originalPoint);
                 updateClickCounter();
                 iconPanel.repaint();
@@ -145,13 +137,12 @@ public class MultiClickCaptchaDialog extends AbstractImageCaptchaDialog<MultiCli
     /* Placed clicks are an input of the user. */
     @Override
     protected boolean hasUserInput() {
-        final ArrayList<Point> clicks = rp;
-        return clicks != null && !clicks.isEmpty();
+        return !rp.isEmpty();
     }
 
     /** Hotkey: removes the click that was placed last. */
     private void removeLastClick() {
-        if (rp == null || rp.isEmpty()) {
+        if (rp.isEmpty()) {
             return;
         }
         cancel();
@@ -162,7 +153,7 @@ public class MultiClickCaptchaDialog extends AbstractImageCaptchaDialog<MultiCli
 
     /** Hotkey: removes all clicks. */
     private void removeAllClicks() {
-        if (rp == null || rp.isEmpty()) {
+        if (rp.isEmpty()) {
             return;
         }
         cancel();
@@ -178,8 +169,11 @@ public class MultiClickCaptchaDialog extends AbstractImageCaptchaDialog<MultiCli
 
     /** Returns the nearest already placed click whose marker (hit area) contains the given display position, or null. */
     private Point getClickAt(final Point displayPoint) {
-        if (rp == null || rp.isEmpty()) {
+        if (rp.isEmpty()) {
             return null;
+        }
+        if (rp.contains(displayPoint)) {
+            return displayPoint;
         }
         final double scale = getScaleFaktor();
         if (scale <= 0) {
@@ -216,7 +210,7 @@ public class MultiClickCaptchaDialog extends AbstractImageCaptchaDialog<MultiCli
         if (counterField == null) {
             return;
         }
-        final int clicks = rp == null ? 0 : rp.size();
+        final int clicks = rp.size();
         final int maxClicks = clickChallenge.getMaxClicks();
         final int minClicks = clickChallenge.getMinClicks();
         final String counter;
@@ -240,17 +234,17 @@ public class MultiClickCaptchaDialog extends AbstractImageCaptchaDialog<MultiCli
         if (okButton == null) {
             return;
         }
-        final int clicks = rp == null ? 0 : rp.size();
+        final int clicks = rp.size();
         okButton.setEnabled(clicks >= clickChallenge.getMinClicks());
     }
 
     /**
-     * Marks every click with a red X. Click points are stored in image coordinates, so they have to be converted back to the scaled
-     * display coordinates.
+     * Marks every click with a red X. Click points are stored in image coordinates, so they have to be converted back to the scaled display
+     * coordinates.
      */
     @Override
     protected void paintIconComponent(final Graphics g, final int width, final int height, final int xOffset, final int yOffset, final Image scaled) {
-        if (rp == null || rp.isEmpty()) {
+        if (rp.isEmpty()) {
             return;
         }
         final double scale = getScaleFaktor();
@@ -282,21 +276,9 @@ public class MultiClickCaptchaDialog extends AbstractImageCaptchaDialog<MultiCli
 
     @Override
     protected MultiClickedPoint createReturnValue() {
-        if (rp == null) {
+        if (rp.isEmpty()) {
             return null;
         }
-        final MultiClickedPoint mcp = new MultiClickedPoint();
-        final int[] x = new int[rp.size()];
-        final int[] y = new int[rp.size()];
-        int i = 0;
-        for (final Point p : rp) {
-            x[i] = p.x;
-            y[i] = p.y;
-            i++;
-        }
-        mcp.setX(x);
-        mcp.setY(y);
-        return mcp;
+        return new MultiClickedPoint(rp.toArray(new Point[0]));
     }
-
 }

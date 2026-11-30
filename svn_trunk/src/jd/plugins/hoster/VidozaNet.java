@@ -29,8 +29,9 @@ import jd.plugins.Account;
 import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
+import jd.plugins.PluginBrowser;
 
-@HostPlugin(revision = "$Revision: 52939 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54214 $", interfaceVersion = 3, names = {}, urls = {})
 public class VidozaNet extends XFileSharingProBasic {
     public VidozaNet(final PluginWrapper wrapper) {
         super(wrapper);
@@ -46,6 +47,11 @@ public class VidozaNet extends XFileSharingProBasic {
      */
     public static String[] getAnnotationNames() {
         return buildAnnotationNames(getPluginDomains());
+    }
+
+    @Override
+    public Browser createNewBrowserInstance() {
+        return new PluginBrowser<VidozaNet>(this, true);
     }
 
     @Override

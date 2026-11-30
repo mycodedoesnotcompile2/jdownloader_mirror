@@ -280,7 +280,7 @@ public abstract class Request {
         this.setXHR(cloneRequest.isXHR());
     }
 
-    public Request(final URL url)  {
+    public Request(final URL url) {
         this.setURL(url);
         this.setHeaders(this.getDefaultRequestHeader(this.getURL()));
     }
@@ -471,24 +471,20 @@ public abstract class Request {
 
     protected RequestHeader getDefaultRequestHeader(final URL url) {
         final RequestHeader headers = new RequestHeader();
-        headers.put("User-Agent", Request.getSuggestedUserAgent("76.0"));
-        headers.put("Accept", this.getSuggestedAcceptHeader(url));
-        headers.put("Accept-Language", "de,en-gb;q=0.7,en;q=0.3");
+        headers.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_USER_AGENT, Request.getSuggestedUserAgent("76.0")));
+        headers.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_ACCEPT, this.getSuggestedAcceptHeader(url)));
+        headers.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_ACCEPT_LANGUAGE, "de,en-gb;q=0.7,en;q=0.3"));
         if (Application.getJavaVersion() >= Application.JAVA16) {
             /* deflate only java >=1.6 */
             if (this.isBrotliAcceptEncodingEnabled()) {
-                headers.put(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "gzip, deflate, br");
+                headers.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "gzip, deflate, br"));
             } else {
-                headers.put(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "gzip, deflate");
+                headers.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "gzip, deflate"));
             }
         } else {
-            headers.put(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "gzip");
+            headers.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "gzip"));
         }
-        // headers.put("DNT", "1");
-        // headers.put("Connection", "keep-alive");
-        // headers.put("Upgrade-Insecure-Requests", "1");
-        // headers.put("Pragma", "no-cache");
-        headers.put("Cache-Control", "no-cache");
+        headers.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_CACHE_CONTROL, "no-cache"));
         return headers;
     }
 
@@ -726,10 +722,10 @@ public abstract class Request {
 
     public String getHTMLRefresh() {
         String refresh = new Regex(this.getHtmlCode(false), "<meta[^>]*http-equiv\\s*=\\s*(\"|')refresh\\1[^>]*content\\s*=\\s*(\"|')\\d+\\s*;\\s*URL\\s*=[\\s'\"]*(https?://[^\"']+)").getMatch(2);
-        if (refresh==null) {
+        if (refresh == null) {
             return null;
         }
-        refresh=Encoding.htmlOnlyDecode(refresh);
+        refresh = Encoding.htmlOnlyDecode(refresh);
         return refresh;
     }
 

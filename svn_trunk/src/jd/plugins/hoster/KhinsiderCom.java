@@ -19,15 +19,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.utils.net.httpconnection.HTTPConnection;
-import org.appwork.utils.net.httpconnection.SSLSocketStreamOptions;
-import org.appwork.utils.net.httpconnection.SSLSocketStreamOptionsModifier;
-
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.Cookies;
-import jd.http.Request;
 import jd.http.URLConnectionAdapter;
 import jd.nutils.encoding.Encoding;
 import jd.parser.Regex;
@@ -41,12 +35,13 @@ import jd.plugins.DownloadLink;
 import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
+import jd.plugins.PluginBrowser;
 import jd.plugins.PluginDependencies;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.decrypter.KhinsiderComCrawler;
 
-@HostPlugin(revision = "$Revision: 54010 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54214 $", interfaceVersion = 3, names = {}, urls = {})
 @PluginDependencies(dependencies = { KhinsiderComCrawler.class })
 public class KhinsiderCom extends PluginForHost {
     public KhinsiderCom(PluginWrapper wrapper) {
@@ -94,18 +89,7 @@ public class KhinsiderCom extends PluginForHost {
 
     @Override
     public Browser createNewBrowserInstance() {
-        final Browser ret = super.createNewBrowserInstance();
-        // UA (default 76 is being blocked) and TLS matching/probing
-        ret.getHeaders().put(HTTPConstants.HEADER_REQUEST_USER_AGENT, Request.getSuggestedUserAgent("153.0"));
-        ret.setSSLSocketStreamOptions(new SSLSocketStreamOptionsModifier() {
-            @Override
-            public SSLSocketStreamOptions modify(SSLSocketStreamOptions ret, HTTPConnection httpConnection) {
-                ret.getCustomFactorySettings().add("JSSE_TLS1.3_ENABLED");
-                ret.getCustomFactorySettings().add("BC_TLS1.3_ENABLED");
-                return ret;
-            }
-        });
-        return ret;
+        return new PluginBrowser<KhinsiderCom>(this, true);
     }
 
     private String getFID(final DownloadLink link) {
