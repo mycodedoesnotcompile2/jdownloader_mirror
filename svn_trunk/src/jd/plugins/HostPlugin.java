@@ -13,7 +13,6 @@
 //
 //    You should have received a copy of the GNU General Public License
 //    along with this program.  If not, see <http://www.gnu.org/licenses/>.
-
 package jd.plugins;
 
 import java.lang.annotation.ElementType;
@@ -54,7 +53,7 @@ public @interface HostPlugin {
      *
      * @return
      */
-    int interfaceVersion();
+    int interfaceVersion() default 10;
 
     /**
      * The Revision is autoset by SVN. always is revision="$Revision$" and to not forget to set the svn keyword svn:keywords to Revision

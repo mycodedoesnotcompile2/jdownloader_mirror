@@ -25,6 +25,16 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.appwork.storage.TypeRef;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.formatter.TimeFormatter;
+import org.jdownloader.downloader.hls.HLSContent;
+import org.jdownloader.downloader.hls.HLSDownloader;
+import org.jdownloader.downloader.hls.M3U8Playlist;
+import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
+import org.jdownloader.scripting.JavaScriptEngineFactory;
+
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.requests.GetRequest;
@@ -39,14 +49,7 @@ import jd.plugins.PluginBrowser;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-import org.appwork.storage.TypeRef;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.formatter.TimeFormatter;
-import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.plugins.components.hls.HlsContainer;
-import org.jdownloader.scripting.JavaScriptEngineFactory;
-
-@HostPlugin(revision = "$Revision: 51211 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54217 $", interfaceVersion = 3, names = {}, urls = {})
 public class ServusCom extends PluginForHost {
     public ServusCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -83,7 +86,7 @@ public class ServusCom extends PluginForHost {
         for (final String[] domains : pluginDomains) {
             String regex = "https?://(?:www\\.)?" + buildHostsPatternPart(domains) + "/(?:";
             regex += "(?:.*/)?(?:videos|v)/[A-Za-z0-9\\-]+";
-            regex += "|(?:de|at)/p/[^/]+/[A-Za-z0-9\\-]+";
+            regex += "|(?:de|at)/p(?:age)?/[^/]+/[A-Za-z0-9\\-]+";
             regex += ")";
             ret.add(regex);
         }
@@ -101,12 +104,15 @@ public class ServusCom extends PluginForHost {
     }
 
     private String getFID(final DownloadLink link) {
-        final String fid = new Regex(link.getPluginPatternMatcher(), "([A-Za-z0-9\\-]+)$").getMatch(0);
+        String fid = new Regex(link.getPluginPatternMatcher(), "page/([A-Za-z0-9\\-]+)").getMatch(0);
         if (fid != null) {
             return fid.toUpperCase(Locale.ENGLISH);
-        } else {
-            return null;
         }
+        fid = new Regex(link.getPluginPatternMatcher(), "([A-Za-z0-9\\-]+)$").getMatch(0);
+        if (fid != null) {
+            return fid.toUpperCase(Locale.ENGLISH);
+        }
+        return null;
     }
 
     private static Object                  LOCK                                     = new Object();
@@ -143,7 +149,7 @@ public class ServusCom extends PluginForHost {
         String dateFormatted = link.getStringProperty(PROPERTY_DATE_FORMATTED);
         switch (api) {
         case REDBULL_NEW:
-            br.getPage("https://api-player.redbull.com/stv/servus-tv?videoId=" + fid + "&timeZone=Europe/Berlin");
+            br.getPage("https://api-player.redbull.com/tv?videoId=" + fid + "&deviceGroup=group_5&locale=de&tenant=stv&playerMode=modal");
             if (br.getHttpConnection().getResponseCode() == 404) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             }
@@ -157,6 +163,9 @@ public class ServusCom extends PluginForHost {
                 }
             }
             labelGroup = (String) entries.get("labelGroup");
+            if (labelGroup == null) {
+                labelGroup = (String) entries.get("label");
+            }
             break;
         case REDBULL_OLD:
             String authToken = null;
@@ -328,11 +337,10 @@ public class ServusCom extends PluginForHost {
     public void handleFree(final DownloadLink link) throws Exception, PluginException {
         requestFileInformation(link, true);
         String httpstream = null;
-        String hlsMaster = null;
-        HlsContainer hlsbest = null;
+        HlsContainer bestHls = null;
         switch (api) {
-        case REDBULL_NEW:
-            hlsMaster = (String) entries.get("videoUrl");
+        case REDBULL_NEW: {
+            final String hlsMaster = (String) entries.get("videoUrl");
             final String assetType = (String) entries.get("assetType");
             /*
              * Past live-streams can be available as normal/recorded streams so only throw exceptions if additionally, no streaming-URL is
@@ -357,12 +365,9 @@ public class ServusCom extends PluginForHost {
                 /* Unknown playabilityError */
                 throw new PluginException(LinkStatus.ERROR_FATAL, "Stream is not playable: " + playabilityErrors.get(0));
             }
-            final boolean usesHlsWithSplitVideoAudio = true; // https://svn.jdownloader.org/issues/84276
-            if (usesHlsWithSplitVideoAudio) {
-                throw new PluginException(LinkStatus.ERROR_FATAL, "Unsupported HLS with split video/audio");
-            }
             br.getPage(hlsMaster);
-            hlsbest = HlsContainer.findBestVideoByBandwidth(HlsContainer.getHlsQualities(this.br));
+            bestHls = HlsContainer.findBestVideoByBandwidth(HlsContainer.getHlsQualities(this.br));
+        }
             break;
         case REDBULL_OLD:
             /* New */
@@ -393,11 +398,10 @@ public class ServusCom extends PluginForHost {
                         request.getHeaders().put("Origin", "https://www.servustv.com");
                         request.getHeaders().put("Referer", "https://www.servustv.com");
                         brc.getPage(request);
-                        hlsbest = HlsContainer.findBestVideoByBandwidth(HlsContainer.getHlsQualities(brc));
-                        hlsMaster = brc.getURL();
+                        bestHls = HlsContainer.findBestVideoByBandwidth(HlsContainer.getHlsQualities(brc));
                     }
                 }
-                if (hlsbest == null) {
+                if (bestHls == null) {
                     throw new PluginException(LinkStatus.ERROR_FATAL, "GEO-blocked?");
                 }
             }
@@ -435,10 +439,10 @@ public class ServusCom extends PluginForHost {
             if (httpstream == null) {
                 /* 2017-10-04: Only hls available and it is very easy to create the master URL --> Do not access Brightcove stuff at all! */
                 /* Use this to get some more information about the video [in json]: https://www.servus.com/at/p/<videoid>/personalize */
-                hlsMaster = getOldHLSMaster(link);
+                final String hlsMaster = getOldHLSMaster(link);
                 br.getPage(hlsMaster);
-                hlsbest = HlsContainer.findBestVideoByBandwidth(HlsContainer.getHlsQualities(this.br));
-                if (hlsbest == null) {
+                bestHls = HlsContainer.findBestVideoByBandwidth(HlsContainer.getHlsQualities(this.br));
+                if (bestHls == null) {
                     /* No content available --> Probably the user wants to download hasn't aired yet --> Wait and retry later! */
                     throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Sendung wurde noch nicht ausgestrahlt oder GEO-blocked", 60 * 60 * 1000l);
                 }
@@ -450,10 +454,24 @@ public class ServusCom extends PluginForHost {
         br.setRequest(null);
         br.setCurrentURL(link.getPluginPatternMatcher());
         /* 2020-10-21: Prefer HLS downloads as http may only be available in up to 720p while HLS is available in 1080p or higher. */
-        if (hlsbest != null) {
-            final String url_hls = hlsbest.getStreamURL();
+        if (bestHls != null) {
+            final List<M3U8Playlist> m3u8 = bestHls.getM3U8(br.cloneBrowser());
+            if (m3u8.size() != 1) {
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            }
+            final HLSContent hlsContent = new HLSContent(m3u8.get(0));
+            {
+                final MEDIA media = bestHls.findMEDIA(bestHls.getMedia().get(0));
+                final List<M3U8Playlist> audioM3U8 = media.loadM3U8(br.cloneBrowser());
+                if (audioM3U8 == null || audioM3U8.size() != 1) {
+                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                }
+                hlsContent.add(media, audioM3U8.get(0));
+            }
+            final List<HLSContent> hlsContents = new ArrayList<HLSContent>();
+            hlsContents.add(hlsContent);
             checkFFmpeg(link, "Download a HLS Stream");
-            dl = new HLSDownloader(link, br, url_hls);
+            dl = new HLSDownloader(link, br, hlsContents);
             dl.startDownload();
         } else {
             if (httpstream == null) {

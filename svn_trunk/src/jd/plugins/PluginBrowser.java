@@ -218,7 +218,7 @@ public class PluginBrowser<T extends Plugin> extends Browser {
         if (!addSecHeaders) {
             return;
         }
-        if (getBaseRequest() == null && request.getRedirectOrigin() == null && !isRequestHeaderForAutoCompleteSet(request, HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE)) {
+        autoNavigate: if (getBaseRequest() == null && request.getRedirectOrigin() == null && !isRequestHeaderForAutoCompleteSet(request, HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE)) {
             final Plugin plugin = getPlugin();
             String url = null;
             if (plugin instanceof PluginForHost) {
@@ -228,8 +228,17 @@ public class PluginBrowser<T extends Plugin> extends Browser {
                 final CrawledLink link = ((PluginForDecrypt) plugin).getCurrentLink();
                 url = link == null ? null : link.getURL();
             }
+            final URL linkURL;
+            try {
+                if (url == null) {
+                    break autoNavigate;
+                }
+                linkURL = new URL(url);
+            } catch (Exception e) {
+                break autoNavigate;
+            }
             final String requestURLFile = request.getURL().getFile();
-            if (url != null && StringUtils.equalsIgnoreCase(new URL(url).getFile(), requestURLFile)) {
+            if (url != null && StringUtils.equalsIgnoreCase(linkURL.getFile(), requestURLFile)) {
                 requestHeaders.put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE, "navigate"));
             }
         }

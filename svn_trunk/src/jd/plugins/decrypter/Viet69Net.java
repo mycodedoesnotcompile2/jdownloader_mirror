@@ -20,10 +20,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import org.appwork.utils.Regex;
+import org.appwork.utils.StringUtils;
+
 import jd.PluginWrapper;
 import jd.controlling.ProgressController;
 import jd.http.Browser;
 import jd.nutils.encoding.Encoding;
+import jd.parser.html.HTMLSearch;
 import jd.plugins.CryptedLink;
 import jd.plugins.DecrypterPlugin;
 import jd.plugins.DownloadLink;
@@ -31,11 +35,9 @@ import jd.plugins.FilePackage;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
+import jd.plugins.hoster.GenericM3u8;
 
-import org.appwork.utils.Regex;
-import org.appwork.utils.StringUtils;
-
-@DecrypterPlugin(revision = "$Revision: 53556 $", interfaceVersion = 2, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54217 $", interfaceVersion = 2, names = {}, urls = {})
 public class Viet69Net extends PluginForDecrypt {
     public Viet69Net(PluginWrapper wrapper) {
         super(wrapper);
@@ -105,7 +107,14 @@ public class Viet69Net extends PluginForDecrypt {
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
-        final String title = new Regex(contenturl, this.getSupportedLinks()).getMatch(0).replace("-", " ").trim();
+        String title = HTMLSearch.searchMetaTagProperty(br.getRequest(), "og:title");
+        if (title == null) {
+            title = new Regex(contenturl, this.getSupportedLinks()).getMatch(0).replace("-", " ").trim();
+        }
+        if (title != null) {
+            title = title.replaceFirst("\\s*-\\s*Viet69\\s*$", "");
+        }
+        title = Encoding.htmlOnlyDecode(title);
         final String[] videoIDs = br.getRegex("data-video=\"([^\"]+)").getColumn(0);
         if (videoIDs == null || videoIDs.length == 0) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -153,7 +162,12 @@ public class Viet69Net extends PluginForDecrypt {
                 final String[] embedURLs = br2.getRegex("<iframe[^>]*src=\"(https?://[^\"]+)").getColumn(0);
                 if (embedURLs != null && embedURLs.length > 0) {
                     for (final String embedURL : embedURLs) {
-                        ret.add(this.createDownloadlink(embedURL));
+                        final DownloadLink downloadLink = this.createDownloadlink(embedURL);
+                        if (title != null) {
+                            downloadLink.setName(title);
+                            downloadLink.setProperty(GenericM3u8.PRESET_NAME_PROPERTY, title);
+                        }
+                        ret.add(downloadLink);
                     }
                 }
             }

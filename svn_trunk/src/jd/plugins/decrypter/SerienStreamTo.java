@@ -57,7 +57,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 53706 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54217 $", interfaceVersion = 3, names = {}, urls = {})
 public class SerienStreamTo extends PluginForDecrypt {
     @SuppressWarnings("deprecation")
     public SerienStreamTo(final PluginWrapper wrapper) {
@@ -76,8 +76,8 @@ public class SerienStreamTo extends PluginForDecrypt {
      * movies that are part of a series.
      */
     private static final Pattern MOVIES_REGEX                                 = Pattern.compile("([\\w-]+)/filme(/film-(\\d+))?", Pattern.CASE_INSENSITIVE);
-    private static final Pattern TYPE_SERIES_OLD_MOVIES                       = Pattern.compile("/anime/stream/" + MOVIES_REGEX.pattern(), Pattern.CASE_INSENSITIVE);
-    private static final Pattern TYPE_SERIES_OLD                              = Pattern.compile("/anime/stream/" + SERIES_REGEX.pattern(), Pattern.CASE_INSENSITIVE);
+    private static final Pattern TYPE_SERIES_OLD_MOVIES                       = Pattern.compile("/anime/(?:stream/)?" + MOVIES_REGEX.pattern(), Pattern.CASE_INSENSITIVE);
+    private static final Pattern TYPE_SERIES_OLD                              = Pattern.compile("/anime/(?:stream/)?" + SERIES_REGEX.pattern(), Pattern.CASE_INSENSITIVE);
     private static final Pattern TYPE_SERIES_NEW                              = Pattern.compile("/serie/" + SERIES_REGEX.pattern(), Pattern.CASE_INSENSITIVE);
     private static final Pattern TYPE_SINGLE_REDIRECT_OLD                     = Pattern.compile("/redirect/(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern TYPE_SINGLE_REDIRECT_NEW                     = Pattern.compile("/r\\?t=(ey[a-zA-Z0-9_/\\+\\=\\-%]+)", Pattern.CASE_INSENSITIVE);
@@ -86,7 +86,9 @@ public class SerienStreamTo extends PluginForDecrypt {
     public static List<String[]> getPluginDomains() {
         final List<String[]> ret = new ArrayList<String[]>();
         // each entry in List<String[]> will result in one PluginForDecrypt, Plugin.getHost() will return String[0]->main domain
+        /* serienstream domains */
         ret.add(new String[] { "serienstream.to", "serienstream.sx", "s.to", "serienstream.ch", "serienstream.stream", "serienstream.cloud", "serien.sx", "serien.domains", "186.2.175.5" });
+        /* aniworld domains */
         ret.add(new String[] { "aniworld.to", "aniworld.info" });
         return ret;
     }
@@ -198,8 +200,8 @@ public class SerienStreamTo extends PluginForDecrypt {
                  * Screenshot: https://snipboard.io/Bk79ul.jpg/ <br>
                  * TODO: 2026-10-22: ALTCHA is now supported via CaptchaHelperCrawlerPluginAltcha (solved by external captcha solvers, see
                  * CAPTCHA_TYPE.ALTCHA). Implement it here once a test link is available: Analyze the page (challenge URL/JSON, form field
-                 * name, order of Turnstile + ALTCHA), then submit the token returned by
-                 * "new CaptchaHelperCrawlerPluginAltcha(this, br).getToken()" (default form field: AbstractAltchaCaptcha.FORM_FIELD_NAME).
+                 * name, order of Turnstile + ALTCHA), then submit the token returned by "new CaptchaHelperCrawlerPluginAltcha(this,
+                 * br).getToken()" (default form field: AbstractAltchaCaptcha.FORM_FIELD_NAME).
                  */
                 throw new DecrypterRetryException(RetryReason.HOST_RATE_LIMIT, "BLOCKIERT_DURCH_NICHT_UNTERSTÜTZTEN_CAPTCHA_TYP_ALTCAPTCHA", "Bitte lesen: https://board.jdownloader.org/showthread.php?p=556817#post556817");
             }
