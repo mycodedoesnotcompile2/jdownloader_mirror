@@ -17,6 +17,7 @@ package jd.plugins.decrypter;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.regex.Pattern;
 
 import org.appwork.utils.formatter.SizeFormatter;
 import org.jdownloader.plugins.controller.LazyPlugin;
@@ -36,7 +37,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 51847 $", interfaceVersion = 3, names = { "imx.to" }, urls = { "https?://(?:www\\.)?imx\\.to/g/([a-z0-9]+)" })
+@DecrypterPlugin(revision = "$Revision: 54224 $", interfaceVersion = 3, names = { "imx.to" }, urls = { "https?://(?:www\\.)?imx\\.to/g/([a-z0-9]+)" })
 public class ImxToGallery extends PluginForDecrypt {
     public ImxToGallery(PluginWrapper wrapper) {
         super(wrapper);
@@ -59,9 +60,12 @@ public class ImxToGallery extends PluginForDecrypt {
         final String contenturl = param.getCryptedUrl().replaceFirst("(?i)^http://", "https://");
         final String galleryID = new Regex(contenturl, this.getSupportedLinks()).getMatch(0);
         br.getPage(contenturl);
-        String title = br.getRegex("class=\"title\"[^>]*>([^<]+)</div>").getMatch(0);
+        String title = br.getRegex("class\\s*=\\s*\"gal-title\"[^>]*>\\s*(.*?)\\s*</").getMatch(0);
         if (title == null) {
-            title = br.getRegex("<title>IMX\\.to / ([^<>\"]+)</title>").getMatch(0);
+            title = br.getRegex("<title>\\s*([^<>\"]+)\\s*</title>").getMatch(0);
+            if (title != null) {
+                title = title.replaceAll("((\\s*–\\s*)?IMX\\.to(\\s*–\\s*)?)", "");
+            }
         }
         if (title != null) {
             title = Encoding.htmlDecode(title.trim());
@@ -72,8 +76,15 @@ public class ImxToGallery extends PluginForDecrypt {
         } else {
             titleForOfflineItems = galleryID;
         }
-        final String galleryFilesizeStr = br.getRegex("Size\\s*<span [^>]*>([^<]+)</span>").getMatch(0);
-        final String galleryNumberofItemsStr = br.getRegex("Images\\s*<span[^>]*>([0-9,]+)</span>").getMatch(0);
+        final String galSum = br.getRegex("class\\s*=\\s*\"gal-sum\"[^>]*>\\s*(.*?)\\s*</p").getMatch(0);
+        String galleryFilesizeStr = new Regex(galSum, ">\\s*([0-9\\.]+\\s*[TGKMB]+)").getMatch(0);
+        if (galleryFilesizeStr == null) {
+            galleryFilesizeStr = br.getRegex("Size\\s*<span [^>]*>([^<]+)</span>").getMatch(0);
+        }
+        String galleryNumberofItemsStr = new Regex(galSum, "(\\d+)\\s*<[^>]*>\\s*images").getMatch(0);
+        if (galleryNumberofItemsStr == null) {
+            galleryNumberofItemsStr = br.getRegex("Images\\s*<span[^>]*>([0-9,]+)</span>").getMatch(0);
+        }
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         } else if ("0".equals(galleryNumberofItemsStr)) {
@@ -117,7 +128,15 @@ public class ImxToGallery extends PluginForDecrypt {
                 }
                 final DownloadLink img = createDownloadlink("https://" + getHost() + "/i/" + imageID);
                 img._setFilePackage(fp);
-                img.setName(imageID + ".jpg");
+                String fileName = br.getRegex(Pattern.quote(imageID) + "\"[^>]*title\\s*=\\s*\"(.*?)\"").getMatch(0);
+                if (fileName != null) {
+                    fileName = Encoding.htmlOnlyDecode(fileName);
+                }
+                if (fileName == null) {
+                    fileName = imageID;
+                }
+                fileName = correctOrApplyFileNameExtension(fileName, ".jpg", null);
+                img.setName(fileName);
                 if (ret.isEmpty() && imageIDs.length == 1 && galleryFilesizeBytes != -1) {
                     /* Single image in gallery -> Set filesize of gallery as size of single item. */
                     img.setDownloadSize(galleryFilesizeBytes);

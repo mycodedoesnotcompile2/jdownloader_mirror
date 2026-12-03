@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Random;
+import java.util.WeakHashMap;
 import java.util.regex.Pattern;
 
 import org.appwork.net.protocol.http.HTTPConstants;
@@ -69,7 +70,7 @@ import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 import jd.plugins.components.UserAgents;
 
-@HostPlugin(revision = "$Revision: 54070 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54222 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class YetiShareCore extends antiDDoSForHost {
     public YetiShareCore(PluginWrapper wrapper) {
         super(wrapper);
@@ -1948,7 +1949,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
                 account.clearCookies("");
             }
             logger.info("Performing full login");
-            getPage(this.getProtocol(null) + this.getHost());
+            getPage(this.getProtocol(null) + appendWWWIfRequired(this.getHost()));
             /* This is crucial!! */
             this.parseAndSetYetiShareVersion(br, account);
             getPage(getAccountNameSpaceLogin(account));
@@ -2021,7 +2022,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
     /** Sets given cookies and checks if we can login with them. */
     protected boolean verifyCookies(final Browser br, final Account account, final Cookies cookies) throws Exception {
         br.setCookies(this.getHost(), cookies);
-        getPage(br, this.getProtocol(br.getURL()) + this.getHost());
+        getPage(br, this.getProtocol(br.getURL()) + appendWWWIfRequired(getHost()));
         /* This is crucial!! */
         this.parseAndSetYetiShareVersion(br, account);
         getPage(br, this.getMainPage(br.getURL()) + this.getAccountNameSpaceUpgrade(account));
@@ -2144,6 +2145,10 @@ public abstract class YetiShareCore extends antiDDoSForHost {
      */
     protected AccountInfo fetchAccountInfoWebsiteAPI(final Browser brc, final Account account) {
         try {
+            if (Boolean.FALSE.equals(getAccountInfo(account, API_POSSIBLE))) {
+                logger.info("skip API accountcheck");
+                return null;
+            }
             synchronized (account) {
                 this.getPage(brc, getAccountNameSpaceEditAccount(account));
                 String key1 = null;
@@ -2388,6 +2393,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
     protected static final String PROPERTY_API_KEY1                  = "API_KEY1";
     protected static final String PROPERTY_API_KEY2                  = "API_KEY2";
     protected static final String API_LOGIN_HAS_BEEN_SUCCESSFUL_ONCE = "API_LOGIN_HAS_BEEN_SUCCESSFUL_ONCE";
+    protected static final String API_POSSIBLE                       = "API_POSSIBLE";
 
     /**
      * If enabled, this plugin will only accept API login credentials (key1 and key2) instead of username and password for login. </br>
@@ -2462,7 +2468,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
     }
 
     protected String getAPIBase() {
-        return "https://" + this.getHost() + "/api/v2";
+        return "https://" + appendWWWIfRequired(getHost()) + "/api/v2";
     }
 
     /** Only use this for hosts for which we're using the API only without making use of their website! */
@@ -2653,6 +2659,9 @@ public abstract class YetiShareCore extends antiDDoSForHost {
          */
         final Map<String, Object> authorizationResponse = (Map<String, Object>) checkErrorsAPI(br, null, account);
         final Map<String, Object> authorizationData = (Map<String, Object>) authorizationResponse.get("data");
+        if (authorizationData == null) {
+            throw new AccountInvalidException("Authorization API broken?");
+        }
         final String accessToken = authorizationData.get("access_token").toString();
         final String accountIDStr = authorizationData.get("account_id").toString();
         /*
@@ -2793,6 +2802,29 @@ public abstract class YetiShareCore extends antiDDoSForHost {
         dl.startDownload();
     }
 
+    protected static WeakHashMap<Account, Map<String, Object>> ACCOUNT_INFO_MAP = new WeakHashMap<Account, Map<String, Object>>();
+
+    protected Object getAccountInfo(Account account, final String key) {
+        synchronized (ACCOUNT_INFO_MAP) {
+            final Map<String, Object> map = ACCOUNT_INFO_MAP.get(account);
+            if (map == null) {
+                return null;
+            }
+            return map.get(key);
+        }
+    }
+
+    protected Object setAccountInfo(Account account, final String key, final Object value) {
+        synchronized (ACCOUNT_INFO_MAP) {
+            Map<String, Object> map = ACCOUNT_INFO_MAP.get(account);
+            if (map == null) {
+                map = new HashMap<String, Object>();
+                ACCOUNT_INFO_MAP.put(account, map);
+            }
+            return map.put(key, value);
+        }
+    }
+
     /**
      * Handles API errormessages. </br>
      * We usually can't use this API for downloading thus all Exceptions will be account related (as of 2021-04-22)
@@ -2809,13 +2841,27 @@ public abstract class YetiShareCore extends antiDDoSForHost {
             /* No error */
             return entries;
         }
-        final Object statusO = entries.get("_status");
+        Object statusO = entries.get("_status");
+        if (statusO == null) {
+            /*
+             * {"status":"error",
+             * "response":"Your account level does not have access to the file upload API. Please contact site support for more information."
+             * ,"_datetime":"2026-12-01 20:29:55"}
+             *
+             * {"status":"error",
+             * "response":"Could not authenticate user. The key pair may be invalid or your account may be locked from too many failed logins."
+             * ,"_datetime":"2026-12-01 19:42:07"}
+             */
+            statusO = entries.get("status");
+        }
         if (statusO != null) {
             /* Collection of newer json errormessages */
             /*
              * { "response":
              * "Your account level does not have access to the file upload API. Please contact site support for more information.",
              * "_status": "error", "_datetime": "2021-04-01 11:04:23"}
+             *
+             *
              */
             /*
              * 2021-04-22: {"response":"Could not validate access_token, please reauthenticate or try again.","_status":"error",
@@ -2827,9 +2873,12 @@ public abstract class YetiShareCore extends antiDDoSForHost {
                 if (StringUtils.isEmpty(errorMsg)) {
                     /* This should never happen */
                     throw new AccountUnavailableException("Unknown API error", 10 * 60 * 1000l);
+                } else if (StringUtils.containsIgnoreCase(errorMsg, "Could not authenticate user")) {
+                    throw new AccountInvalidException(errorMsg);
                 } else if (errorMsg.equalsIgnoreCase("Could not find file based on file_id.")) {
                     throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
                 } else if (errorMsg.equalsIgnoreCase("Your account level does not have access to the file upload API. Please contact site support for more information.")) {
+                    setAccountInfo(account, API_POSSIBLE, false);
                     throw new AccountInvalidException("API cannot be used with this account");
                 } else {
                     logger.info("API returned errormessage: " + errorMsg);

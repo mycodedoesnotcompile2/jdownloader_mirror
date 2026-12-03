@@ -2,11 +2,13 @@ package jd.plugins.decrypter;
 
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Random;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.utils.Files;
 import org.appwork.utils.Regex;
 import org.appwork.utils.encoding.Base64;
@@ -16,6 +18,7 @@ import org.jdownloader.controlling.filter.CompiledFiletypeFilter.ExtensionsFilte
 import jd.PluginWrapper;
 import jd.controlling.ProgressController;
 import jd.http.Browser;
+import jd.http.Request;
 import jd.plugins.CryptedLink;
 import jd.plugins.DecrypterPlugin;
 import jd.plugins.DownloadLink;
@@ -24,7 +27,7 @@ import jd.plugins.PluginBrowser;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 54214 $", interfaceVersion = 2, names = { "stream-mdh.co" }, urls = { "https?://(?:www\\.)?stream-mdh.co/(view|video)/.*?/.+" })
+@DecrypterPlugin(revision = "$Revision: 54222 $", interfaceVersion = 2, names = { "stream-mdh.co" }, urls = { "https?://(?:www\\.)?stream-mdh.co/(view|video)/.*?/.+" })
 public class StreamMdh extends PluginForDecrypt {
     public StreamMdh(PluginWrapper wrapper) {
         super(wrapper);
@@ -32,7 +35,9 @@ public class StreamMdh extends PluginForDecrypt {
 
     @Override
     public Browser createNewBrowserInstance() {
-        return new PluginBrowser<StreamMdh>(this, true);
+        final Browser ret = new PluginBrowser<StreamMdh>(this, true);
+        ret.getHeaders().put(HTTPConstants.HEADER_REQUEST_USER_AGENT, Request.getSuggestedUserAgent((new Random().nextInt(163 - 155 + 1) + 155) + ".0"));
+        return ret;
     }
 
     @Override

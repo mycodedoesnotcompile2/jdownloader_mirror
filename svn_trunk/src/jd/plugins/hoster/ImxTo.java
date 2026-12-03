@@ -35,7 +35,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 53792 $", interfaceVersion = 2, names = { "imx.to" }, urls = { "https?://(?:\\w+\\.)?imx\\.to/((?:u/)?(?:i|t)/\\d+/\\d+/\\d+/([a-z0-9]+)\\.[a-z]+|(?:i/|img\\-)[a-z0-9]+)" })
+@HostPlugin(revision = "$Revision: 54222 $", interfaceVersion = 2, names = { "imx.to" }, urls = { "https?://(?:\\w+\\.)?imx\\.to/((?:u/)?(?:i|t)/\\d+/\\d+/\\d+/([a-z0-9]+)\\.[a-z]+|(?:i/|img\\-)[a-z0-9]+)" })
 public class ImxTo extends PluginForHost {
     private static final String PROPERTY_DIRECTURL = "directurl";
     private static final String EXT_DEFAULT        = ".jpg";
@@ -150,6 +150,9 @@ public class ImxTo extends PluginForHost {
 
     private void getAndSetFileInfo(final DownloadLink link) {
         String filename = br.getRegex("<title>\\s*IMX\\.to\\s*/\\s*([^<>\"]+)\\s*</title>").getMatch(0);
+        if (filename == null) {
+            filename = br.getRegex("class\\s*=\\s*\"img-title\"[^>]*>\\s*(.*?)\\s*</").getMatch(0);
+        }
         if (filename != null) {
             filename = Encoding.htmlDecode(filename).trim();
             filename = this.applyFilenameExtension(filename, EXT_DEFAULT);
@@ -157,13 +160,19 @@ public class ImxTo extends PluginForHost {
         } else {
             logger.warning("Failed to find filename");
         }
-        final String filesize = br.getRegex("FILESIZE\\s*<span[^>]*>([^<]+)</span>").getMatch(0);
+        String filesize = br.getRegex(">\\s*File size\\s*<[^>]*>\\s*([^<]+)\\s*<").getMatch(0);
+        if (filesize == null) {
+            filesize = br.getRegex("FILESIZE\\s*<span[^>]*>([^<]+)</span>").getMatch(0);
+        }
         if (filesize != null) {
             link.setDownloadSize(SizeFormatter.getSize(filesize));
         } else {
             logger.warning("Failed to find filesize");
         }
-        final String md5hash = br.getRegex("HASH\\s*<span[^>]*>([^<]+)</span>").getMatch(0);
+        String md5hash = br.getRegex(">\\s*Hash\\s*<[^>]*>\\s*([0-9a-f]+)\\s*<").getMatch(0);
+        if (md5hash == null) {
+            md5hash = br.getRegex("HASH\\s*<span[^>]*>([^<]+)</span>").getMatch(0);
+        }
         if (md5hash != null) {
             link.setMD5Hash(md5hash);
         }

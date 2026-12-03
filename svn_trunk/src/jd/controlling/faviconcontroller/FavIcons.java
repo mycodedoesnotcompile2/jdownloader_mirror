@@ -123,6 +123,7 @@ public class FavIcons {
      * hyphen and underscore are enough for every real host and exclude path separators, drive/stream separators (":") and the like.
      */
     private static final Pattern                             VALID_HOST       = Pattern.compile("^[\\p{L}\\p{N}._-]{1,200}$");
+    private static final Icon                                ICON_ERROR       = new AbstractIcon(IconKey.ICON_ERROR, 16);
     static {
         int maxThreads = Math.max(CONFIG.getMaxThreads(), 1);
         int keepAlive = Math.max(CONFIG.getThreadKeepAlive(), 100);
@@ -206,14 +207,14 @@ public class FavIcons {
 
     public static Icon getFavIcon(String host, FavIconRequestor requestor, final boolean updatePermission) {
         if (host == null) {
-            return null;
+            return ICON_ERROR;
         }
         if (!VALID_HOST.matcher(host).matches()) {
             /*
              * The host would be used as file name and theme key. A host with e.g. path separators or ":" must never reach the file system
              * (path traversal, NTFS alternate data streams on Windows), so there is no favicon for it.
              */
-            return null;
+            return ICON_ERROR;
         }
         /*
          * check if we already have a favicon? The lookup does file system calls and does not touch shared state, so it runs outside LOCK.
@@ -852,7 +853,7 @@ public class FavIcons {
         } catch (Throwable e) {
             logger.log(e);
             if (ImageProvider.isBuggyFontEnvironment(e)) {
-                return IconIO.toBufferedImage(new AbstractIcon(IconKey.ICON_ERROR, 16));
+                return IconIO.toBufferedImage(ICON_ERROR);
             }
             throw new RuntimeException(e);
         } finally {

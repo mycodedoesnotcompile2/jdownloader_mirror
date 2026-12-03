@@ -22,6 +22,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -49,7 +50,7 @@ import jd.plugins.PluginBrowser;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54217 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54225 $", interfaceVersion = 3, names = {}, urls = {})
 public class ServusCom extends PluginForHost {
     public ServusCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -149,7 +150,7 @@ public class ServusCom extends PluginForHost {
         String dateFormatted = link.getStringProperty(PROPERTY_DATE_FORMATTED);
         switch (api) {
         case REDBULL_NEW:
-            br.getPage("https://api-player.redbull.com/tv?videoId=" + fid + "&deviceGroup=group_5&locale=de&tenant=stv&playerMode=modal");
+            br.getPage("https://api-player.redbull.com/tv?videoId=" + fid + "&deviceGroup=group_5&locale=at&tenant=stv&playerMode=modal");
             if (br.getHttpConnection().getResponseCode() == 404) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             }
@@ -340,19 +341,28 @@ public class ServusCom extends PluginForHost {
         HlsContainer bestHls = null;
         switch (api) {
         case REDBULL_NEW: {
-            final String hlsMaster = (String) entries.get("videoUrl");
+            String hlsMaster = (String) entries.get("videoUrl");
             final String assetType = (String) entries.get("assetType");
-            /*
-             * Past live-streams can be available as normal/recorded streams so only throw exceptions if additionally, no streaming-URL is
-             * available!
-             */
-            if (StringUtils.equalsIgnoreCase(assetType, "live") && StringUtils.isEmpty(hlsMaster)) {
-                throw new PluginException(LinkStatus.ERROR_FATAL, "Livestreams are not supported");
+            final String videoMediaType = (String) entries.get("videoMediaType");
+            if ("application/dash+xml".equals(videoMediaType)) {
+                throw new PluginException(LinkStatus.ERROR_FATAL, "Stream format is not supported");
+            }
+            if (StringUtils.isEmpty(hlsMaster)) {
+                if (StringUtils.equalsIgnoreCase(assetType, "live")) {
+                    /*
+                     * Past live-streams can be available as normal/recorded streams so only throw exceptions if additionally, no
+                     * streaming-URL is available!
+                     */
+                    throw new PluginException(LinkStatus.ERROR_FATAL, "Livestreams are not supported");
+                }
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
             final List<String> playabilityErrors = (List<String>) entries.get("playabilityErrors");
             if (playabilityErrors != null && !playabilityErrors.isEmpty()) {
                 for (final String playabilityError : playabilityErrors) {
-                    if (playabilityError.equals("NOT_YET_AVAILABLE")) {
+                    if (playabilityError.endsWith("GEO_BLOCKED")) {
+                        throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Stream is not available in your region", TimeUnit.DAYS.toMillis(1));
+                    } else if (playabilityError.equals("NOT_YET_AVAILABLE")) {
                         throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Stream is not yet available");
                     } else if (playabilityError.equals("DATE_RANGE_UNKNOWN")) {
                         throw new PluginException(LinkStatus.ERROR_FATAL, "Content expired and is not playable anymore");
