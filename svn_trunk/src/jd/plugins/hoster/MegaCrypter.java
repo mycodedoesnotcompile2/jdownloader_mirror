@@ -39,11 +39,11 @@ import jd.plugins.PluginProgress;
 import jd.plugins.components.PluginJSonUtils;
 import jd.utils.locale.JDL;
 
-@HostPlugin(revision = "$Revision: 47665 $", interfaceVersion = 3, names = { "megacrypter.noestasinvitado.com" }, urls = { "https?://(?:www\\.)?(megacrypter\\.noestasinvitado\\.com)/(!|%21)[A-Za-z0-9\\-_\\!%]+" })
+@HostPlugin(revision = "$Revision: 54227 $", interfaceVersion = 3, names = { "megacrypter.noestasinvitado.com" }, urls = { "https?://(?:www\\.)?(megacrypter\\.noestasinvitado\\.com)/(!|%21)[A-Za-z0-9\\-_\\!%]+" })
 public class MegaCrypter extends antiDDoSForHost {
     @Override
     public String[] siteSupportedNames() {
-        return new String[] { "megacrypter.noestasinvitado.com" };
+        return new String[] { "megacrypter.noestasinvitado.com", "noestasinvitado.com" };
     }
 
     // note: hosts removed due to be down.

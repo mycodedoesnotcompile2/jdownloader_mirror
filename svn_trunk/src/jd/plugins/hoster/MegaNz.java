@@ -55,8 +55,10 @@ import org.appwork.storage.TypeRef;
 import org.appwork.storage.config.JsonConfig;
 import org.appwork.uio.InputDialogInterface;
 import org.appwork.uio.UIOManager;
+import org.appwork.utils.ByteArrayUtils;
 import org.appwork.utils.DebugMode;
 import org.appwork.utils.Exceptions;
+import org.appwork.utils.Hash;
 import org.appwork.utils.JDK8BufferHelper;
 import org.appwork.utils.JVMVersion;
 import org.appwork.utils.Regex;
@@ -81,6 +83,7 @@ import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.images.AbstractIcon;
 import org.jdownloader.plugins.PluginTaskID;
 import org.jdownloader.plugins.components.config.MegaNzConfig;
+import org.jdownloader.plugins.components.config.MegaNzConfig.ActionOnMacError;
 import org.jdownloader.plugins.components.config.MegaNzConfig.InvalidOrMissingDecryptionKeyAction;
 import org.jdownloader.plugins.components.config.MegaNzConfig.LimitMode;
 import org.jdownloader.plugins.controller.LazyPlugin;
@@ -118,11 +121,12 @@ import jd.plugins.download.Downloadable;
 import jd.plugins.download.HashInfo;
 import jd.plugins.download.HashResult;
 
-@HostPlugin(revision = "$Revision: 54174 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54229 $", interfaceVersion = 2, names = {}, urls = {})
 public class MegaNz extends PluginForHost implements ShutdownVetoListener {
-    private final String       USED_PLUGIN = "usedPlugin";
-    private final String       encrypted   = ".encrypted";
-    public final static String MAIN_DOMAIN = "mega.nz";
+    private final String       USED_PLUGIN    = "usedPlugin";
+    private final String       LAST_MAC_ERROR = "LAST_MAC_ERROR";
+    private final String       encrypted      = ".encrypted";
+    public final static String MAIN_DOMAIN    = "mega.nz";
 
     public MegaNz(PluginWrapper wrapper) {
         super(wrapper);
@@ -1805,15 +1809,49 @@ public class MegaNz extends PluginForHost implements ShutdownVetoListener {
                                 }
                                 cos.close();
                                 final byte[] calcMac = macCalc.finish();
-                                if (!Arrays.equals(expMac, calcMac)) {
+                                macError: if (!Arrays.equals(expMac, calcMac)) {
+                                    final String retryLoopPrevention = Hash.getSHA256(ByteArrayUtils.concat(expMac, calcMac));
                                     /*
                                      * The encrypted file is corrupt (or the key is wrong). Delete it and reset the progress: Otherwise the
                                      * next attempt would find a complete encrypted file, skip the download, decrypt it again and fail again
                                      * forever.
                                      */
-                                    logger.info("MAC check failed -> Deleting encrypted file and resetting progress: " + src);
-                                    deleteSrc = true;
-                                    throw new PluginException(LinkStatus.ERROR_DOWNLOAD_FAILED, "MAC check failed");
+                                    try {
+                                        ActionOnMacError macErrorAction = getMegaNzConfig().getActionOnMacError().getAction();
+                                        switch (macErrorAction) {
+                                        case RETRY_FAIL_KEEP:
+                                        case RETRY_FAIL_DELETE:
+                                            if (retryLoopPrevention.equals(link.getProperty(LAST_MAC_ERROR))) {
+                                                logger.info("Mac check failed: -> same wrong mac, break retry=" + macErrorAction.name());
+                                                macErrorAction = macErrorAction.getNextAction();
+                                                /* next switch case */
+                                                break;
+                                            }
+                                            logger.info("MAC check failed -> Deleting encrypted file and resetting progress: " + src);
+                                            deleteSrc = true;
+                                            throw new PluginException(LinkStatus.ERROR_RETRY, "MAC check failed:retry=" + macErrorAction.name());
+                                        default:
+                                            /* next switch case */
+                                            break;
+                                        }
+                                        switch (macErrorAction) {
+                                        case IGNORE:
+                                            logger.info("Mac check failed -> ignore");
+                                            break macError;
+                                        case FAIL_AND_KEEP:
+                                            logger.info("MAC check failed -> keeping encrypted file: " + src);
+                                            deleteSrc = false;
+                                            throw new PluginException(LinkStatus.ERROR_FATAL, "MAC check failed");
+                                        case FAIL_AND_DELETE:
+                                            logger.info("MAC check failed -> Deleting encrypted file and resetting progress: " + src);
+                                            deleteSrc = true;
+                                            throw new PluginException(LinkStatus.ERROR_DOWNLOAD_FAILED, "MAC check failed");
+                                        default:
+                                            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Fixme:" + macErrorAction);
+                                        }
+                                    } finally {
+                                        link.setProperty(LAST_MAC_ERROR, retryLoopPrevention);
+                                    }
                                 }
                                 if (os instanceof DigestOutputStream) {
                                     final DigestOutputStream dos = (DigestOutputStream) os;
@@ -2047,8 +2085,20 @@ public class MegaNz extends PluginForHost implements ShutdownVetoListener {
         }
     }
 
+    @Override
+    public void clean() {
+        config = null;
+        super.clean();
+    }
+
+    private MegaNzConfig config = null;
+
     private MegaNzConfig getMegaNzConfig() {
-        return get(getConfigInterface());
+        final MegaNzConfig config = this.config;
+        if (config != null) {
+            return config;
+        }
+        return this.config = get(getConfigInterface());
     }
 
     @Override
@@ -2156,6 +2206,7 @@ public class MegaNz extends PluginForHost implements ShutdownVetoListener {
     public void resetDownloadlink(final DownloadLink link) {
         if (link != null) {
             link.removeProperty(USED_PLUGIN);
+            link.removeProperty(LAST_MAC_ERROR);
         }
     }
 

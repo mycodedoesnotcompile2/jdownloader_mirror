@@ -95,7 +95,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-@HostPlugin(revision = "$Revision: 54196 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54227 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XFileSharingProBasic extends antiDDoSForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
@@ -999,7 +999,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             return true;
         }
         final String prefix = ">\\s*([*-]\\s*)?";
-        if (br.containsHTML("No such file")) {
+        if (br.containsHTML("^\\s*No such file\\s*$")) {
             return true;
         } else if (br.containsHTML(prefix + "File Not Found\\s*<")) {
             return true;
@@ -1007,7 +1007,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             return true;
         } else if (br.containsHTML(prefix + "The file was (removed|deleted) by")) {
             return true;
-        } else if (br.containsHTML(">[^<>]*Reason for deletion:?") || br.containsHTML(prefix + "File has been removed due to copyright issues\\s*<")) {
+        } else if (br.containsHTML(">[^<>:\"]*Reason for deletion:?") || br.containsHTML(prefix + "File has been removed due to copyright issues\\s*<")) {
             // DDownload with emoji: <strong>🗑️ Reason for deletion</strong>
             return true;
         } else if (br.containsHTML(prefix + "The file expired")) {
@@ -1599,6 +1599,9 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     }
 
     public AvailableStatus requestFileInformationWebsite(final DownloadLink link, final Account account) throws Exception {
+        if (isXFileSharingProVersion5(link)) {
+            return requestFileInformationWebsiteXFS5(link, account);
+        }
         final URL_TYPE urltype = this.getURLType(link);
         if (isXFSOld(urltype)) {
             return requestFileInformationWebsiteXFSOld(link, account);
@@ -1606,6 +1609,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             /* New XFS handling */
             return requestFileInformationWebsiteXFSNew(link, account);
         }
+    }
+
+    protected AvailableStatus requestFileInformationWebsiteXFS5(DownloadLink link, Account account) throws Exception {
+        return null;
     }
 
     protected String removeHostNameFromFilename(final String filename) {
@@ -1909,9 +1916,9 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                     }
                 };
                 /*
-                 * TODO: "filename" is reassigned for every textarea below, also with null. If textareas exist but none of the regexes match,
-                 * "fileNames" stays empty and "filename" ends up null, which discards the filename found before (fname/dfilename). Use a
-                 * local variable inside the loop and only assign "filename" if "fileNames" is not empty.
+                 * TODO: "filename" is reassigned for every textarea below, also with null. If textareas exist but none of the regexes
+                 * match, "fileNames" stays empty and "filename" ends up null, which discards the filename found before (fname/dfilename).
+                 * Use a local variable inside the loop and only assign "filename" if "fileNames" is not empty.
                  */
                 for (final String textarea : textareas) {
                     /* Filename from URL */
@@ -2089,6 +2096,11 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         /* MD5 is only available in very very rare cases! 2024-07-23: Removed this */
         // fileInfo[2] = new Regex(html, "(?i)<b>\\s*MD5.*?</b>.*?nowrap>\\s*(.*?)\\s*<").getMatch(0);
         return fileInfo;
+    }
+
+    protected boolean isXFileSharingProVersion5(final DownloadLink link) {
+        /* TODO: try to auto detect this */
+        return false;
     }
 
     protected String scanGenericFileSize(final String html) {
@@ -3586,10 +3598,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
      * Referer behavior of the Browser (see Browser.getRefererURL / Browser.setReferrer): the value is set on the request
      * (request.getHeaders()) or for the next request (br.getHeaders()) and has priority over the current page, but not for requests that
      * follow a redirect. The default referrer policy (STRICT_ORIGIN_WHEN_CROSS_ORIGIN) compares the current page with the target: once the
-     * browser is on this host, the value (also of another website) is same origin and sent in full. On the first request of a fresh
-     * browser there is no current page, then the value itself is compared with the target: a value of another website is cross-origin and
-     * only its origin is sent (not sent at all for an https value to an http target). Setting UNSAFE_URL is intentionally not done, it would
-     * apply to the whole browser and also send full URLs to other domains (e.g. download servers).
+     * browser is on this host, the value (also of another website) is same origin and sent in full. On the first request of a fresh browser
+     * there is no current page, then the value itself is compared with the target: a value of another website is cross-origin and only its
+     * origin is sent (not sent at all for an https value to an http target). Setting UNSAFE_URL is intentionally not done, it would apply
+     * to the whole browser and also send full URLs to other domains (e.g. download servers).
      */
     protected String getReferer(final DownloadLink link) {
         final String downloadPassword = link.getDownloadPassword();
@@ -5126,6 +5138,14 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
              * "<p style="direction: ltr; display: inline-block;">1 year, 352 days, 22 hours, 36 minutes, 45 seconds</p>"
              */
             expireSecond = new Regex(preciseExpireHTML, Pattern.compile(">\\s*(\\d+ years?, )?(\\d+ days?, )?(\\d+ hours?, )?(\\d+ minutes?, )?\\d+ seconds\\s*<", Pattern.CASE_INSENSITIVE)).getMatch(-1);
+            if (expireSecond == null) {
+                /*
+                 * takefile.link
+                 *
+                 * <div class="d2-exp" id="d2-exp" data-src="10 days, 10 hours, 10 minutes, 10 seconds" style="display:none">
+                 */
+                expireSecond = new Regex(preciseExpireHTML, Pattern.compile("data-src\\s*=\\s*\"(\\s*(\\d+ years?, )?(\\d+ days?, )?(\\d+ hours?, )?(\\d+ minutes?, )?\\d+ seconds\\s*)\"", Pattern.CASE_INSENSITIVE)).getMatch(0);
+            }
         }
         if (StringUtils.isEmpty(expireSecond) && !allHTML && !StringUtils.isEmpty(preciseExpireHTML)) {
             /*
@@ -5318,6 +5338,17 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
 
     protected String regExTrafficMax(final Browser br) {
         final String src = this.getCorrectBR(br);
+        {
+            /*
+             * takefile.link
+             *
+             * >Traffic available today</div><div class=\"v\">63.02 GB</div><div class=\"acc2-sub\">of 65.00 GB</div></div>
+             */
+            final String trafficMax = new Regex(src, ">\\s*(?:Remaining traffic|Traffic available)(?:\\s*today)?\\s*</div>\\s*<div class=\"[^\"]*\">\\s*([^<>\"]+)\\s*</div>\\s*<div class=\"[^\"]*\">\\s*(?:of\\s*)?([^<>\"]+)\\s*<").getMatch(1);
+            if (trafficMax != null) {
+                return trafficMax;
+            }
+        }
         /**
          * HotLink: <span class="ma-stat-v">100 <small><span class="t-en">GB left</span> <small class="ma-stat-sub">0.0 / 100 GB
          * (0%)</small>
@@ -5348,7 +5379,12 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             availabletraffic = new Regex(src, "(?:Remaining traffic|Traffic available)(?:\\s*today)?\\s*[^<>]*:?(?:<[^>]*>)?</TD>\\s*<TD[^>]*>\\s*(?:<b[^>]*>)?\\s*([^<>\"']+)").getMatch(0);
             if (StringUtils.isEmpty(availabletraffic)) {
                 /* 2019-02-11: For newer XFS versions */
-                availabletraffic = new Regex(src, ">\\s*(?:Remaining traffic|Traffic available)(?:\\s*today)?\\s*</div>\\s*<div class=\"txt\\d+\">\\s*([^<>\"]+)\\s*<").getMatch(0);
+                /*
+                 * takefile.link
+                 *
+                 * >Traffic available today</div><div class=\"v\">63.02 GB</div><div class=\"acc2-sub\">of 65.00 GB</div></div>
+                 */
+                availabletraffic = new Regex(src, ">\\s*(?:Remaining traffic|Traffic available)(?:\\s*today)?\\s*</div>\\s*<div class=\"[^\"]*\">\\s*([^<>\"]+)\\s*<").getMatch(0);
             }
             if (StringUtils.isEmpty(availabletraffic)) {
                 /* August 2026: rapidcloud.cc, newer XFS versions? */

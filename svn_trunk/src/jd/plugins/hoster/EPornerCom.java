@@ -25,6 +25,16 @@ import java.util.Map.Entry;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.appwork.storage.TypeRef;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.Time;
+import org.appwork.utils.formatter.SizeFormatter;
+import org.jdownloader.plugins.components.config.EpornerComConfig;
+import org.jdownloader.plugins.components.config.EpornerComConfig.PreferredStreamQuality;
+import org.jdownloader.plugins.components.config.EpornerComConfig.PreferredVideoCodec;
+import org.jdownloader.plugins.controller.LazyPlugin;
+import org.jdownloader.scripting.JavaScriptEngineFactory;
+
 import jd.PluginWrapper;
 import jd.controlling.AccountController;
 import jd.http.Browser;
@@ -50,17 +60,7 @@ import jd.plugins.Plugin;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-import org.appwork.storage.TypeRef;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.Time;
-import org.appwork.utils.formatter.SizeFormatter;
-import org.jdownloader.plugins.components.config.EpornerComConfig;
-import org.jdownloader.plugins.components.config.EpornerComConfig.PreferredStreamQuality;
-import org.jdownloader.plugins.components.config.EpornerComConfig.PreferredVideoCodec;
-import org.jdownloader.plugins.controller.LazyPlugin;
-import org.jdownloader.scripting.JavaScriptEngineFactory;
-
-@HostPlugin(revision = "$Revision: 53929 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54227 $", interfaceVersion = 3, names = {}, urls = {})
 public class EPornerCom extends PluginForHost {
     public EPornerCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -170,7 +170,7 @@ public class EPornerCom extends PluginForHost {
     @Override
     public AvailableStatus requestFileInformation(final DownloadLink link) throws Exception {
         final Account account = AccountController.getInstance().getValidAccount(this);
-        return requestFileInformation(link, account, false);
+        return requestFileInformation(link, account, PluginEnvironment.DOWNLOAD.isCurrentPluginEnvironment());
     }
 
     private Object[] getDownloadURL(final Browser br, final Account account, final DownloadLink link) throws Exception {
@@ -387,7 +387,6 @@ public class EPornerCom extends PluginForHost {
         if (isAgeVerificationBlocked) {
             throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Age verification required! Change your IP or add a verified eporner account.");
         }
-
         String title = br.getRegex("<title>\\s*([^<]+)\\s*</title>").getMatch(0);
         String pic[] = null;
         Number downloadSize = null;
@@ -398,22 +397,34 @@ public class EPornerCom extends PluginForHost {
                 fallbackFilename = betterTitleByURL.replace("-", " ").trim() + extDefault;
             }
             findURL: {
+                final boolean streamFallbackEnabled = get(getConfigInterface()).isFallbackStreamDownloadEnabled();
                 String vq = null;
-                Boolean skippedVq = null;
                 final Object[] download = getDownloadURL(br, account, link);
                 if (download != null) {
-                    skippedVq = (Boolean) download[3];
                     vq = (String) download[0];
                     downloadURL = (String) download[1];
                     downloadSize = (Number) download[2];
                     if (vq != null && downloadURL.contains(vq)) {
-                        break findURL;
+                        if (!isDownload) {
+                            break findURL;
+                        }
+                        try {
+                            probeDownloadURL(br.cloneBrowser(), link, account, downloadURL);
+                            break findURL;
+                        } catch (AccountRequiredException e) {
+                            if (account == null && streamFallbackEnabled) {
+                                logger.log(e);
+                                logger.info("try fallback to stream download");
+                            } else {
+                                throw e;
+                            }
+                        }
                     } else if (vq == null && account != null) {
                         // we assume with account we can find/download best
                         break findURL;
                     }
                 }
-                if (Boolean.TRUE.equals(skippedVq) && get(getConfigInterface()).isFallbackStreamDownloadEnabled()) {
+                if (streamFallbackEnabled) {
                     final Object[] stream = getStreamURL(br, account, link);
                     if (stream != null) {
                         vq = (String) stream[0];
@@ -485,28 +496,31 @@ public class EPornerCom extends PluginForHost {
             link.setDownloadSize(downloadSize.longValue());
         } else if (link.getView().getBytesTotal() <= 0 && downloadURL != null && !isBadDirecturl(downloadURL)) {
             /* Only get filesize from url if we were not able to find it in html --> Saves us time! */
-            final Browser br2 = br.cloneBrowser();
-            br2.setFollowRedirects(true);
-            // In case the link redirects to the finallink
-            URLConnectionAdapter con = null;
-            try {
-                con = br2.openHeadConnection(downloadURL);
-                connectionErrorhandling(con, link, account);
-                if (con.getCompleteContentLength() > 0) {
-                    if (con.isContentDecoded()) {
-                        link.setDownloadSize(con.getCompleteContentLength());
-                    } else {
-                        link.setVerifiedFileSize(con.getCompleteContentLength());
-                    }
-                }
-            } finally {
-                try {
-                    con.disconnect();
-                } catch (Throwable e) {
-                }
-            }
+            probeDownloadURL(br.cloneBrowser(), link, account, downloadURL);
         }
         return AvailableStatus.TRUE;
+    }
+
+    protected void probeDownloadURL(final Browser br, final DownloadLink link, final Account account, final String downloadURL) throws Exception {
+        br.setFollowRedirects(true);
+        // In case the link redirects to the finallink
+        URLConnectionAdapter con = null;
+        try {
+            con = br.openGetConnection(downloadURL);
+            connectionErrorhandling(con, link, account);
+            if (con.getCompleteContentLength() > 0) {
+                if (con.isContentDecoded()) {
+                    link.setDownloadSize(con.getCompleteContentLength());
+                } else {
+                    link.setVerifiedFileSize(con.getCompleteContentLength());
+                }
+            }
+        } finally {
+            try {
+                con.disconnect();
+            } catch (Throwable e) {
+            }
+        }
     }
 
     public static boolean isAgeVerificationBlocked(final Browser br) {
@@ -608,6 +622,7 @@ public class EPornerCom extends PluginForHost {
             errorBrokenVideo();
         }
         if (!this.looksLikeDownloadableContent(con)) {
+            final Browser br = con.getRequest().getBrowser();
             br.followConnection(true);
             /* 2020-05-26: Limit = 100 videos per day for unregistered users, no limit for registered users */
             if (br.containsHTML(">\\s*You have downloaded more than|>\\s*Please try again tomorrow or register for free to unlock unlimited")) {

@@ -63,7 +63,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.ArteTv;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 54215 $", interfaceVersion = 4, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54227 $", interfaceVersion = 4, names = {}, urls = {})
 public class ArteMediathekV3 extends PluginForDecrypt {
     public ArteMediathekV3(PluginWrapper wrapper) {
         super(wrapper);
@@ -326,7 +326,6 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         final ArteTv hosterplugin = (ArteTv) this.getNewPluginForHostInstance(this.getHost());
         final String programId = vid.get("programId").toString();
         final String title = vid.get("title").toString();
-        final String subtitle = (String) vid.get("subtitle");
         final String date;
         final Object firstBroadcastDateO = vid.get("firstBroadcastDate");
         if (firstBroadcastDateO != null) {
@@ -338,10 +337,6 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         final String dateFormatted = new Regex(date, "^(\\d{4}-\\d{2}-\\d{2})").getMatch(0);
         final String shortDescription = (String) vid.get("shortDescription");
         final String platform = vid.get("platform").toString();
-        String titleAndSubtitle = title;
-        if (!StringUtils.isEmpty(subtitle)) {
-            titleAndSubtitle += " - " + subtitle;
-        }
         final String videoStreamsAPIV3URL = (String) JavaScriptEngineFactory.walkJson(vid, "links/videoStreams/web/href");
         /*
          * The APIv3 request cannot be used anymore since 2024-09 since the auth has changed(?) More information:
@@ -382,10 +377,14 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         final Map<String, Object> error = (Map<String, Object>) JavaScriptEngineFactory.walkJson(player, "data/attributes/error");
         if (streams.isEmpty() && error != null && error.containsKey("code")) {
             final Object errorCode = error.get("code");
+            final String msg = (StringUtils.valueOrEmpty(StringUtils.valueOfOrNull(error.get("title"))) + " " + StringUtils.valueOrEmpty(StringUtils.valueOfOrNull(error.get("message")))).trim();
             if ("ERROR_GEOLOCATION".equals(errorCode)) {
-                throw new DecrypterRetryException(RetryReason.GEO, StringUtils.valueOfOrNull(error.get("title")));
+                throw new DecrypterRetryException(RetryReason.GEO, msg);
+            } else if ("ERROR_AGE_RESTRICTION_16".equals(errorCode)) {
+                throw new DecrypterRetryException(RetryReason.AGE_VERIFICATION_REQUIRED, msg);
             }
-            logger.info("Cannot crawl HLS:" + errorCode + "|" + error.get("title"));
+            logger.info("Cannot crawl HLS:" + errorCode + "|" + msg);
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, StringUtils.valueOfOrNull(errorCode));
         }
         for (final Map<String, Object> stream : streams) {
             final List<Map<String, Object>> versions = (List<Map<String, Object>>) stream.get("versions");
@@ -414,7 +413,7 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                         if (!drmNotificationDisplayed) {
                             /* Display information message to user (only once per video) */
                             drmNotificationDisplayed = true;
-                            this.displayBubbleNotification("DRM protected content", titleAndSubtitle + "\r\nSome or all streams of this video cannot be downloaded because they are DRM protected!");
+                            this.displayBubbleNotification("DRM protected content", title + "\r\nSome or all streams of this video cannot be downloaded because they are DRM protected!");
                         }
                         break hlsQualities;
                     }
@@ -496,9 +495,6 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                             }
                         }
                     }
-                    if (enhances_speech_intelligibility && audioShortLabel != null) {
-                        audioShortLabel = audioShortLabel + "(comfort audio)";
-                    }
                     if (audioCode == null) {
                         if (DebugMode.TRUE_IN_IDE_ELSE_FALSE) {
                             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -506,11 +502,63 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                             continue;
                         }
                     }
+                    if (enhances_speech_intelligibility) {
+                        audioCode = audioCode + "-CLR";
+                    }
                     videoStream.put("audioCode", audioCode);
                     videoStream.put("audioShortLabel", audioShortLabel);
                     videoStream.put("hlsRef", quality);
                     videoStream.put("mediaRef", media);
                     videoStreams.add(videoStream);
+                    for (HlsContainer.MEDIA subtitleMedia : quality.getMedia()) {
+                        if (!HlsContainer.MEDIA.TYPE.SUBTITLES.equals(subtitleMedia._getType())) {
+                            continue;
+                        }
+                        final boolean transcribesSpokenDialog = subtitleMedia.hasCharacteristics("public.accessibility.transcribes-spoken-dialog");
+                        final boolean describesMusicAndSound = subtitleMedia.hasCharacteristics("public.accessibility.describes-music-and-sound");
+                        final Map<String, Object> videoStreamWithSubtitle = new HashMap<String, Object>(videoStream);
+                        final LANGUAGE lng = iso6391CodeToLanguageEnum(subtitleMedia.getLanguage());
+                        String audioCodeWithSubtitle = audioCode;
+                        String subtitleType = "STE";
+                        if (transcribesSpokenDialog && describesMusicAndSound) {
+                            subtitleType = "STM";
+                        }
+                        switch (lng) {
+                        case ENGLISH:
+                            audioCodeWithSubtitle += "-" + subtitleType + "[ANG]";
+                            break;
+                        case GERMAN:
+                            audioCodeWithSubtitle += "-" + subtitleType + "[DEU]";
+                            break;
+                        case FRENCH:
+                            audioCodeWithSubtitle += "-" + subtitleType + "[FRA]";
+                            break;
+                        case HUNGARIAN:
+                            audioCodeWithSubtitle += "-" + subtitleType + "[HUN]";
+                            break;
+                        case ITALIAN:
+                            audioCodeWithSubtitle += "-" + subtitleType + "[ITA]";
+                            break;
+                        case POLISH:
+                            audioCodeWithSubtitle += "-" + subtitleType + "[POL]";
+                            break;
+                        case ROMANIAN:
+                            audioCodeWithSubtitle += "-" + subtitleType + "[ROU]";
+                            break;
+                        case SPANISH:
+                            audioCodeWithSubtitle += "-" + subtitleType + "[ESP]";
+                            break;
+                        case OTHER:
+                            if (DebugMode.TRUE_IN_IDE_ELSE_FALSE) {
+                                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                            } else {
+                                continue;
+                            }
+                        }
+                        videoStreamWithSubtitle.put("mediaRefSub", subtitleMedia);
+                        videoStreamWithSubtitle.put("audioCode", audioCodeWithSubtitle);
+                        videoStreams.add(videoStreamWithSubtitle);
+                    }
                 }
             }
         }
@@ -521,10 +569,12 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         final Map<String, List<Map<String, Object>>> languagePacks = new HashMap<String, List<Map<String, Object>>>();
         for (final Map<String, Object> videoStream : videoStreams) {
             final String audioCode = videoStream.get("audioCode").toString();
-            if (!languagePacks.containsKey(audioCode)) {
-                languagePacks.put(audioCode, new ArrayList<Map<String, Object>>());
+            List<Map<String, Object>> languagePack = languagePacks.get(audioCode);
+            if (languagePack == null) {
+                languagePack = new ArrayList<Map<String, Object>>();
+                languagePacks.put(audioCode, languagePack);
             }
-            languagePacks.get(audioCode).add(videoStream);
+            languagePack.add(videoStream);
         }
         logger.info("Original version has audio language:" + originalVersionAudioLanguage);
         final ArteMediathekConfig cfg = get(this.getConfigInterface());
@@ -544,8 +594,8 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         packageName = packageName.replace("*platform*", platform);
         packageName = packageName.replace("*video_id*", programId);
         packageName = packageName.replace("*title*", title);
-        packageName = packageName.replace("*subtitle*", subtitle != null ? subtitle : "");
-        packageName = packageName.replace("*title_and_subtitle*", titleAndSubtitle);
+        packageName = packageName.replace("*subtitle*", "");
+        packageName = packageName.replace("*title_and_subtitle*", title);
         final FilePackage fp = FilePackage.getInstance();
         fp.setCleanupPackageName(false);
         fp.setName(packageName);
@@ -620,19 +670,20 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                 }
                 final DownloadLink link = new DownloadLink(hosterplugin, hosterplugin.getHost(), streamURL, true);
                 final HlsContainer hlsRef = (HlsContainer) videoStream.get("hlsRef");
+                String titleAndSubtitle = null;
                 if (hlsRef != null) {
                     final HlsContainer.MEDIA mediaRef = (HlsContainer.MEDIA) videoStream.get("mediaRef");
                     final HlsContainer.MEDIA mediaRefSub = (HlsContainer.MEDIA) videoStream.get("mediaRefSub");
                     hlsRef.setPropertiesOnDownloadLink(link, mediaRef, mediaRefSub);
+                    if (mediaRefSub != null) {
+                        titleAndSubtitle = title + "_" + mediaRefSub.getName();
+                        link.setProperty(PROPERTY_SUBTITLE, mediaRefSub.getName());
+                    }
                 }
                 link.setProperty(PROPERTY_TYPE, "video");
                 /* Set properties which we later need for custom filenames. */
                 link.setProperty(PROPERTY_VIDEO_ID, programId);
                 link.setProperty(PROPERTY_TITLE, title);
-                if (!StringUtils.isEmpty(subtitle)) {
-                    link.setProperty(PROPERTY_SUBTITLE, subtitle);
-                }
-                link.setProperty(PROPERTY_TITLE_AND_SUBTITLE, titleAndSubtitle);
                 link.setProperty(PROPERTY_DATE, dateFormatted);
                 link.setProperty(PROPERTY_WIDTH, videoStream.get("width"));
                 link.setProperty(PROPERTY_HEIGHT, height);
@@ -650,10 +701,15 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                 if (versionInfo.getVersionType() == VersionType.ORIGINAL) {
                     link.setProperty(PROPERTY_ORIGINAL_AUDIO_LANGUAGE, originalVersionAudioLanguage);
                 }
+                if (titleAndSubtitle == null && versionInfo.hasAnySubtitle()) {
+                    link.setProperty(PROPERTY_SUBTITLE, versionInfo.getSubtitleLanguage());
+                    titleAndSubtitle = title + "_" + versionInfo.getSubtitleLanguage();
+                }
+                link.setProperty(PROPERTY_TITLE_AND_SUBTITLE, titleAndSubtitle);
                 /* Do not modify those linkIDs to try to keep backward compatibility! remove the -[A-Z] to be same as old vpi */
                 link.setContentUrl(contenturl);
                 link.setProperty(DirectHTTP.PROPERTY_CUSTOM_HOST, getHost());
-                link.setLinkID(getHost() + "://" + new Regex(programId, "(\\d+-\\d+)").getMatch(0) + "/" + versionInfo.toString() + "/" + "http_" + bitrate);
+                link.setLinkID(getHost() + "://" + new Regex(programId, "(\\d+-\\d+)").getMatch(0) + "/" + versionInfo.toString() + "/" + (hlsRef != null ? "HLS_" + videoCodec.toString() : "http") + "_" + bitrate);
                 /* Get filename according to users' settings. */
                 final String filename = this.getAndSetFilename(link);
                 /* Make sure that our directHTTP plugin will never change this filename. */
@@ -687,7 +743,7 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                 if (videoStreamsByLanguage.size() > 1) {
                     /* Only even allow to skip items if there are more than two versions */
                     if (versionInfo.hasAnySubtitle()) {
-                        if (versionInfo.hasSubtitleAudioDescription() && !cfg.isCrawlSubtitledBurnedInVersionsAudioDescription()) {
+                        if (AudioType.AUDIO_DESCRIPTION.equals(versionInfo.getAudioType()) && !cfg.isCrawlSubtitledBurnedInVersionsAudioDescription()) {
                             continue;
                         } else if (versionInfo.hasSubtitleFull() && !cfg.isCrawlSubtitledBurnedInVersionsFull()) {
                             continue;
@@ -813,7 +869,7 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         }
         if (drmNotificationDisplayed) {
             /* Add dummy link so that the user gets feedback in the linkgrabber about the skipped DRM protected streams. */
-            final DownloadLink drmRetryLink = createLinkCrawlerRetry(getCurrentLink(), new DecrypterRetryException(RetryReason.UNSUPPORTED_DRM, titleAndSubtitle, "Some or all streams of this video are DRM protected and cannot be downloaded."));
+            final DownloadLink drmRetryLink = createLinkCrawlerRetry(getCurrentLink(), new DecrypterRetryException(RetryReason.UNSUPPORTED_DRM, title, "Some or all streams of this video are DRM protected and cannot be downloaded."));
             if (drmRetryLink != null) {
                 drmRetryLink._setFilePackage(fp);
                 ret.add(drmRetryLink);
@@ -871,7 +927,7 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         filename = filename.replace("*ext*", ".mp4");
         filename = filename.replace("*title*", link.getStringProperty(PROPERTY_TITLE));
         filename = filename.replace("*subtitle*", link.getStringProperty(PROPERTY_SUBTITLE, ""));
-        filename = filename.replace("*title_and_subtitle*", link.getStringProperty(PROPERTY_TITLE_AND_SUBTITLE));
+        filename = filename.replace("*title_and_subtitle*", link.getStringProperty(PROPERTY_TITLE_AND_SUBTITLE, link.getStringProperty(PROPERTY_TITLE)));
         link.setFinalFileName(filename);
         return filename;
     }
@@ -978,22 +1034,30 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         }
     }
 
+    private static enum AudioType {
+        NORMAL,
+        CLEAR,
+        AUDIO_DESCRIPTION;
+
+        private static AudioType parse(final String apiosCode) {
+            if (apiosCode.matches(".*?AUD.*?")) {
+                return AUDIO_DESCRIPTION;
+            } else if (apiosCode.matches(".*?CLR.*?")) {
+                return CLEAR;
+            } else {
+                return AudioType.NORMAL;
+            }
+        }
+    }
+
     private static enum SubtitleType {
         NONE,
-        /**
-         * Audio description is not a real subtitle by defintion(?) but since the audio is part of the video and it is used as "subtitle
-         * replacement" it makes sense to put it here.
-         */
-        AUDIO_DESCRIPTION,
         FULL,
         PARTIAL,
         HEARING_IMPAIRED;
 
         private static SubtitleType parse(final String apiosCode) {
-            if (apiosCode.matches(".*?AUD.*?")) {
-                /* E.g. "VFAUD" or "VAAUD" */
-                return AUDIO_DESCRIPTION;
-            } else if (apiosCode.matches(".*-ST(A|F)")) {
+            if (apiosCode.matches(".*-ST(A|F)")) {
                 /* with partial subtitles in German | French */
                 return PARTIAL;
             } else if (apiosCode.matches(".*-STM(A|F)?.*?")) {
@@ -1097,7 +1161,7 @@ public class ArteMediathekV3 extends PluginForDecrypt {
 
         SubtitleType getSubtitleType();
 
-        boolean hasSubtitleAudioDescription();
+        AudioType getAudioType();
 
         boolean hasAnySubtitle();
 
@@ -1113,6 +1177,7 @@ public class ArteMediathekV3 extends PluginForDecrypt {
     public static VersionInfo parseVersionInfo(final String apiosCode, final String originalVersionAudioLanguage) {
         final SubtitleType subtitleType = SubtitleType.parse(apiosCode);
         final LANGUAGE audioLanguage = parseAudioLanguage(apiosCode);
+        final AudioType audioType = AudioType.parse(apiosCode);
         final LANGUAGE subtitleLanguage = parseSubtitleLanguage(apiosCode);
         final VersionType versionType = VersionType.parse(apiosCode);
         final LANGUAGE originalAudioLanguageFromapiosCode;
@@ -1173,6 +1238,16 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                 sb.append(getVersionType());
                 sb.append("_");
                 sb.append(getAudioLanguage());
+                switch (getAudioType()) {
+                case AUDIO_DESCRIPTION:
+                    sb.append("_AUD");
+                    break;
+                case CLEAR:
+                    sb.append("_CLR");
+                    break;
+                default:
+                    break;
+                }
                 if (hasAnySubtitle()) {
                     sb.append("_");
                     sb.append(getSubtitleType());
@@ -1188,15 +1263,6 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                     return false;
                 } else {
                     return true;
-                }
-            }
-
-            @Override
-            public boolean hasSubtitleAudioDescription() {
-                if (SubtitleType.AUDIO_DESCRIPTION.equals(getSubtitleType())) {
-                    return true;
-                } else {
-                    return false;
                 }
             }
 
@@ -1241,6 +1307,11 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                 default:
                     return false;
                 }
+            }
+
+            @Override
+            public AudioType getAudioType() {
+                return audioType;
             }
         };
     }

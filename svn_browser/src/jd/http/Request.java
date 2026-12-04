@@ -312,7 +312,7 @@ public abstract class Request {
         return this.caller;
     }
 
-    protected Browser getBrowser() {
+    public Browser getBrowser() {
         return this.browser.get();
     }
 

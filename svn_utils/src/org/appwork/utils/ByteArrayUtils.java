@@ -57,6 +57,29 @@ public class ByteArrayUtils {
         return true;
     }
 
+    public static byte[] concat(final byte[]... arrays) {
+        int len = 0;
+        for (final byte[] array : arrays) {
+            if (array == null) {
+                continue;
+            }
+            len += array.length;
+        }
+        final byte[] ret = new byte[len];
+        if (len == 0) {
+            return ret;
+        }
+        int index = 0;
+        for (byte[] array : arrays) {
+            if (array == null) {
+                continue;
+            }
+            System.arraycopy(array, 0, ret, index, array.length);
+            index += array.length;
+        }
+        return ret;
+    }
+
     //
     public static boolean startsWith(byte[] array, byte[] prefix) {
         if (prefix.length > array.length) {

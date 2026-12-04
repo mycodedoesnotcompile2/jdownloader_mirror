@@ -39,7 +39,7 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 
-@HostPlugin(revision = "$Revision: 54225 $", interfaceVersion = 10, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54227 $", interfaceVersion = 10, names = {}, urls = {})
 public class TakefileLink extends XFileSharingProBasic {
     public TakefileLink(final PluginWrapper wrapper) {
         super(wrapper);
@@ -143,6 +143,11 @@ public class TakefileLink extends XFileSharingProBasic {
             trafficleft = new Regex(src, "Traffic available today</TD></TR>\\s*?</thead>\\s*?<TR><TD><b>\\s*([^<>\"]+)\\s*</b><").getMatch(0);
         }
         return trafficleft;
+    }
+
+    @Override
+    protected String[] supportsPreciseExpireDate() {
+        return new String[] { "/upgrade" };
     }
 
     public static List<String[]> getPluginDomains() {

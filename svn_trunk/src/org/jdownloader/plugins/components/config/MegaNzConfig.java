@@ -219,6 +219,84 @@ public interface MegaNzConfig extends PluginConfigInterface {
         }
     }
 
+    public static enum ActionOnMacError implements LabelInterface {
+        DEFAULT {
+            @Override
+            public String getLabel() {
+                return "Default: " + DEFAULT_ACTION.getLabel();
+            }
+
+            @Override
+            public ActionOnMacError getNextAction() {
+                return DEFAULT_ACTION.getNextAction();
+            }
+
+            @Override
+            public ActionOnMacError getAction() {
+                return DEFAULT_ACTION;
+            }
+        },
+        FAIL_AND_KEEP {
+            @Override
+            public String getLabel() {
+                return "Fail and keep downloaded file";
+            }
+        },
+        FAIL_AND_DELETE {
+            @Override
+            public String getLabel() {
+                return "Fail and delete downloaded file";
+            }
+        },
+        RETRY_FAIL_KEEP {
+            @Override
+            public ActionOnMacError getNextAction() {
+                return ActionOnMacError.FAIL_AND_KEEP;
+            }
+
+            @Override
+            public String getLabel() {
+                return "Retry and finally fail and keep downloaded file";
+            }
+        },
+        RETRY_FAIL_DELETE {
+            @Override
+            public ActionOnMacError getNextAction() {
+                return ActionOnMacError.FAIL_AND_DELETE;
+            }
+
+            @Override
+            public String getLabel() {
+                return "Retry and finally fail and delete downloaded file";
+            }
+        },
+        IGNORE {
+            @Override
+            public String getLabel() {
+                return "Ignore";
+            }
+        };
+
+        private static final ActionOnMacError DEFAULT_ACTION = ActionOnMacError.FAIL_AND_KEEP;
+
+        public ActionOnMacError getNextAction() {
+            return this;
+        }
+
+        public ActionOnMacError getAction() {
+            return this;
+        }
+    }
+
+    @AboutConfig
+    @DefaultEnumValue("DEFAULT")
+    @DefaultOnNull
+    @DescriptionForConfigEntry("What to do when the downloaded file is damaged/doesn't match expected MAC?")
+    @Order(140)
+    ActionOnMacError getActionOnMacError();
+
+    void setActionOnMacError(final ActionOnMacError action);
+
     @AboutConfig
     @DefaultEnumValue("DEFAULT")
     @DefaultOnNull
