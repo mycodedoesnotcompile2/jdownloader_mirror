@@ -20,11 +20,15 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.Regex;
+import org.appwork.utils.StringUtils;
 import org.jdownloader.plugins.components.config.XFSConfigVideoVoeSx;
+import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
 
 import jd.PluginWrapper;
 import jd.controlling.ProgressController;
@@ -44,7 +48,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.PluginForHost;
 import jd.plugins.hoster.VoeSx;
 
-@DecrypterPlugin(revision = "$Revision: 54217 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54240 $", interfaceVersion = 3, names = {}, urls = {})
 public class VoeSxCrawler extends PluginForDecrypt {
     public VoeSxCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -63,7 +67,7 @@ public class VoeSxCrawler extends PluginForDecrypt {
                 "449unceremoniousnasoseptal.com", "cyamidpulverulence530.com", "boonlessbestselling244.com", "antecoxalbobbing1010.com", "matriculant401merited.com", "scatch176duplicities.com", "35volitantplimsoles5.com", "tummulerviolableness.com", "tubelessceliolymph.com", "availedsmallest.com", "counterclockwisejacky.com", "monorhinouscassaba.com", "tummulerviolableness.com", "urochsunloath.com", "simpulumlamerop.com", "wolfdyslectic.com", "metagnathtuggers.com", "gamoneinterrupted.com", "chromotypic.com", "crownmakermacaronicism.com", "generatesnitrosate.com", "yodelswartlike.com", "figeterpiazine.com", "cigarlessarefy.com", "valeronevijao.com", "apinchcaseation.com", "nectareousoverelate.com", "phenomenalityuniform.com", "nonesnanking.com", "troyyourlead.com", "stevenimaginelittle.com", "edwardarriveoften.com", "lukecomparetwo.com", "bradleyviewdoctor.com", "jamiesamewalk.com",
                 "seanshowcould.com", "sandrataxeight.com", "jayservicestuff.com", "graceaddresscommunity.com", "loriwithinfamily.com", "roberteachfinal.com", "erikcoldperson.com", "jasminetesttry.com", "heatherdiscussionwhen.com", "robertplacespace.com", "alleneconomicmatter.com", "josephseveralconcern.com", "donaldlineelse.com", "bethshouldercan.com", "thomasalthoughhear.com", "richardstorehalf.com", "brittneystandardwestern.com", "sandratableother.com", "robertordercharacter.com", "maxfinishseveral.com", "alejandrocenturyoil.com", "heatherwholeinvolve.com", "kristiesoundsimply.com", "adrianmissionminute.com", "nathanfromsubject.com", "jennifercertaindevelopment.com", "richardsignfish.com", "diananatureforeign.com", "jonathansociallike.com", "sarahnewspaperbeat.com", "johnalwayssame.com", "kellywhatcould.com", "jilliandescribecompany.com", "lukesitturn.com", "mikaylaarealike.com",
                 "christopheruntilpoint.com", "walterprettytheir.com", "crystaltreatmenteast.com", "lauradaydo.com", "lancewhosedifficult.com", "dianaavoidthey.com", "jefferycontrolmodel.com", "marissasharecareer.com", "charlestoughrace.com", "timmaybealready.com", "richardquestionbuilding.com", "charlessheimprove.com", "maryspecialwatch.com", "kathyinformationwhether.com", "bryantenunder.com", "vickisaveworker.com", "rebeccacostthousand.com", "lindalastattack.com", "jessicayeahcatch.com", "jeanprofessorcentral.com", "juliewomanwish.com", "garylargeavailable.com", "jennifereconomicgive.com", "pamelachangemission.com", "ellenpoliticalfollow.com", "matthewhotelscience.com", "nicolehappyoutside.com", "rebeccapracticeloss.com", "eugenemakedraw.com", "johnfullwonder.com", "katherineschoolphone.com", "jamesbornmain.com", "teresapoliticallearn.com", "megankiddifference.com",
-                "derricknationtop.com", "shanelocaldog.com", "caseyseemavoid.com", "arianathankspecial.com" });
+                "derricknationtop.com", "shanelocaldog.com", "caseyseemavoid.com", "arianathankspecial.com", "loritrainingstate.com" });
         return ret;
     }
 
@@ -190,42 +194,66 @@ public class VoeSxCrawler extends PluginForDecrypt {
             } while (!this.isAbort());
         } else {
             /* File */
-            if (!crawlSubtitle) {
-                /*
-                 * User does not want subtitle -> We have a single result -> Let hosterplugin do the linkcheck as crawler handling is not
-                 * needed.
-                 */
-                ret.add(this.createDownloadlink(param.getCryptedUrl()));
-                return ret;
-            }
+            FilePackage fp = null;
+            String packagename = null;
             final PluginForHost hosterPlugin = this.getNewPluginForHostInstance(this.getHost());
-            final DownloadLink link = new DownloadLink(hosterPlugin, this.getHost(), param.getCryptedUrl(), true);
+            final DownloadLink probeLink = new DownloadLink(hosterPlugin, this.getHost(), param.getCryptedUrl(), true);
             try {
-                hosterPlugin.setDownloadLink(link);
-                final AvailableStatus status = hosterPlugin.requestFileInformation(link);
+                hosterPlugin.setDownloadLink(probeLink);
+                final AvailableStatus status = hosterPlugin.requestFileInformation(probeLink);
+                probeLink.setAvailableStatus(status);
                 if (((VoeSx) hosterPlugin).getJavaScriptJSON() == null) {
                     // ensure processing of obfuscated json, embed vs non embed handling in XFileSharingProBasic
-                    ((VoeSx) hosterPlugin).getDllinkVideohostJavaScript(link, null, br, null);
+                    ((VoeSx) hosterPlugin).getDllinkVideohostJavaScript(probeLink, null, br, null);
                 }
-                ret.add(link);
-                link.setAvailableStatus(status);
-                distribute(link);
+                final String videoFilename = probeLink.getName();
+                if (videoFilename.contains(".")) {
+                    /* Remove file extension from filename */
+                    packagename = videoFilename.substring(0, videoFilename.lastIndexOf("."));
+                } else {
+                    packagename = videoFilename;
+                }
+                fp = FilePackage.getInstance();
+                fp.setName(packagename);
+                final List<DownloadLink> links = new ArrayList<DownloadLink>();
+                final String lastDownloadURL = probeLink.getStringProperty(VoeSx.PROPERTY_LAST_DOWNLOADURL);
+                if (lastDownloadURL != null && StringUtils.containsIgnoreCase(lastDownloadURL, ".m3u8")) {
+                    final Browser brc = br.cloneBrowser();
+                    final List<HlsContainer> qualities = HlsContainer.getHlsQualities(brc, lastDownloadURL);
+                    if (qualities.size() == 1) {
+                        final HlsContainer quality = qualities.get(0);
+                        for (MEDIA mediaAudio : quality.getMedia()) {
+                            if (!MEDIA.TYPE.AUDIO.equals(mediaAudio._getType())) {
+                                continue;
+                            }
+                            final DownloadLink lngLink = new DownloadLink(hosterPlugin, this.getHost(), param.getCryptedUrl(), true);
+                            lngLink.setAvailableStatus(status);
+                            lngLink.setProperties(probeLink.getProperties());
+                            lngLink.setProperty(VoeSx.PROPERTY_LANGUAGE, mediaAudio.getLanguage());
+                            lngLink.setName(probeLink.getName().replaceFirst("(?i)\\.mp4$", "." + Matcher.quoteReplacement(mediaAudio.getName() + ".mp4")));
+                            lngLink.setDownloadSize(probeLink.getKnownDownloadSize());
+                            quality.setPropertiesOnDownloadLink(lngLink, mediaAudio);
+                            links.add(lngLink);
+                        }
+                    }
+                }
+                if (links.size() == 0) {
+                    links.add(probeLink);
+                }
+                for (final DownloadLink link : links) {
+                    fp.add(link);
+                    ret.add(link);
+                    distribute(link);
+                }
+                if (!crawlSubtitle) {
+                    return ret;
+                }
             } catch (final Exception e) {
                 // prefer fresh instance
-                ret.add(this.createDownloadlink(param.getCryptedUrl()));
                 logger.log(e);
+                ret.add(this.createDownloadlink(param.getCryptedUrl()));
                 return ret;
             }
-            final String videoFilename = link.getName();
-            final String packagename;
-            if (videoFilename.contains(".")) {
-                /* Remove file extension from filename */
-                packagename = videoFilename.substring(0, videoFilename.lastIndexOf("."));
-            } else {
-                packagename = videoFilename;
-            }
-            final FilePackage fp = FilePackage.getInstance();
-            fp.setName(packagename);
             String javaScriptJSON = null;
             String[] subtitleHTMLs = br.getRegex("<track kind=\"(captions|subtitles)\"[^<]+/>").getColumn(-1);
             if (subtitleHTMLs == null || subtitleHTMLs.length == 0) {

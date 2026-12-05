@@ -260,7 +260,7 @@ public interface RedditConfig extends PluginConfigInterface {
     }
 
     @AboutConfig
-    @DefaultEnumValue("DASH")
+    @DefaultEnumValue("HLS")
     @Order(45)
     @DescriptionForConfigEntry(text_VideoDownloadStreamType)
     VideoDownloadStreamType getVideoDownloadStreamType();

@@ -63,7 +63,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.ArteTv;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 54227 $", interfaceVersion = 4, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54242 $", interfaceVersion = 4, names = {}, urls = {})
 public class ArteMediathekV3 extends PluginForDecrypt {
     public ArteMediathekV3(PluginWrapper wrapper) {
         super(wrapper);
@@ -366,6 +366,7 @@ public class ArteMediathekV3 extends PluginForDecrypt {
             }
             videoStreams.addAll(responseVideoStreams);
         }
+        final ArteMediathekConfig cfg = get(this.getConfigInterface());
         final Browser brc = createNewBrowserInstance();
         brc.getHeaders().remove(HTTPConstants.HEADER_REQUEST_AUTHORIZATION);
         final String playerConfigURL = String.format("https://api.arte.tv/api/player/v2/config/%s/%s", language, programId);
@@ -386,6 +387,8 @@ public class ArteMediathekV3 extends PluginForDecrypt {
             logger.info("Cannot crawl HLS:" + errorCode + "|" + msg);
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, StringUtils.valueOfOrNull(errorCode));
         }
+        boolean settingsFiltered = false;
+        Boolean DRM_checked = null;
         for (final Map<String, Object> stream : streams) {
             final List<Map<String, Object>> versions = (List<Map<String, Object>>) stream.get("versions");
             originalVersionAudioLanguage: if (versions != null && originalVersionAudioLanguage == null) {
@@ -401,7 +404,6 @@ public class ArteMediathekV3 extends PluginForDecrypt {
             final Browser hls = brc.cloneBrowser();
             hls.getPage(url);
             final List<HlsContainer> qualities = HlsContainer.getHlsQualities(hls);
-            Boolean DRM_checked = null;
             hlsQualities: for (HlsContainer quality : qualities) {
                 if (DRM_checked == null) {
                     final Browser check = hls.cloneBrowser();
@@ -425,7 +427,16 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                 }
                 switch (streamCodec.getCodec()) {
                 case AVC:
+                    if (!cfg.getCodecSelection().contains(ArteMediathekConfig.Codec.H264)) {
+                        settingsFiltered = true;
+                        continue;
+                    }
+                    break;
                 case HEVC:
+                    if (!cfg.getCodecSelection().contains(ArteMediathekConfig.Codec.H265)) {
+                        settingsFiltered = true;
+                        continue;
+                    }
                     break;
                 default:
                     continue;
@@ -562,6 +573,13 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                 }
             }
         }
+        if (videoStreams.size() == 0) {
+            if (Boolean.TRUE.equals(DRM_checked)) {
+                throw new DecrypterRetryException(RetryReason.UNSUPPORTED_DRM, title, "Some or all streams of this video are DRM protected and cannot be downloaded.");
+            } else if (settingsFiltered) {
+                throw new DecrypterRetryException(RetryReason.PLUGIN_SETTINGS);
+            }
+        }
         if (streams.size() == 0 && videoStreams.size() == 0) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
@@ -577,7 +595,6 @@ public class ArteMediathekV3 extends PluginForDecrypt {
             languagePack.add(videoStream);
         }
         logger.info("Original version has audio language:" + originalVersionAudioLanguage);
-        final ArteMediathekConfig cfg = get(this.getConfigInterface());
         /* Build package name */
         final PackagenameSchemeType schemeType = cfg.getPackagenameSchemeType();
         final String customPackagenameScheme = cfg.getPackagenameScheme();

@@ -1,6 +1,10 @@
 package jd.plugins.hoster;
 
+import java.util.concurrent.TimeUnit;
+
 import org.jdownloader.plugins.controller.LazyPlugin;
+import org.jdownloader.plugins.controller.UpdateRequiredClassNotFoundException;
+import org.jdownloader.plugins.controller.host.LazyHostPlugin;
 import org.jdownloader.plugins.controller.host.PluginFinder;
 
 import jd.PluginWrapper;
@@ -19,7 +23,7 @@ import jd.plugins.PluginForHost;
  * @author daniel
  *
  */
-@HostPlugin(revision = "$Revision: 48970 $", interfaceVersion = 3, names = { "UpdateRequired" }, urls = { "LXISAWESOME" })
+@HostPlugin(revision = "$Revision: 54236 $", interfaceVersion = 3, names = { "UpdateRequired" }, urls = { "LXISAWESOME" })
 public class UpdateRequiredHostPlugin extends PluginForHost {
     public UpdateRequiredHostPlugin(PluginWrapper wrapper) {
         super(wrapper);
@@ -67,10 +71,29 @@ public class UpdateRequiredHostPlugin extends PluginForHost {
         throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Update required:" + downloadLink.getHost());
     }
 
+    private final String PROPERTY_FIRST_ASSIGN_TIMESTAMP = "UpdateRequiredHostPlugin_ts";
+    private final long   autoOfflineTimeout              = TimeUnit.DAYS.toMillis(30);
+
     @Override
     public PluginForHost assignPlugin(PluginFinder pluginFinder, final DownloadLink link) {
         if (link != null) {
             link.setDefaultPlugin(this);
+            final long firstAssignTimestamp = link.getLongProperty(PROPERTY_FIRST_ASSIGN_TIMESTAMP, -1);
+            if (firstAssignTimestamp == -1) {
+                link.setProperty(PROPERTY_FIRST_ASSIGN_TIMESTAMP, System.currentTimeMillis());
+            } else if (System.currentTimeMillis() - firstAssignTimestamp > autoOfflineTimeout) {
+                final LazyHostPlugin lazyPlugin = pluginFinder._assignHost("jd.plugins.hoster.Offline.org");
+                final PluginForHost offlinePlugin;
+                try {
+                    if (lazyPlugin != null && (offlinePlugin = pluginFinder.getPlugin(lazyPlugin)) != null) {
+                        link.setProperty(Offline.PROPERTY_OLD_HOST, link.getHost());
+                        link.setHost(lazyPlugin.getHost());
+                        return offlinePlugin.assignPlugin(pluginFinder, link);
+                    }
+                } catch (UpdateRequiredClassNotFoundException e) {
+                    e.printStackTrace();
+                }
+            }
             return this;
         } else {
             return null;

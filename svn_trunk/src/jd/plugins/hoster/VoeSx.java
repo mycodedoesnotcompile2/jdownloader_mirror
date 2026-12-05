@@ -41,6 +41,9 @@ import org.jdownloader.plugins.components.config.XFSConfigVideo;
 import org.jdownloader.plugins.components.config.XFSConfigVideo.DownloadMode;
 import org.jdownloader.plugins.components.config.XFSConfigVideo.PreferredDownloadQuality;
 import org.jdownloader.plugins.components.config.XFSConfigVideoVoeSx;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
+import org.jdownloader.plugins.components.hls.HlsContainerMediaStorable;
+import org.jdownloader.plugins.components.hls.HlsContainerStorable;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
 import jd.PluginWrapper;
@@ -62,7 +65,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.decrypter.VoeSxCrawler;
 
-@HostPlugin(revision = "$Revision: 53802 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54230 $", interfaceVersion = 3, names = {}, urls = {})
 @PluginDependencies(dependencies = { VoeSxCrawler.class })
 public class VoeSx extends XFileSharingProBasic {
     public VoeSx(final PluginWrapper wrapper) {
@@ -376,12 +379,27 @@ public class VoeSx extends XFileSharingProBasic {
     }
 
     @Override
+    public String getLinkID(DownloadLink link) {
+        final String ret = super.getLinkID(link);
+        if (ret == null) {
+            return ret;
+        }
+        final String lng = link.getStringProperty(PROPERTY_LANGUAGE);
+        if (lng == null) {
+            return ret;
+        }
+        return ret + "/" + lng;
+    }
+
+    public static final String PROPERTY_LAST_DOWNLOADURL = "lastDownloadURL";
+    public static final String PROPERTY_LANGUAGE         = "hlsLanguage";
+
+    @Override
     public AvailableStatus requestFileInformationWebsite(final DownloadLink link, final Account account) throws Exception {
         if (link.getPluginPatternMatcher().matches("(?i)https?://[^/]+/(e/|embed-).+")) {
             /* 2021-03-09: Special: New browser required else they won't let us stream some videos at all! */
             final boolean embedOnly = br.containsHTML(">\\s*This video can be watched as embed only");
             br.setFollowRedirects(true);
-            boolean fallBackFileName = true;
             getPage(this.getMainPage(link) + "/e/" + this.getFUIDFromURL(link));
             if (this.isOffline(link, br)) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
@@ -392,14 +410,13 @@ public class VoeSx extends XFileSharingProBasic {
             if (!StringUtils.isEmpty(fileInfo[0])) {
                 /* Correct- and set filename */
                 setFilename(fileInfo[0], link, br);
-                fallBackFileName = false;
             } else {
                 /*
                  * Fallback. Do this again as now we got the html code available so we can e.g. know if this is a video-filehoster or not.
                  */
-                fallBackFileName = true;
             }
             final String dllink = getDllinkVideohost(link, account, br, br.getRequest().getHtmlCode());
+            link.setProperty(PROPERTY_LAST_DOWNLOADURL, dllink);
             if (StringUtils.isEmpty(dllink) && embedOnly) {
                 throw new PluginException(LinkStatus.ERROR_FATAL, "This video can be watched as embed only");
             }
@@ -407,6 +424,19 @@ public class VoeSx extends XFileSharingProBasic {
         } else {
             return super.requestFileInformationWebsite(link, account);
         }
+    }
+
+    @Override
+    protected void setFilename(String name, DownloadLink link, Browser br) {
+        final HlsContainerStorable linkContainer = HlsContainerStorable.restoreFrom(link);
+        if (linkContainer != null) {
+            final String audioGroup = linkContainer.getAudioGroup();
+            final List<HlsContainerMediaStorable> media = linkContainer.getMedia(MEDIA.TYPE.AUDIO, audioGroup);
+            if (media.size() == 1) {
+                name = name.replaceFirst("(\\.[a-z0-9]{3,4})$", "." + media.get(0).getName() + "$1");
+            }
+        }
+        super.setFilename(name, link, br);
     }
 
     @Override

@@ -44,7 +44,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.components.PluginJSonUtils;
 
-@DecrypterPlugin(revision = "$Revision: 53447 $", interfaceVersion = 2, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54230 $", interfaceVersion = 2, names = {}, urls = {})
 public class BsTo extends PluginForDecrypt {
     public BsTo(PluginWrapper wrapper) {
         super(wrapper);
@@ -62,7 +62,6 @@ public class BsTo extends PluginForDecrypt {
     private static final List<String> getDeadDomains() {
         final ArrayList<String> deadDomains = new ArrayList<String>();
         /* 2023-10-10: Down */
-        deadDomains.add("burningseries.cx");
         deadDomains.add("burningseries.nz");
         deadDomains.add("burningseries.se");
         deadDomains.add("burningseries.tw");

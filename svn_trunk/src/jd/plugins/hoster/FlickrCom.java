@@ -29,6 +29,17 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.regex.Pattern;
 
+import org.appwork.storage.TypeRef;
+import org.appwork.storage.config.annotations.LabelInterface;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.encoding.Base64;
+import org.appwork.utils.encoding.URLEncode;
+import org.appwork.utils.formatter.TimeFormatter;
+import org.appwork.utils.parser.UrlQuery;
+import org.jdownloader.gui.translate._GUI;
+import org.jdownloader.plugins.controller.LazyPlugin;
+import org.jdownloader.scripting.JavaScriptEngineFactory;
+
 import jd.PluginWrapper;
 import jd.config.ConfigContainer;
 import jd.config.ConfigEntry;
@@ -55,18 +66,7 @@ import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.decrypter.FlickrComCrawler;
 import jd.utils.JDUtilities;
 
-import org.appwork.storage.TypeRef;
-import org.appwork.storage.config.annotations.LabelInterface;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.encoding.Base64;
-import org.appwork.utils.encoding.URLEncode;
-import org.appwork.utils.formatter.TimeFormatter;
-import org.appwork.utils.parser.UrlQuery;
-import org.jdownloader.gui.translate._GUI;
-import org.jdownloader.plugins.controller.LazyPlugin;
-import org.jdownloader.scripting.JavaScriptEngineFactory;
-
-@HostPlugin(revision = "$Revision: 53400 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
+@HostPlugin(revision = "$Revision: 54243 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
 public class FlickrCom extends PluginForHost {
     public FlickrCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -115,39 +115,40 @@ public class FlickrCom extends PluginForHost {
     }
 
     /* Settings */
-    private static final String SETTING_FAST_LINKCHECK                   = "FAST_LINKCHECK";
-    private static final String SETTING_SELECTED_PHOTO_QUALITY           = "SELECTED_PHOTO_QUALITY";
-    private static final String SETTING_SELECTED_VIDEO_QUALITY           = "SELECTED_VIDEO_QUALITY";
-    public static final String  CUSTOM_DATE                              = "CUSTOM_DATE";
-    private static final String CUSTOM_FILENAME                          = "CUSTOM_FILENAME";
-    public static final String  CUSTOM_PACKAGENAME_SET_GALLERY           = "CUSTOM_PACKAGENAME_SET_GALLERY";
-    public static final String  CUSTOM_PACKAGENAME_OTHERS                = "CUSTOM_PACKAGENAME_OTHERS";
-    private static final String CUSTOM_EMPTY_TAG_STRING                  = "CUSTOM_EMPTY_TAG_STRING";
-    public static final String  PROPERTY_EXT                             = "ext";
-    public static final String  PROPERTY_USERNAME_INTERNAL               = "username_internal";
-    public static final String  PROPERTY_USERNAME                        = "username";
-    public static final String  PROPERTY_USERNAME_FULL                   = "username_full";
-    public static final String  PROPERTY_USERNAME_URL                    = "username_url";
-    public static final String  PROPERTY_REAL_NAME                       = "real_name";
-    public static final String  PROPERTY_CONTENT_ID                      = "content_id";
-    public static final String  PROPERTY_SET_ID                          = "set_id";
-    public static final String  PROPERTY_GALLERY_ID                      = "gallery_id";
-    public static final String  PROPERTY_DATE                            = "dateadded";                       // timestamp
+    private static final String   SETTING_FAST_LINKCHECK                   = "FAST_LINKCHECK";
+    private static final String   SETTING_SELECTED_PHOTO_QUALITY           = "SELECTED_PHOTO_QUALITY";
+    private static final String   SETTING_SELECTED_VIDEO_QUALITY           = "SELECTED_VIDEO_QUALITY";
+    public static final String    CUSTOM_DATE                              = "CUSTOM_DATE";
+    private static final String   CUSTOM_FILENAME                          = "CUSTOM_FILENAME";
+    public static final String    CUSTOM_PACKAGENAME_SET_GALLERY           = "CUSTOM_PACKAGENAME_SET_GALLERY";
+    public static final String    CUSTOM_PACKAGENAME_OTHERS                = "CUSTOM_PACKAGENAME_OTHERS";
+    private static final String   CUSTOM_EMPTY_TAG_STRING                  = "CUSTOM_EMPTY_TAG_STRING";
+    public static final String    PROPERTY_EXT                             = "ext";
+    public static final String    PROPERTY_USERNAME_INTERNAL               = "username_internal";
+    public static final String    PROPERTY_USERNAME                        = "username";
+    public static final String    PROPERTY_USERNAME_FULL                   = "username_full";
+    public static final String    PROPERTY_USERNAME_URL                    = "username_url";
+    public static final String    PROPERTY_REAL_NAME                       = "real_name";
+    public static final String    PROPERTY_CONTENT_ID                      = "content_id";
+    public static final String    PROPERTY_SET_ID                          = "set_id";
+    public static final String    PROPERTY_GALLERY_ID                      = "gallery_id";
+    public static final String    PROPERTY_DATE                            = "dateadded";                       // timestamp
     /* pre-formatted string */
-    public static final String  PROPERTY_DATE_TAKEN                      = "date_taken";
-    public static final String  PROPERTY_TITLE                           = "title";
-    public static final String  PROPERTY_ORDER_ID                        = "order_id";
-    public static final String  PROPERTY_MEDIA_TYPE                      = "media";
-    public static final String  MEDIA_TYPE_IMAGE                         = "photo";
-    public static final String  MEDIA_TYPE_VIDEO                         = "video";
-    private static final String PROPERTY_SETTING_PREFER_SERVER_FILENAME  = "prefer_server_filename";
-    private static final String SETTING_WAIT_MINUTES_ON_ERROR_IP_BLOCKED = "wait_minutes_on_error_ip_blocked";
-    public static final String  PROPERTY_QUALITY                         = "quality";
+    public static final String    PROPERTY_DATE_TAKEN                      = "date_taken";
+    public static final String    PROPERTY_TITLE                           = "title";
+    public static final String    PROPERTY_ORDER_ID                        = "order_id";
+    public static final String    PROPERTY_MEDIA_TYPE                      = "media";
+    public static final String    MEDIA_TYPE_IMAGE                         = "photo";
+    public static final String    MEDIA_TYPE_VIDEO                         = "video";
+    private static final String   PROPERTY_SETTING_PREFER_SERVER_FILENAME  = "prefer_server_filename";
+    private static final String   SETTING_WAIT_MINUTES_ON_ERROR_IP_BLOCKED = "wait_minutes_on_error_ip_blocked";
+    public static final String    PROPERTY_QUALITY                         = "quality";
     /* required e.g. to download video streams */
-    public static final String  PROPERTY_SECRET                          = "secret";
-    public static final String  PROPERTY_DIRECTURL                       = "directurl_%s";
-    public static final String  PROPERTY_ACCOUNT_CSRF                    = "csrf";
-    public static final String  PROPERTY_ACCOUNT_USERNAME_INTERNAL       = "username_internal";
+    public static final String    PROPERTY_SECRET                          = "secret";
+    public static final String    PROPERTY_DIRECTURL                       = "directurl_%s";
+    public static final String    PROPERTY_ACCOUNT_CSRF                    = "csrf";
+    public static final String    PROPERTY_ACCOUNT_USERNAME_INTERNAL       = "username_internal";
+    protected static final String PROPERTY_IMAGE_ORIGINAL_DOWNLOAD         = "image_original_download";
 
     @Override
     public void init() {
@@ -239,6 +240,28 @@ public class FlickrCom extends PluginForHost {
         }
     }
 
+    protected boolean tryOriginalDownload(final DownloadLink link, String storedDirecturl) {
+        final String qualityStr = getPreferredQualityStr(link);
+        if (!isVideo(link) && "o".equalsIgnoreCase(qualityStr) && StringUtils.containsIgnoreCase(storedDirecturl, "live.staticflickr.com") && !Boolean.FALSE.equals(link.getProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD))) {
+            /* _o does not always return original, try download button! */
+            final String imageID = new Regex(storedDirecturl, "/\\d+/(\\d+)").getMatch(0);
+            final String imageSecret = new Regex(storedDirecturl, "/\\d+/\\d+_([^_]+)").getMatch(0);
+            final String downloadURL = "https://flickr.com/photo_download.gne?id=" + imageID + "&secret=" + imageSecret + "&size=o";
+            try {
+                if (checkDirecturl(link, downloadURL)) {
+                    final String directURLProperty = getDirecturlProperty(link);
+                    link.setProperty(directURLProperty, downloadURL);
+                    link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.TRUE);
+                    return true;
+                }
+            } catch (Exception e) {
+                logger.log(e);
+            }
+            link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.FALSE);
+        }
+        return false;
+    }
+
     public AvailableStatus requestFileInformation(final DownloadLink link, final Account account) throws Exception {
         /* Set some properties needed for custom filenames/Packagizer! */
         if (!link.hasProperty(PROPERTY_USERNAME_URL)) {
@@ -266,6 +289,9 @@ public class FlickrCom extends PluginForHost {
         /* Picture direct-URLs are static --> Rely on them. */
         final String storedDirecturl = getStoredDirecturl(link);
         if (storedDirecturl != null) {
+            if (tryOriginalDownload(link, storedDirecturl)) {
+                return AvailableStatus.TRUE;
+            }
             logger.info("Doing linkcheck via directurl");
             if (checkDirecturl(link, storedDirecturl)) {
                 logger.info("Linkcheck via directurl successful");
@@ -295,7 +321,9 @@ public class FlickrCom extends PluginForHost {
         }
         setFilename(this, link);
         if (!StringUtils.isEmpty(directurl) && !isDownload && link.getVerifiedFileSize() <= 0) {
-            checkDirecturl(link, directurl);
+            if (!tryOriginalDownload(link, directurl)) {
+                checkDirecturl(link, directurl);
+            }
         }
         return AvailableStatus.TRUE;
     }
@@ -649,9 +677,11 @@ public class FlickrCom extends PluginForHost {
     /** Returns API parameters "extras" containing the needed extra properties for images/videos. */
     public static final String getApiParamExtras() {
         /**
-         * needs_interstitial = show 18+ content </br> media = include media-type (video/photo) </br> datecreate = get create-date of groups
-         * </br> date_taken = date_taken of photos </br> date_activity = timestamp of the last activity of a group (given via
-         * "dateactivity/_content") </br>
+         * needs_interstitial = show 18+ content </br>
+         * media = include media-type (video/photo) </br>
+         * datecreate = get create-date of groups </br>
+         * date_taken = date_taken of photos </br>
+         * date_activity = timestamp of the last activity of a group (given via "dateactivity/_content") </br>
          */
         String extras = "date_activity%2Cdatecreate%2Cdate_taken%2Cdate_upload%2Cdescription%2Cowner_name%2Cpath_alias%2Crealname%2Cneeds_interstitial%2Cmedia";
         final String[] allPhotoQualities = getPhotoQualityStringsDescending();
@@ -835,7 +865,11 @@ public class FlickrCom extends PluginForHost {
             con = brc.openHeadConnection(directurl);
             this.handleConnectionErrors(brc, con);
             if (con.getCompleteContentLength() > 0) {
-                link.setVerifiedFileSize(con.getCompleteContentLength());
+                if (con.isContentDecoded()) {
+                    link.setDownloadSize(con.getCompleteContentLength());
+                } else {
+                    link.setVerifiedFileSize(con.getCompleteContentLength());
+                }
             }
             return true;
         } catch (Exception e) {
@@ -931,15 +965,15 @@ public class FlickrCom extends PluginForHost {
     }
 
     public static String getDirecturlProperty(final DownloadLink link) {
-        return String.format(PROPERTY_DIRECTURL, link.getStringProperty(PROPERTY_QUALITY, getPreferredQualityStr(link)));
+        return String.format(PROPERTY_DIRECTURL, getPreferredQualityStr(link));
     }
 
     /** Returns preferred video/photo quality as string. */
     private static String getPreferredQualityStr(final DownloadLink link) {
         if (isVideo(link)) {
-            return videoQualityToQualityString(getPreferredVideoQuality());
+            return link.getStringProperty(PROPERTY_QUALITY, videoQualityToQualityString(getPreferredVideoQuality()));
         } else {
-            return photoQualityToQualityString(getPreferredPhotoQuality());
+            return link.getStringProperty(PROPERTY_QUALITY, photoQualityToQualityString(getPreferredPhotoQuality()));
         }
     }
 
@@ -950,7 +984,10 @@ public class FlickrCom extends PluginForHost {
 
     public void handleDownload(final DownloadLink link, final Account account) throws Exception {
         requestFileInformation(link, account);
-        final String directurl = getStoredDirecturl(link);
+        String directurl = getStoredDirecturl(link);
+        if (directurl != null && tryOriginalDownload(link, directurl)) {
+            directurl = getStoredDirecturl(link);
+        }
         if (StringUtils.isEmpty(directurl)) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
@@ -1081,13 +1118,18 @@ public class FlickrCom extends PluginForHost {
         if (StringUtils.isEmpty(extension)) {
             extension = link.getStringProperty(PROPERTY_EXT, defaultPhotoExt);
         }
+        String title = link.getStringProperty(PROPERTY_TITLE, customStringForEmptyTags);
+        if (StringUtils.endsWithCaseInsensitive(title, extension)) {
+            /* remove same extension from title */
+            title = title.replaceFirst("(?i)" + Pattern.quote(extension) + "$", "");
+        }
         formattedFilename = formattedFilename.replace("*extension*", extension);
         formattedFilename = formattedFilename.replace("*username*", link.getStringProperty(PROPERTY_USERNAME, customStringForEmptyTags));
         formattedFilename = formattedFilename.replace("*username_url*", link.getStringProperty(PROPERTY_USERNAME_URL, customStringForEmptyTags));
         formattedFilename = formattedFilename.replace("*username_full*", link.getStringProperty(PROPERTY_USERNAME_FULL, customStringForEmptyTags));
         formattedFilename = formattedFilename.replace("*username_internal*", link.getStringProperty(PROPERTY_USERNAME_INTERNAL, customStringForEmptyTags));
         formattedFilename = formattedFilename.replace("*real_name*", link.getStringProperty(PROPERTY_REAL_NAME, customStringForEmptyTags));
-        formattedFilename = formattedFilename.replace("*title*", link.getStringProperty(PROPERTY_TITLE, customStringForEmptyTags));
+        formattedFilename = formattedFilename.replace("*title*", title);
         return formattedFilename;
     }
 
@@ -1431,6 +1473,7 @@ public class FlickrCom extends PluginForHost {
     public void resetDownloadlink(final DownloadLink link) {
         /* Allow upper code to change to a different preferred quality whenever user resets DownloadLink. */
         link.removeProperty(PROPERTY_QUALITY);
+        link.removeProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD);
     }
 
     @Override

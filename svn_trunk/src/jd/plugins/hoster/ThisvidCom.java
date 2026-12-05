@@ -18,6 +18,12 @@ package jd.plugins.hoster;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.AbstractCloudflareTurnstileCaptcha;
+import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.CaptchaHelperHostPluginCloudflareTurnstile;
+import org.jdownloader.captcha.v2.challenge.recaptcha.v2.AbstractRecaptchaV2;
+import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
+import org.jdownloader.gui.translate._GUI;
+
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.Cookies;
@@ -31,13 +37,7 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 
-import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.AbstractCloudflareTurnstileCaptcha;
-import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.CaptchaHelperHostPluginCloudflareTurnstile;
-import org.jdownloader.captcha.v2.challenge.recaptcha.v2.AbstractRecaptchaV2;
-import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.gui.translate._GUI;
-
-@HostPlugin(revision = "$Revision: 52843 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54231 $", interfaceVersion = 3, names = {}, urls = {})
 public class ThisvidCom extends KernelVideoSharingComV2 {
     public ThisvidCom(final PluginWrapper wrapper) {
         super(wrapper);
@@ -121,6 +121,7 @@ public class ThisvidCom extends KernelVideoSharingComV2 {
             br.getPage("https://" + this.getHost() + "/login.php");
             final Form loginform = br.getFormbyProperty("id", "logon_form");
             if (loginform == null) {
+                checkErrorsWebsite(br, null, account);
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
             loginform.put("username", Encoding.urlEncode(account.getUser()));
@@ -149,6 +150,16 @@ public class ThisvidCom extends KernelVideoSharingComV2 {
             }
             account.saveCookies(br.getCookies(br.getHost()), "");
         }
+    }
+
+    @Override
+    protected boolean isAgeVerificationBlockedWebsite(final Browser br) {
+        /*
+         * <div class="agegate-title">Verify Your Age</div> <p>Local laws require age verification to continue.</p> <a class="agegate-btn"
+         * href="/age_verification.php?provider=agego">Continue with AgeGO</a>
+         *
+         */
+        return br.getRegex("age_verification.php").patternFind() || br.getRegex(">\\s*>Verify Your Age\\s*<").patternFind();
     }
 
     @Override

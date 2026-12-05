@@ -8,7 +8,15 @@ import java.util.Map;
 import java.util.Map.Entry;
 
 import org.appwork.utils.UniqueAlltimeID;
+import org.jdownloader.plugins.components.hls.HlsContainer;
 import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
+import org.jdownloader.plugins.components.hls.HlsContainerMediaStorable;
+import org.jdownloader.plugins.components.hls.HlsContainerStorable;
+
+import jd.http.Browser;
+import jd.plugins.DownloadLink;
+import jd.plugins.LinkStatus;
+import jd.plugins.PluginException;
 
 public class HLSContent {
     protected long id = UniqueAlltimeID.next();
@@ -21,6 +29,64 @@ public class HLSContent {
 
     public M3U8Playlist getMain() {
         return main;
+    }
+
+    public static List<HLSContent> load(final Browser br, final DownloadLink link) throws Exception {
+        final HlsContainerStorable linkContainer = HlsContainerStorable.restoreFrom(link);
+        return load(br, linkContainer);
+    }
+
+    public static List<HLSContent> load(final Browser br, HlsContainerStorable linkContainer) throws Exception {
+        if (linkContainer == null) {
+            return null;
+        }
+        br.getPage(linkContainer.getM3u8URL());
+        final List<HlsContainer> allContainer = HlsContainer.getHlsQualities(br);
+        final HlsContainer found = HlsContainer.find(br, allContainer, linkContainer);
+        if (found == null) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+        }
+        final List<M3U8Playlist> m3u8 = found.getM3U8(br.cloneBrowser());
+        if (m3u8.size() != 1) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+        }
+        final HLSContent hlsContent = new HLSContent(m3u8.get(0));
+        for (HlsContainerMediaStorable lookup : linkContainer.getMedia()) {
+            final MEDIA media = found.findMEDIA(lookup);
+            if (media == null) {
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            }
+            final List<M3U8Playlist> mediaM3U8 = media.loadM3U8(br.cloneBrowser());
+            if (mediaM3U8 == null || mediaM3U8.size() != 1) {
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            }
+            hlsContent.add(media, mediaM3U8.get(0));
+        }
+        final List<HLSContent> ret = new ArrayList<HLSContent>();
+        ret.add(hlsContent);
+        return ret;
+    }
+
+    public static List<HLSContent> load(final Browser br, HlsContainer hls, MEDIA... wantedMedia) throws Exception {
+        final List<M3U8Playlist> m3u8 = hls.getM3U8(br.cloneBrowser());
+        if (m3u8.size() != 1) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+        }
+        final HLSContent hlsContent = new HLSContent(m3u8.get(0));
+        for (MEDIA lookupMedia : wantedMedia) {
+            final MEDIA media = hls.findMEDIA(lookupMedia);
+            if (media == null) {
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            }
+            final List<M3U8Playlist> mediaM3U8 = media.loadM3U8(br.cloneBrowser());
+            if (mediaM3U8 == null || mediaM3U8.size() != 1) {
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            }
+            hlsContent.add(media, mediaM3U8.get(0));
+        }
+        final List<HLSContent> ret = new ArrayList<HLSContent>();
+        ret.add(hlsContent);
+        return ret;
     }
 
     public List<M3U8Playlist> getAudioTracks() {
@@ -96,6 +162,6 @@ public class HLSContent {
     }
 
     public int size() {
-        return 1/* main */+ getMediaPlayLists().size()/* audioTracks/subTitles */;
+        return 1/* main */ + getMediaPlayLists().size()/* audioTracks/subTitles */;
     }
 }

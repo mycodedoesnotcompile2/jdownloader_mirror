@@ -299,6 +299,18 @@ public interface ArteMediathekConfig extends PluginConfigInterface {
         };
     }
 
+    public static enum Codec {
+        H264,
+        H265
+    }
+
+    @AboutConfig
+    @DefaultOnNull
+    @Order(210)
+    Set<Codec> getCodecSelection();
+
+    void setCodecSelection(Set<Codec> codec);
+
     @AboutConfig
     @DefaultEnumValue("ALL_SELECTED")
     @DescriptionForConfigEntry(text_LanguageSelectionMode)

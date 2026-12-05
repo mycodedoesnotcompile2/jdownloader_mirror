@@ -31,9 +31,7 @@ import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.TimeFormatter;
 import org.jdownloader.downloader.hls.HLSContent;
 import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.downloader.hls.M3U8Playlist;
 import org.jdownloader.plugins.components.hls.HlsContainer;
-import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
 import jd.PluginWrapper;
@@ -50,7 +48,7 @@ import jd.plugins.PluginBrowser;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54225 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54238 $", interfaceVersion = 3, names = {}, urls = {})
 public class ServusCom extends PluginForHost {
     public ServusCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -465,21 +463,7 @@ public class ServusCom extends PluginForHost {
         br.setCurrentURL(link.getPluginPatternMatcher());
         /* 2020-10-21: Prefer HLS downloads as http may only be available in up to 720p while HLS is available in 1080p or higher. */
         if (bestHls != null) {
-            final List<M3U8Playlist> m3u8 = bestHls.getM3U8(br.cloneBrowser());
-            if (m3u8.size() != 1) {
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-            }
-            final HLSContent hlsContent = new HLSContent(m3u8.get(0));
-            {
-                final MEDIA media = bestHls.findMEDIA(bestHls.getMedia().get(0));
-                final List<M3U8Playlist> audioM3U8 = media.loadM3U8(br.cloneBrowser());
-                if (audioM3U8 == null || audioM3U8.size() != 1) {
-                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-                }
-                hlsContent.add(media, audioM3U8.get(0));
-            }
-            final List<HLSContent> hlsContents = new ArrayList<HLSContent>();
-            hlsContents.add(hlsContent);
+            final List<HLSContent> hlsContents = HLSContent.load(br, bestHls, bestHls.getMedia().get(0));
             checkFFmpeg(link, "Download a HLS Stream");
             dl = new HLSDownloader(link, br, hlsContents);
             dl.startDownload();

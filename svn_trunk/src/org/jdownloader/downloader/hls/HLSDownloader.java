@@ -534,6 +534,7 @@ public class HLSDownloader extends DownloadInterface {
         return getProbe(0);
     }
 
+    /* TODO: doesn't yet support multiple (media)streams, ffprobe only handles first input */
     public StreamInfo getProbe(int index) throws Exception {
         final String threadID = "probe";
         if (getRunningServer(threadID) != null) {
@@ -1224,11 +1225,20 @@ public class HLSDownloader extends DownloadInterface {
         l.add("-analyzeduration");// required for low bandwidth streams!
         l.add("15000000");// 15 secs
         final long processID = getProcessID();
-        boolean hasSubtitle = false;
+        int subtitleMediaCount = 0;
+        int audioMediaCount = 0;
+        final List<String> specialMapping = new ArrayList<String>();
         for (int index = 0; index < content.size(); index++) {
             final MEDIA media = content.getMediaFor(content.get(index));
+            if (media != null && MEDIA.TYPE.AUDIO.equals(media._getType())) {
+                audioMediaCount++;
+                specialMapping.add("-map");
+                specialMapping.add(index + ":a:0");
+            }
             if (media != null && MEDIA.TYPE.SUBTITLES.equals(media._getType())) {
-                hasSubtitle = true;
+                subtitleMediaCount++;
+                specialMapping.add("-map");
+                specialMapping.add(index + ":s:0");
                 /* required to support/allow vtt extension */
                 l.add("-extension_picky");
                 l.add("0");
@@ -1250,13 +1260,23 @@ public class HLSDownloader extends DownloadInterface {
             l.add("-copyts");
         }
         applyBitStreamFilter(l, format, ffmpeg);
+        if (audioMediaCount > 0 || subtitleMediaCount > 1) {
+            /* auto mapping is disabled, so we must specify every mapping */
+            l.add("-map");
+            l.add("0:v:0");
+            if (audioMediaCount == 0) {
+                l.add("-map");
+                l.add("0:a:0");
+            }
+            l.addAll(specialMapping);
+        }
         l.add("-c:v");
         l.add("copy");
         l.add("-c:a");
         l.add("copy");
-        if (hasSubtitle) {
+        if (subtitleMediaCount > 0) {
             l.add("-c:s");
-            if ("mkv".equals(format)) {
+            if ("matroska".equals(format) || "mkv".equals(format)) {
                 /* mkv native supports vtt */
                 l.add("copy");
             } else {

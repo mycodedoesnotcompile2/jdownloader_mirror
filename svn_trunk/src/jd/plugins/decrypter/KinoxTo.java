@@ -36,6 +36,8 @@ import jd.nutils.encoding.Encoding;
 import jd.parser.Regex;
 import jd.plugins.CryptedLink;
 import jd.plugins.DecrypterPlugin;
+import jd.plugins.DecrypterRetryException;
+import jd.plugins.DecrypterRetryException.RetryReason;
 import jd.plugins.DownloadLink;
 import jd.plugins.FilePackage;
 import jd.plugins.LinkStatus;
@@ -43,7 +45,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.components.PluginJSonUtils;
 
-@DecrypterPlugin(revision = "$Revision: 52521 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54240 $", interfaceVersion = 3, names = {}, urls = {})
 public class KinoxTo extends PluginForDecrypt {
     public KinoxTo(PluginWrapper wrapper) {
         super(wrapper);
@@ -63,7 +65,7 @@ public class KinoxTo extends PluginForDecrypt {
         final List<String[]> ret = new ArrayList<String[]>();
         // each entry in List<String[]> will result in one PluginForHost, Plugin.getHost() will return String[0]->main domain
         final String[] names = new String[] { "kinos", "kinox", "kinoy", "kinoz" };
-        final String[] tlds = new String[] { "af", "ai", "am", "click", "cloud", "club", "digital", "direct", "express", "fan", "fun", "fyi", "gratis", "gs", "gy", "io", "li", "lol", "me", "mobi", "ms", "nu", "pe", "party", "pub", "sg", "si", "space", "sx", "tel", "to", "tube", "tv", "wtf", "salon" };
+        final String[] tlds = new String[] { "af", "ai", "am", "click", "cloud", "club", "digital", "direct", "express", "fan", "fun", "bar", "fyi", "gratis", "gs", "gy", "io", "li", "lol", "me", "mobi", "ms", "nu", "pe", "party", "pub", "sg", "si", "space", "sx", "tel", "to", "tube", "tv", "wtf", "salon" };
         final String[] stringarray = new String[names.length * tlds.length];
         int index = 0;
         for (final String name : names) {
@@ -266,6 +268,9 @@ public class KinoxTo extends PluginForDecrypt {
                 return;
             }
             finallink = new Regex(finallink, "(?:href|src)\\s*=\\s*('|\"|)(.*?)\\1").getMatch(1);
+            if (finallink.startsWith("/redirect")) {
+                throw new DecrypterRetryException(RetryReason.CAPTCHA, "Unsupported captcha type");
+            }
             final DownloadLink dl = createDownloadlink(Request.getLocation(finallink, br.getRequest()));
             if (season_number != null && episode != null) {
                 dl.setProperty("fallback_filename", format(Locale.ROOT, "%sE%02d.mp4", fpName, Integer.parseInt(episode)));

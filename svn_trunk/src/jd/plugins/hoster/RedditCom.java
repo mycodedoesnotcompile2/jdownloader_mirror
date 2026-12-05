@@ -31,13 +31,15 @@ import org.appwork.utils.os.CrossSystem;
 import org.appwork.utils.parser.UrlQuery;
 import org.appwork.utils.swing.dialog.ConfirmDialog;
 import org.jdownloader.controlling.ffmpeg.json.StreamInfo;
+import org.jdownloader.downloader.hls.HLSContent;
 import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.downloader.hls.M3U8Playlist;
 import org.jdownloader.downloader.text.TextDownloader;
 import org.jdownloader.gui.translate._GUI;
+import org.jdownloader.plugins.SkipReasonException;
 import org.jdownloader.plugins.components.config.RedditConfig;
 import org.jdownloader.plugins.components.config.RedditConfig.VideoDownloadStreamType;
 import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
@@ -63,7 +65,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.decrypter.RedditComCrawler;
 
-@HostPlugin(revision = "$Revision: 53944 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54241 $", interfaceVersion = 3, names = {}, urls = {})
 public class RedditCom extends PluginForHost {
     public RedditCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -243,15 +245,26 @@ public class RedditCom extends PluginForHost {
             }
             final VideoDownloadStreamType dltype = this.getVideoDownloadStreamType(link);
             if (dltype == VideoDownloadStreamType.HLS) {
+                try {
+                    checkFFProbe(link, "Download a HLS Stream");
+                } catch (SkipReasonException e) {
+                    if (PluginEnvironment.DOWNLOAD.isCurrentPluginEnvironment()) {
+                        throw e;
+                    }
+                    logger.log(e);
+                    return AvailableStatus.UNCHECKABLE;
+                }
                 /* HLS */
                 br.getPage(getVideoHLSPlaylistUrl(link));
                 this.connectionErrorhandling(br, br.getHttpConnection());
-                final HlsContainer hlsbest = HlsContainer.findBestVideoByBandwidth(HlsContainer.getHlsQualities(br));
-                link.setProperty(PROPERTY_DIRECTURL_LAST_USED, hlsbest.getDownloadurl());
-                final List<M3U8Playlist> list = M3U8Playlist.loadM3U8(hlsbest.getDownloadurl(), br);
+                final HlsContainer hlsBest = HlsContainer.findBestVideoByBandwidth(HlsContainer.getHlsQualities(br));
+                link.setProperty(PROPERTY_DIRECTURL_LAST_USED, hlsBest.getDownloadurl());
+                final List<MEDIA> audio = hlsBest.getMedia(MEDIA.TYPE.AUDIO, null);
+                hlsBest.setPropertiesOnDownloadLink(link, audio);
+                final List<HLSContent> hlsContents = HLSContent.load(br, hlsBest, audio.toArray(new MEDIA[0]));
                 HLSDownloader downloader = null;
                 try {
-                    downloader = new HLSDownloader(link, br, br.getURL(), list);
+                    downloader = new HLSDownloader(link, br, hlsContents);
                     final StreamInfo streamInfo = downloader.getProbe();
                     if (streamInfo == null) {
                         throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);

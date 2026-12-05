@@ -18,6 +18,7 @@ package jd.plugins.hoster;
 import java.awt.Color;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -58,7 +59,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54057 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54237 $", interfaceVersion = 3, names = {}, urls = {})
 public class VikingfileCom extends PluginForHost {
     public VikingfileCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -97,7 +98,7 @@ public class VikingfileCom extends PluginForHost {
     public static List<String[]> getPluginDomains() {
         final List<String[]> ret = new ArrayList<String[]>();
         // each entry in List<String[]> will result in one PluginForHost, Plugin.getHost() will return String[0]->main domain
-        ret.add(new String[] { "vikingfile.com", "vikingf1le.us.to", "vik1ngfile.site" });
+        ret.add(new String[] { "vikingfile.com", "vik1ngf1le.online", "vikingf1le.us.to", "vik1ngfile.site" });
         return ret;
     }
 
@@ -233,9 +234,20 @@ public class VikingfileCom extends PluginForHost {
         }
     }
 
+    public static List<String> getDeadDomains() {
+        return Arrays.asList(new String[] { "vik1ngfile.site" });
+    }
+
     public AvailableStatus requestFileInformationWebsite(final DownloadLink link) throws IOException, PluginException {
         /* Do not clear cookies here: They may contain the login session of an account. */
-        br.getPage(link.getPluginPatternMatcher());
+        String contentURL = link.getPluginPatternMatcher();
+        final String hostFromAddedURLWithoutSubdomain = Browser.getHost(contentURL, false);
+        final List<String> deadDomains = getDeadDomains();
+        if (deadDomains != null && deadDomains.contains(hostFromAddedURLWithoutSubdomain)) {
+            contentURL = contentURL.replaceFirst(Pattern.quote(hostFromAddedURLWithoutSubdomain) + "/", getHost() + "/");
+            logger.info("Corrected domain in added URL: " + hostFromAddedURLWithoutSubdomain + " --> " + getHost());
+        }
+        br.getPage(contentURL);
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }

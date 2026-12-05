@@ -51,7 +51,9 @@ import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.CaptchaHelperHos
 import org.jdownloader.captcha.v2.challenge.hcaptcha.CaptchaHelperHostPluginHCaptcha;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
 import org.jdownloader.captcha.v2.challenge.stringcaptcha.BasicCaptchaChallenge;
+import org.jdownloader.downloader.hls.HLSContent;
 import org.jdownloader.downloader.hls.HLSDownloader;
+import org.jdownloader.downloader.hls.M3U8Playlist;
 import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.plugins.components.config.XFSConfig;
 import org.jdownloader.plugins.components.config.XFSConfigVideo;
@@ -59,6 +61,9 @@ import org.jdownloader.plugins.components.config.XFSConfigVideo.DownloadMode;
 import org.jdownloader.plugins.components.config.XFSConfigVideo.PreferredDownloadQuality;
 import org.jdownloader.plugins.components.config.XFSConfigVideo.PreferredStreamQuality;
 import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
+import org.jdownloader.plugins.components.hls.HlsContainerMediaStorable;
+import org.jdownloader.plugins.components.hls.HlsContainerStorable;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.plugins.controller.host.LazyHostPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
@@ -95,7 +100,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-@HostPlugin(revision = "$Revision: 54227 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54240 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XFileSharingProBasic extends antiDDoSForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
@@ -5101,59 +5106,66 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
              * second).
              */
             expireStr += " 23:59:59";
-            return TimeFormatter.getMilliSeconds(expireStr, "dd MMMM yyyy HH:mm:ss", Locale.ENGLISH);
+            final long ret = TimeFormatter.getMilliSeconds(expireStr, "dd MMMM yyyy HH:mm:ss", Locale.ENGLISH);
+            if (ret > 0) {
+                return ret;
+            }
         }
-        return -1l;
+        return null;
     }
 
     protected String findExpireDate(final Browser br) throws Exception {
-        boolean allHTML = false;
+        final List<String> htmls = new ArrayList<String>();
         String preciseExpireHTML = new Regex(getCorrectBR(br), "<div[^>]*class=\"[^\"]*accexpire[^\"]*\"[^>]*>.*?</div>").getMatch(-1);
-        if (preciseExpireHTML == null) {
-            preciseExpireHTML = new Regex(getCorrectBR(br), "<div[^>]*class=((?!</div>).)*expires_in((?!</div>).)*>.*?</div>").getMatch(-1);
-        }
-        if (preciseExpireHTML == null) {
-            allHTML = true;
-            preciseExpireHTML = getCorrectBR(br);
-        }
-        // pattern good enough for all html
-        String expireSecond = new Regex(preciseExpireHTML, "(?:Premium(-| )Account expires?(?: in)?|Twoje premium wygaśnie za)\\s*:\\s*(?:</span>)?\\s*(?:</span>)?\\s*(?:<(span|b)>)?\\s*([a-zA-Z0-9, ]+)\\s*</").getMatch(-1);
-        if (StringUtils.isEmpty(expireSecond)) {
+        htmls.add(preciseExpireHTML);
+        preciseExpireHTML = new Regex(getCorrectBR(br), "<div[^>]*class=((?!</div>).)*expires_in((?!</div>).)*>.*?</div>").getMatch(-1);
+        htmls.add(preciseExpireHTML);
+        htmls.add(getCorrectBR(br));
+        for (String html : htmls) {
+            if (html == null) {
+                continue;
+            }
+            // pattern good enough for all html
+            String expireSecond = new Regex(html, "(?:Premium(-| )Account expires?(?: in)?|Twoje premium wygaśnie za)\\s*:\\s*(?:</span>)?\\s*(?:</span>)?\\s*(?:<(span|b)>)?\\s*([a-zA-Z0-9, ]+)\\s*</").getMatch(-1);
+            if (StringUtils.isNotEmpty(expireSecond)) {
+                return expireSecond;
+            }
             /* e.g. kenfiles.com */
-            expireSecond = new Regex(preciseExpireHTML, Pattern.compile(">\\s*Your premium expires?\\s*:\\s*(\\d+ years?, )?(\\d+ days?, )?(\\d+ hours?, )?(\\d+ minutes?, )?\\d+ seconds\\s*<", Pattern.CASE_INSENSITIVE)).getMatch(-1);
-        }
-        if (StringUtils.isEmpty(expireSecond)) {
+            expireSecond = new Regex(html, Pattern.compile(">\\s*Your premium expires?\\s*:\\s*(\\d+ years?, )?(\\d+ days?, )?(\\d+ hours?, )?(\\d+ minutes?, )?\\d+ seconds\\s*<", Pattern.CASE_INSENSITIVE)).getMatch(-1);
+            if (StringUtils.isNotEmpty(expireSecond)) {
+                return expireSecond;
+            }
             // rapidcloud.cc/XFS Update August/2026 -> <small>Premium account active until 2027-01-06 (139 days remaining)
-            expireSecond = new Regex(preciseExpireHTML, Pattern.compile(">Premium account active until [^>]*(\\d+ days?)\\s*remaining", Pattern.CASE_INSENSITIVE)).getMatch(-1);
-        }
-        if (StringUtils.isEmpty(expireSecond)) {
+            expireSecond = new Regex(html, Pattern.compile(">Premium account active until [^>]*(\\d+ days?)\\s*remaining", Pattern.CASE_INSENSITIVE)).getMatch(-1);
+            if (StringUtils.isNotEmpty(expireSecond)) {
+                return expireSecond;
+            }
             /**
              * e.g. filejoker.com <div class="col-12">Premium Account expires in 209 days, 11 hours</div>
              */
-            expireSecond = new Regex(preciseExpireHTML, Pattern.compile(">\\s*Premium Account expires in\\s*(\\d+ years?,?\\s*)?(\\d+ days?,?\\s*)?(\\d+ hours?,?\\s*)?(\\d+ minutes?,?\\s*)?(\\d+ seconds)?\\s*<", Pattern.CASE_INSENSITIVE)).getMatch(-1);
-        }
-        if (StringUtils.isEmpty(expireSecond) && !allHTML) {
+            expireSecond = new Regex(html, Pattern.compile(">\\s*Premium Account expires in\\s*(\\d+ years?,?\\s*)?(\\d+ days?,?\\s*)?(\\d+ hours?,?\\s*)?(\\d+ minutes?,?\\s*)?(\\d+ seconds)?\\s*<", Pattern.CASE_INSENSITIVE)).getMatch(-1);
+            if (StringUtils.isNotEmpty(expireSecond)) {
+                return expireSecond;
+            }
             /*
              * Last attempt - wider RegEx but we expect the 'second(s)' value to always be present!! Example: file-up.org:
              * "<p style="direction: ltr; display: inline-block;">1 year, 352 days, 22 hours, 36 minutes, 45 seconds</p>"
              */
-            expireSecond = new Regex(preciseExpireHTML, Pattern.compile(">\\s*(\\d+ years?, )?(\\d+ days?, )?(\\d+ hours?, )?(\\d+ minutes?, )?\\d+ seconds\\s*<", Pattern.CASE_INSENSITIVE)).getMatch(-1);
-            if (expireSecond == null) {
-                /*
-                 * takefile.link
-                 *
-                 * <div class="d2-exp" id="d2-exp" data-src="10 days, 10 hours, 10 minutes, 10 seconds" style="display:none">
-                 */
-                expireSecond = new Regex(preciseExpireHTML, Pattern.compile("data-src\\s*=\\s*\"(\\s*(\\d+ years?, )?(\\d+ days?, )?(\\d+ hours?, )?(\\d+ minutes?, )?\\d+ seconds\\s*)\"", Pattern.CASE_INSENSITIVE)).getMatch(0);
+            expireSecond = new Regex(html, Pattern.compile(">\\s*(\\d+ years?, )?(\\d+ days?, )?(\\d+ hours?, )?(\\d+ minutes?, )?\\d+ seconds\\s*<", Pattern.CASE_INSENSITIVE)).getMatch(-1);
+            if (StringUtils.isNotEmpty(expireSecond)) {
+                return expireSecond;
+            }
+            /*
+             * takefile.link
+             *
+             * <div class="d2-exp" id="d2-exp" data-src="10 days, 10 hours, 10 minutes, 10 seconds" style="display:none">
+             */
+            expireSecond = new Regex(html, Pattern.compile("data-src\\s*=\\s*\"(\\s*(\\d+ years?, )?(\\d+ days?, )?(\\d+ hours?, )?(\\d+ minutes?, )?\\d+ seconds\\s*)\"", Pattern.CASE_INSENSITIVE)).getMatch(0);
+            if (StringUtils.isNotEmpty(expireSecond)) {
+                return expireSecond;
             }
         }
-        if (StringUtils.isEmpty(expireSecond) && !allHTML && !StringUtils.isEmpty(preciseExpireHTML)) {
-            /*
-             * 2019-09-07: This html-class may also be given for non-premium accounts e.g. fileup.cc
-             */
-            logger.info("html contains 'accexpire' class but we failed to find a precise expiredate --> Either we have a free account or failed to find precise expiredate although it is given");
-        }
-        return expireSecond;
+        return null;
     }
 
     /**
@@ -6023,9 +6035,9 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             }
         }
         if (hlsURL != null) {
-            final String finalDownloadlink;
+            final HlsContainer downloadContainer;
             try {
-                finalDownloadlink = handleQualitySelectionHLS(this.br.cloneBrowser(), hlsURL);
+                downloadContainer = handleQualitySelectionHLS(this.br.cloneBrowser(), hlsURL);
             } catch (InterruptedException e) {
                 throw e;
             } catch (Exception e) {
@@ -6037,7 +6049,31 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 }
             }
             checkFFmpeg(link, "Download a HLS Stream");
-            dl = new HLSDownloader(link, br, finalDownloadlink);
+            final List<M3U8Playlist> m3u8 = downloadContainer.getM3U8(br.cloneBrowser());
+            if (m3u8.size() != 1) {
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            }
+            final HLSContent hlsContent = new HLSContent(m3u8.get(0));
+            final HlsContainerStorable linkContainer = HlsContainerStorable.restoreFrom(link);
+            if (linkContainer != null) {
+                for (HlsContainerMediaStorable lookup : linkContainer.getMedia()) {
+                    final MEDIA media = downloadContainer.findMEDIA(lookup);
+                    if (media == null) {
+                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                    }
+                    final List<M3U8Playlist> audioM3U8 = media.loadM3U8(br.cloneBrowser());
+                    if (audioM3U8 == null || audioM3U8.size() != 1) {
+                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                    }
+                    hlsContent.add(media, audioM3U8.get(0));
+                }
+            } else if (downloadContainer.getMedia().size() > 0) {
+                /* TODO: add support here */
+                DebugMode.debugger();
+            }
+            final List<HLSContent> hlsContents = new ArrayList<HLSContent>();
+            hlsContents.add(hlsContent);
+            dl = new HLSDownloader(link, br, hlsContents);
             try {
                 fixFilenameHLSDownload(link);
             } catch (final Exception e) {
@@ -6052,7 +6088,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             }
         }
         /* Store URL for next download attempt */
-        this.storeDirecturl(link, account, dl.getConnection().getURL().toExternalForm());
+        if (dl.getConnection() != null) {
+            /* HLSDownloader.getConnection can be null */
+            this.storeDirecturl(link, account, dl.getConnection().getURL().toExternalForm());
+        }
         /* add a download slot */
         controlMaxFreeDownloads(account, link, +1);
         try {
@@ -6203,7 +6242,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         this.tryDownload(br, link, account, br.createGetRequest(finalDownloadlink), DOWNLOAD_ATTEMPT_FLAGS.DOWNLOAD_OR_EXCEPTION);
     }
 
-    protected String handleQualitySelectionHLS(final Browser br, final String hlsUrl) throws Exception {
+    protected HlsContainer handleQualitySelectionHLS(final Browser br, final String hlsUrl) throws Exception {
         if (hlsUrl == null) {
             /* This should never happen */
             throw new IllegalArgumentException();
@@ -6217,32 +6256,34 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             // TODO: Maybe use a better parser to determine single quality HLS streams
             if (br.containsHTML("#EXT-X-PLAYLIST-TYPE")) {
                 logger.info("Looks like single HLS quality");
-                return br.getURL();
+                final HlsContainer ret = new HlsContainer();
+                ret.setStreamURL(br.getURL());
+                return ret;
             }
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "HLS stream broken?");
         }
-        HlsContainer hlsSelected = null;
+        HlsContainer ret = null;
         final int userSelectedQuality = getPreferredStreamQuality();
         if (userSelectedQuality == -1) {
             logger.info("Looking for BEST video stream");
-            hlsSelected = HlsContainer.findBestVideoByBandwidth(hlsQualities);
+            ret = HlsContainer.findBestVideoByBandwidth(hlsQualities);
         } else {
             logger.info("Looking for user selected video stream quality: " + userSelectedQuality);
             for (final HlsContainer hlsQualityTmp : hlsQualities) {
                 final int height = hlsQualityTmp.getHeight();
                 if (height == userSelectedQuality) {
                     logger.info("Successfully found selected quality: " + userSelectedQuality);
-                    hlsSelected = hlsQualityTmp;
+                    ret = hlsQualityTmp;
                     break;
                 }
             }
-            if (hlsSelected == null) {
+            if (ret == null) {
                 logger.info("Failed to find user selected quality --> Finding next best quality");
-                hlsSelected = HlsContainer.findBestTargetHeight(hlsQualities, userSelectedQuality);
+                ret = HlsContainer.findBestTargetHeight(hlsQualities, userSelectedQuality);
             }
         }
-        logger.info(String.format("Picked stream quality = %sp", hlsSelected.getHeight()));
-        return hlsSelected.getDownloadurl();
+        logger.info(String.format("Picked stream quality = %sp", ret.getHeight()));
+        return ret;
     }
 
     /** Stores final downloadurl on current DownloadLink object */

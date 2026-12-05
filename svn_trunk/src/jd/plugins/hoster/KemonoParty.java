@@ -26,6 +26,13 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.utils.Files;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.formatter.TimeFormatter;
+import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
+import org.jdownloader.downloader.text.TextDownloader;
+
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.URLConnectionAdapter;
@@ -43,14 +50,7 @@ import jd.plugins.decrypter.KemonoPartyCrawler;
 import jd.plugins.download.DownloadLinkDownloadable;
 import jd.plugins.download.Downloadable;
 
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.utils.Files;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.formatter.TimeFormatter;
-import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
-import org.jdownloader.downloader.text.TextDownloader;
-
-@HostPlugin(revision = "$Revision: 53504 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54236 $", interfaceVersion = 3, names = {}, urls = {})
 @PluginDependencies(dependencies = { KemonoPartyCrawler.class })
 public class KemonoParty extends PluginForHost {
     public KemonoParty(PluginWrapper wrapper) {
@@ -58,20 +58,20 @@ public class KemonoParty extends PluginForHost {
     }
 
     /* Post title (often a shorter version of post content) */
-    public static String                      PROPERTY_TITLE              = "title";
+    public static final String                PROPERTY_TITLE              = "title";
     /* Post content */
-    public static String                      PROPERTY_POST_TEXT          = "post_text";
-    public static String                      PROPERTY_BETTER_FILENAME    = "better_filename";
-    public static String                      PROPERTY_TEXT               = "text";
-    public static String                      PROPERTY_PORTAL             = "portal";
-    public static String                      PROPERTY_USERID             = "userid";
-    public static String                      PROPERTY_USERNAME           = "username";
-    public static String                      PROPERTY_POST_ID            = "postid";
-    public static String                      PROPERTY_REVISION_ID        = "revisionid";
-    public static String                      PROPERTY_DATE               = "date";
-    public static String                      PROPERTY_DATE_EDIT          = "date_edit";
-    public static String                      PROPERTY_POST_CONTENT_INDEX = "postContentIndex";
-    public static String                      PROPERTY_IS_THUMBNAIL       = "is_thumbnail";
+    public static final String                PROPERTY_POST_TEXT          = "post_text";
+    public static final String                PROPERTY_BETTER_FILENAME    = "better_filename";
+    public static final String                PROPERTY_TEXT               = "text";
+    public static final String                PROPERTY_PORTAL             = "portal";
+    public static final String                PROPERTY_USERID             = "userid";
+    public static final String                PROPERTY_USERNAME           = "username";
+    public static final String                PROPERTY_POST_ID            = "postid";
+    public static final String                PROPERTY_REVISION_ID        = "revisionid";
+    public static final String                PROPERTY_DATE               = "date";
+    public static final String                PROPERTY_DATE_EDIT          = "date_edit";
+    public static final String                PROPERTY_POST_CONTENT_INDEX = "postContentIndex";
+    public static final String                PROPERTY_IS_THUMBNAIL       = "is_thumbnail";
     private static Map<String, AtomicInteger> freeRunning                 = new HashMap<String, AtomicInteger>();
     public static final String                UNIQUE_ID_PREFIX            = "kemonocoomer://";
     private static final Pattern              HASH_PATTERN                = Pattern.compile("/([a-fA-F0-9]{64})");

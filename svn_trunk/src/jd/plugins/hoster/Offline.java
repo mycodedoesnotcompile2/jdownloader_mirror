@@ -15,11 +15,14 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 package jd.plugins.hoster;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import org.appwork.utils.StringUtils;
+import org.jdownloader.gui.IconKey;
+import org.jdownloader.images.AbstractIcon;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.plugins.controller.host.HostPluginController;
 
@@ -45,7 +48,7 @@ import jd.plugins.PluginForHost;
  *
  * @author raztoki<br />
  */
-@HostPlugin(revision = "$Revision: 54219 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54236 $", interfaceVersion = 3, names = {}, urls = {})
 public class Offline extends PluginForHost {
     public static String getOfflineVersion() {
         final HostPlugin hostPlugin = Offline.class.getAnnotation(HostPlugin.class);
@@ -61,8 +64,30 @@ public class Offline extends PluginForHost {
     }
 
     @Override
+    public Object getFavIcon(String host) throws IOException {
+        return new AbstractIcon(IconKey.ICON_ERROR, 16);
+    }
+
+    public static final String PROPERTY_OLD_HOST = "Offline_host";
+
+    @Override
+    public String getHost(final DownloadLink link, final Account account, final boolean includeSubdomain) {
+        if (link != null) {
+            final String customHost = link.getStringProperty(PROPERTY_OLD_HOST, null);
+            if (customHost != null) {
+                return customHost;
+            }
+            return Browser.getHost(link.getPluginPatternMatcher(), includeSubdomain);
+        } else if (account != null) {
+            return account.getHoster();
+        } else {
+            return super.getHost(link, account, includeSubdomain);
+        }
+    }
+
+    @Override
     public LazyPlugin.FEATURE[] getFeatures() {
-        return new LazyPlugin.FEATURE[] { LazyPlugin.FEATURE.INTERNAL };
+        return new LazyPlugin.FEATURE[] { LazyPlugin.FEATURE.INTERNAL, LazyPlugin.FEATURE.FAVICON };
     }
 
     public static List<String[]> getPluginDomains() {
@@ -74,6 +99,7 @@ public class Offline extends PluginForHost {
             return ret;
         }
         ret = new ArrayList<String[]>();
+        ret.add(new String[] { "jd.plugins.hoster.Offline.org" });
         final String[] singleDomainHosts = new String[] { "datafile.com", "noco.tv", "upload.zone", "fflares.com", "fileflares.com", "filescdn.com", "filescdn.net", "mixstep.co", "vip.belle.la", "aniteca.zlx.com.br", "streaminporn.xyz", "upload2win.com", "top4upload.com", "stream.moe", "ezfiles.net", "cloudupload.co", "axfiles.net", "xdrive.cc", "omerta.is", "borfos.com", "xshare.eu", "xeupload.com", "nodefiles.com", "gwshare.com", "upasias.com", "upload4earn.com", "downgb.com", "fenixfile.com", "flexydrive.com", "indoshares.com", "yousaved.it", "rapidturk.com", "diskokosmiko.mx", "linestorage.org", "uploadbits.com", "uploadbits.net", "uploadburst.com", "filecloud.io", "ezfile.ch", "we4load.com", "xfilesharing.us", "host.hackerbox.org", "ulozisko.sk", "teramixer.com", "imgspot.org", "uploadadz.com", "bdnupload.com", "catshare.net", "videobash.com", "ultimatedown.com", "d-h.st",
                 "tenlua.vn", "5azn.net", "rapidpaid.com", "iranupload.com", "bytewhale.com", "filecyber.com", "putfiles.in", "fileud.com", "tempfile.ru", "streammania.com", "brapid.sk", "watchers.to", "movdivx.com", "megadrive.tv", "megadrive.co", "swoopshare.com", "supershare.pl", "uptodo.net", "rawabbet.com", "zorofiles.com", "arivoweb.com", "hippohosted.com", "rabidfiles.com", "animefiles.online", "uploads.to", "uplod.it", "photo.qip.ru", "file.qip.ru", "uploadable.ch", "bigfile.to", "imgzen.com", "imgdragon.com", "coreimg.net", "pic-maniac.com", "filemack.com", "filemac.com", "filekom.com", "file.oboz.ua", "protect-url.net", "p-u.in", "speedshare.eu", "magic4up.com", "uploadkadeh.com", "megafiles.us", "fileproject.com.br", "fileinstant.com", "uploadx.org", "uploadx.co", "uploadz.org", "uploadz.co", "uploadz.click", "uploaduj.net", "uploads.ws", "upl.me", "herosh.com",
                 "avatarshare.com", "sju.wang", "uploadkadeh.ir", "uploading.site", "miravideos.net", "1000eb.com", "upload.mn", "upload.af", "sharehost.eu", "linkzhost.com", "files.com", "imgcandy.net", "failai.lt", "loadgator.com", "megafileupload.com", "megafirez.com", "megawatch.net", "dj97.com", "lacoqui.net", "vodlock.co", "vodlocker.city", "wizupload.com", "ziifile.com", "foxyimg.link", "chronos.to", "minhateca.com.br", "datasbit.com", "tubeq.xxx", "superupload.com", "disk.tom.ru", "mygirlfriendvids.net", "kingvid.tv", "faphub.xxx", "funonly.net", "bemywife.cc", "noslocker.com", "nosvideo.com", "hotamateurs.xxx", "bezvadata.cz", "anafile.com", "imgtiger.org", "minup.net", "jumbload.com", "media4up.com", "x3xtube.com", "basicupload.com", "jeodrive.com", "coolbytez.com", "keepshare.net", "superbshare.com", "levinpic.org", "imggold.org", "gavitex.com", "filesflash.com",
@@ -353,6 +379,9 @@ public class Offline extends PluginForHost {
         ret.add(new String[] { "girlfriendvideos.com" });
         ret.add(new String[] { "megaup.cc", "megaup.live" });
         ret.add(new String[] { "darkibox.com" });
+        ret.add(new String[] { "yourporn.sexy" });
+        ret.add(new String[] { "porn-tube-club.com" });
+        ret.add(new String[] { "porntube.com" });
         if (cache != null) {
             cache.put(cacheID, ret);
         }
@@ -402,17 +431,6 @@ public class Offline extends PluginForHost {
 
     private String getErrorMessage(final DownloadLink link, final Account account) {
         return "Permanently Offline: Website " + getHost(link, account, true) + " no longer exists!";
-    }
-
-    @Override
-    public String getHost(final DownloadLink link, final Account account, boolean includeSubdomain) {
-        if (link != null) {
-            return Browser.getHost(link.getPluginPatternMatcher(), includeSubdomain);
-        } else if (account != null) {
-            return account.getHoster();
-        } else {
-            return super.getHost(link, account, includeSubdomain);
-        }
     }
 
     @Override

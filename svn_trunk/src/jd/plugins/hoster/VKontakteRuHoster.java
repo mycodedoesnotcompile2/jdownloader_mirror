@@ -30,6 +30,20 @@ import java.util.Map.Entry;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.storage.TypeRef;
+import org.appwork.storage.config.annotations.LabelInterface;
+import org.appwork.utils.Hash;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.logging2.LogSource;
+import org.appwork.utils.parser.UrlQuery;
+import org.jdownloader.downloader.hls.HLSDownloader;
+import org.jdownloader.gui.translate._GUI;
+import org.jdownloader.logging.LogController;
+import org.jdownloader.plugins.SkipReasonException;
+import org.jdownloader.plugins.controller.LazyPlugin.FEATURE;
+import org.jdownloader.scripting.JavaScriptEngineFactory;
+
 import jd.PluginWrapper;
 import jd.config.ConfigContainer;
 import jd.config.ConfigEntry;
@@ -64,22 +78,8 @@ import jd.plugins.decrypter.VKontakteRu;
 import jd.utils.JDUtilities;
 import jd.utils.locale.JDL;
 
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.storage.TypeRef;
-import org.appwork.storage.config.annotations.LabelInterface;
-import org.appwork.utils.Hash;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.logging2.LogSource;
-import org.appwork.utils.parser.UrlQuery;
-import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.gui.translate._GUI;
-import org.jdownloader.logging.LogController;
-import org.jdownloader.plugins.SkipReasonException;
-import org.jdownloader.plugins.controller.LazyPlugin.FEATURE;
-import org.jdownloader.scripting.JavaScriptEngineFactory;
-
 @PluginDependencies(dependencies = { VKontakteRu.class })
-@HostPlugin(revision = "$Revision: 53400 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54236 $", interfaceVersion = 2, names = {}, urls = {})
 /* Most of all links are coming from a crawler plugin. */
 public class VKontakteRuHoster extends PluginForHost {
     /* Current main domain */
@@ -133,9 +133,9 @@ public class VKontakteRuHoster extends PluginForHost {
     /* General */
     public static final String  PROPERTY_GENERAL_owner_id                                                   = "owner_id";
     public static final String  PROPERTY_GENERAL_content_id                                                 = "content_id";
-    public static String        PROPERTY_GENERAL_TITLE_PLAIN                                                = "title_plain";
-    public static String        PROPERTY_GENERAL_DATE                                                       = "date";
-    public static String        PROPERTY_GENERAL_UPLOADER                                                   = "uploader";
+    public static final String  PROPERTY_GENERAL_TITLE_PLAIN                                                = "title_plain";
+    public static final String  PROPERTY_GENERAL_DATE                                                       = "date";
+    public static final String  PROPERTY_GENERAL_UPLOADER                                                   = "uploader";
     public static final String  PROPERTY_GENERAL_directlink                                                 = "directlink";
     public static final String  PROPERTY_GENERAL_mainlink                                                   = "mainlink";
     /* Can be given for any content if it is part of a wall post */
@@ -153,11 +153,11 @@ public class VKontakteRuHoster extends PluginForHost {
     /* For single video items */
     // public static String PROPERTY_VIDEO_CRAWLMODE = "video_crawlmode";
     // public static String PROPERTY_VIDEO_PREFERRED_QUALITY = "video_preferred_quality";
-    public static String        PROPERTY_VIDEO_LIST_ID                                                      = "video_list_id";
-    public static String        PROPERTY_VIDEO_SELECTED_QUALITY                                             = "selectedquality";
-    public static String        PROPERTY_VIDEO_STREAM_TYPE                                                  = "video_stream_type";
-    public static String        VIDEO_STREAM_TYPE_HLS                                                       = "hls";
-    public static String        VIDEO_STREAM_TYPE_HTTP                                                      = "http";
+    public static final String  PROPERTY_VIDEO_LIST_ID                                                      = "video_list_id";
+    public static final String  PROPERTY_VIDEO_SELECTED_QUALITY                                             = "selectedquality";
+    public static final String  PROPERTY_VIDEO_STREAM_TYPE                                                  = "video_stream_type";
+    public static final String  VIDEO_STREAM_TYPE_HLS                                                       = "hls";
+    public static final String  VIDEO_STREAM_TYPE_HTTP                                                      = "http";
     private static final String PROPERTY_ACCOUNT_VK_ID                                                      = "vkid";
 
     public VKontakteRuHoster(final PluginWrapper wrapper) {
@@ -382,7 +382,7 @@ public class VKontakteRuHoster extends PluginForHost {
                         /*
                          * No way to easily get the needed info directly --> Load the complete audio album and find a fresh directlink for
                          * our ID.
-                         * 
+                         *
                          * E.g. get-play-link: https://vk.com/audio?id=<ownerID>&audio_id=<contentID>
                          */
                         /*
@@ -685,7 +685,8 @@ public class VKontakteRuHoster extends PluginForHost {
     }
 
     /**
-     * Modifies final download-URL. </br> This can be used to e.g. download original images via 'magic trick'.
+     * Modifies final download-URL. </br>
+     * This can be used to e.g. download original images via 'magic trick'.
      */
     private String modifyFinalDownloadurl(final String input) {
         final Regex photo_url_regex;
