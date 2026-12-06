@@ -30,35 +30,6 @@ import java.util.WeakHashMap;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 
-import jd.PluginWrapper;
-import jd.controlling.AccountController;
-import jd.controlling.linkcrawler.CheckableLink;
-import jd.gui.swing.components.linkbutton.JLink;
-import jd.http.Browser;
-import jd.http.URLConnectionAdapter;
-import jd.nutils.encoding.Encoding;
-import jd.parser.Regex;
-import jd.plugins.Account;
-import jd.plugins.Account.AccountType;
-import jd.plugins.AccountInfo;
-import jd.plugins.AccountInvalidException;
-import jd.plugins.AccountRequiredException;
-import jd.plugins.AccountUnavailableException;
-import jd.plugins.DefaultEditAccountPanelAPIKeyLogin;
-import jd.plugins.DownloadLink;
-import jd.plugins.DownloadLink.AvailableStatus;
-import jd.plugins.HostPlugin;
-import jd.plugins.LinkStatus;
-import jd.plugins.MultiHostHost;
-import jd.plugins.MultiHostHost.MultihosterHostStatus;
-import jd.plugins.PluginException;
-import jd.plugins.PluginForHost;
-import jd.plugins.PluginProgress;
-import jd.plugins.components.MultiHosterManagement;
-import jd.plugins.download.DownloadInterface;
-import jd.plugins.download.DownloadLinkDownloadable;
-import jd.plugins.download.HashInfo;
-
 import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.JSonMapperException;
 import org.appwork.storage.TypeRef;
@@ -87,7 +58,37 @@ import org.jdownloader.plugins.config.PluginJsonConfig;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
-@HostPlugin(revision = "$Revision: 53996 $", interfaceVersion = 3, names = { "alldebrid.com" }, urls = { "https?://alldebrid\\.com/f/([A-Za-z0-9\\-_]+)" })
+import jd.PluginWrapper;
+import jd.controlling.AccountController;
+import jd.controlling.linkcrawler.CheckableLink;
+import jd.gui.swing.components.linkbutton.JLink;
+import jd.http.Browser;
+import jd.http.URLConnectionAdapter;
+import jd.http.requests.HeadRequest;
+import jd.nutils.encoding.Encoding;
+import jd.parser.Regex;
+import jd.plugins.Account;
+import jd.plugins.Account.AccountType;
+import jd.plugins.AccountInfo;
+import jd.plugins.AccountInvalidException;
+import jd.plugins.AccountRequiredException;
+import jd.plugins.AccountUnavailableException;
+import jd.plugins.DefaultEditAccountPanelAPIKeyLogin;
+import jd.plugins.DownloadLink;
+import jd.plugins.DownloadLink.AvailableStatus;
+import jd.plugins.HostPlugin;
+import jd.plugins.LinkStatus;
+import jd.plugins.MultiHostHost;
+import jd.plugins.MultiHostHost.MultihosterHostStatus;
+import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
+import jd.plugins.PluginProgress;
+import jd.plugins.components.MultiHosterManagement;
+import jd.plugins.download.DownloadInterface;
+import jd.plugins.download.DownloadLinkDownloadable;
+import jd.plugins.download.HashInfo;
+
+@HostPlugin(revision = "$Revision: 54246 $", interfaceVersion = 3, names = { "alldebrid.com" }, urls = { "https?://(alldebrid\\.com/f/([A-Za-z0-9\\-_]+)|(\\w+)\\.debrid\\.it/dl\\?file=([A-Za-z0-9\\-_]+))" })
 public class AllDebridCom extends PluginForHost {
     public AllDebridCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -443,6 +444,26 @@ public class AllDebridCom extends PluginForHost {
 
     @Override
     public void handlePremium(final DownloadLink link, final Account account) throws Exception {
+        final String debridDlURL = link.getPluginPatternMatcher();
+        if (StringUtils.containsIgnoreCase(debridDlURL, ".debrid.it/")) {
+            final URL url = new URL(debridDlURL);
+            Browser.setRequestIntervalLimitGlobal(url.getHost(), 250);
+            dl = jd.plugins.BrowserAdapter.openDownload(br, link, debridDlURL, true, this.getMaxChunks(account, link, url));
+            if (!this.looksLikeDownloadableContent(dl.getConnection())) {
+                br.followConnection(true);
+                this.checkErrorsWebsite(br, link, account);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Directurl did not lead to downloadable content");
+            }
+            try {
+                dl.startDownload();
+            } catch (final PluginException e) {
+                if (StringUtils.containsIgnoreCase(e.getMessage(), "Server: Too Many Requests")) {
+                    setRateLimit(link, account, url);
+                }
+                throw e;
+            }
+            return;
+        }
         final String directlinkproperty = getDirectLinkProperty(link, account);
         final String storedDirecturl = link.getStringProperty(directlinkproperty);
         final String dllink;
@@ -680,7 +701,8 @@ public class AllDebridCom extends PluginForHost {
         String dllink = (String) data.get("link");
         if (StringUtils.isEmpty(dllink)) {
             /**
-             * Assume that this is a stream download e.g. for eporner.com </br> https://docs.alldebrid.com/#streaming-links
+             * Assume that this is a stream download e.g. for eporner.com </br>
+             * https://docs.alldebrid.com/#streaming-links
              */
             final String linkID = data.get("id").toString();
             Map<String, Object> best = null;
@@ -912,6 +934,11 @@ public class AllDebridCom extends PluginForHost {
         if (account == null) {
             /* Account needed to check such links. */
             return AvailableStatus.UNCHECKABLE;
+        }
+        final String debridDlURL = link.getPluginPatternMatcher();
+        if (StringUtils.containsIgnoreCase(debridDlURL, ".debrid.it/")) {
+            basicLinkCheck(br.cloneBrowser(), new HeadRequest(debridDlURL), link, null, null);
+            return AvailableStatus.TRUE;
         }
         if (!link.isNameSet()) {
             link.setName(this.getFID(link));

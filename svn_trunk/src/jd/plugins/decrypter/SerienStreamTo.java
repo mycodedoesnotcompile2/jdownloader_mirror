@@ -57,7 +57,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 54217 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54248 $", interfaceVersion = 3, names = {}, urls = {})
 public class SerienStreamTo extends PluginForDecrypt {
     @SuppressWarnings("deprecation")
     public SerienStreamTo(final PluginWrapper wrapper) {
@@ -213,6 +213,26 @@ public class SerienStreamTo extends PluginForDecrypt {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
         return createDownloadlink(finallink);
+    }
+
+    private final Pattern NON_WORD_PATTERN = Pattern.compile("[^\\p{L}\\p{N}]+");
+
+    protected boolean haveSameWords(String s1, String s2) {
+        return extractWords(s1).equals(extractWords(s2));
+    }
+
+    protected Set<String> extractWords(String input) {
+        if (input == null || input.trim().isEmpty()) {
+            return Collections.emptySet();
+        }
+        final String[] parts = NON_WORD_PATTERN.split(input.toLowerCase(Locale.ROOT));
+        final Set<String> words = new HashSet<String>();
+        for (String word : parts) {
+            if (!word.isEmpty()) {
+                words.add(word.toLowerCase(Locale.ROOT));
+            }
+        }
+        return words;
     }
 
     private ArrayList<DownloadLink> crawlMirrors(final CryptedLink param, final String contenturl) throws PluginException, InterruptedException, DecrypterException, IOException, DecrypterRetryException {
@@ -531,7 +551,7 @@ public class SerienStreamTo extends PluginForDecrypt {
                 iterate_language_ids: while (languageIdIterator.hasNext()) {
                     final String language_id = languageIdIterator.next();
                     final String language_title_from_website = languageIdTitleMap.get(language_id);
-                    if (StringUtils.equalsIgnoreCase(language_title_from_website, userPreferredLanguageTitle)) {
+                    if (haveSameWords(language_title_from_website, userPreferredLanguageTitle)) {
                         /* Precise match */
                         logger.info("Found precise language match: " + language_title_from_website);
                         userLanguageIDsPrioList.add(language_id);
@@ -542,7 +562,7 @@ public class SerienStreamTo extends PluginForDecrypt {
                     for (final String userPreferredLanguageTitleVague : userPreferredLanguageTitleMatcher) {
                         if (language_title_variations != null && language_title_variations.length > 1) {
                             for (final String language_title_variation : language_title_variations) {
-                                if (StringUtils.equalsIgnoreCase(language_title_variation, userPreferredLanguageTitleVague)) {
+                                if (haveSameWords(language_title_variation, userPreferredLanguageTitleVague)) {
                                     /* Precise match on a slash-separated variation */
                                     userLanguageIDsPrioList.add(language_id);
                                     logger.info("Found precise language match (variation): " + language_title_variation);
@@ -550,7 +570,7 @@ public class SerienStreamTo extends PluginForDecrypt {
                                 }
                             }
                         }
-                        if (StringUtils.containsIgnoreCase(language_title_from_website, userPreferredLanguageTitleVague)) {
+                        if (haveSameWords(language_title_from_website, userPreferredLanguageTitleVague)) {
                             /* Collect greedy matches so we can use them as a fallback later. */
                             logger.info("Found vague language match: " + userPreferredLanguageTitleVague);
                             userLanguageIDsPrioListGreedy.add(language_id);

@@ -100,7 +100,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-@HostPlugin(revision = "$Revision: 54240 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54246 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XFileSharingProBasic extends antiDDoSForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
@@ -1932,6 +1932,12 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                         if (targetUrlWithFilename.patternFind()) {
                             filename = targetUrlWithFilename.getMatch(0);
                             fileNames.put(filename, null);
+                            String hrefName = new Regex(textarea, "(?i)(?:^|=\\s*\")https?://[^/]+/" + quotedFUID + "/(?:[^/?]+?)(?:\\.html)?(?:\\s*$|\"\\s+)[^>]*>\\s*([^>]+)\\s*<").getMatch(0);
+                            if (hrefName != null) {
+                                /* remove file size */
+                                hrefName = hrefName.replaceAll("\\s*-\\s*\\d+$", "");
+                                fileNames.put(hrefName, null);
+                            }
                         }
                     }
                     /* e.g. xxembed.com */

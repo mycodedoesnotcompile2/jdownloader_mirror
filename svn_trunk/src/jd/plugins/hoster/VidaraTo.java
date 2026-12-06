@@ -33,6 +33,7 @@ import org.jdownloader.plugins.controller.LazyPlugin;
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.requests.PostRequest;
+import jd.nutils.encoding.Encoding;
 import jd.parser.Regex;
 import jd.plugins.Account;
 import jd.plugins.DownloadLink;
@@ -42,7 +43,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54181 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54247 $", interfaceVersion = 3, names = {}, urls = {})
 public class VidaraTo extends PluginForHost {
     public VidaraTo(PluginWrapper wrapper) {
         super(wrapper);
@@ -148,6 +149,7 @@ public class VidaraTo extends PluginForHost {
                 brc.getPage(link.getPluginPatternMatcher());
                 filename = brc.getRegex("<title>\\s*(.*?)\\s*<").getMatch(0);
                 filename = StringUtils.firstNotEmpty(filename, fid);
+                filename = Encoding.htmlOnlyDecode(filename);
             }
             filename = this.applyFilenameExtension(filename, ".mp4");
             link.setFinalFileName(filename);
