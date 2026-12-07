@@ -470,7 +470,7 @@ public class FavIcons {
                             /* the requestor of this call gets the icon as return value */
                             requestors.remove(requestor);
                             if (requestors.size() > 0) {
-                                notifyRequestors(logger, host, requestors);
+                                notifyRequestors(logger, existingKey, requestors);
                             }
                         }
                         return new AbstractIcon(existingKey, -1);
@@ -626,7 +626,7 @@ public class FavIcons {
             return;
         }
         /* callbacks outside LOCK: setFavIcon loads and scales the icon from disk and calls foreign code */
-        notifyRequestors(logger, host, requestors);
+        notifyRequestors(logger, "fav/" + host, requestors);
     }
 
     /**
@@ -650,11 +650,12 @@ public class FavIcons {
     }
 
     /**
-     * Sets the freshly written favicon on all requestors that were queued while it was loaded. Must not be called while holding LOCK.
+     * Sets the favicon with the given theme key ("fav/<host>" or "fav/big.<host>", see findFavIconKey) on all requestors that were queued
+     * while it was loaded. Must not be called while holding LOCK.
      */
-    private static void notifyRequestors(final LogSource logger, final String host, final List<FavIconRequestor> requestors) {
+    private static void notifyRequestors(final LogSource logger, final String key, final List<FavIconRequestor> requestors) {
         /* load and scale it again */
-        final Icon image = new AbstractIcon("fav/" + host, -1);
+        final Icon image = new AbstractIcon(key, -1);
         /* refresh icons for all queued plugins */
         for (final FavIconRequestor requestor : requestors) {
             try {
@@ -1164,6 +1165,11 @@ public class FavIcons {
             if (existingHostPlugin != null) {
                 try {
                     plugin = existingHostPlugin.newInstance(null, false);
+                    /*
+                     * The browser of the plugin is used with its settings on purpose. Many plugins enable setFollowRedirects(true), then the
+                     * browser follows redirects itself and the redirect loop below with its isSameDomain check does not run for them (only for
+                     * a html meta refresh). This is explicitly allowed: the plugin decides how its site is accessed.
+                     */
                     favBr = plugin.createNewBrowserInstance();
                 } catch (Exception e) {
                     logger.log(e);
@@ -1179,6 +1185,12 @@ public class FavIcons {
             if (favBr.getHeaders().contains(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE)) {
                 favBr.getHeaders().put(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE, "navigate");
             }
+            /*
+             * Plugins of API based services set e.g. "Accept: application/json". The website may then answer with JSON instead of html, so
+             * its favicon link tags are not found and only /favicon.ico is left (e.g. deathbycaptcha.com, where that one is plain white).
+             * Without own Accept header the default one of the request is used.
+             */
+            favBr.getHeaders().remove(HTTPConstants.HEADER_REQUEST_ACCEPT);
             favBr.setLogger(logger);
             favBr.setConnectTimeout(10000);
             favBr.setReadTimeout(10000);

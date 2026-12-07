@@ -57,7 +57,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 54248 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54253 $", interfaceVersion = 3, names = {}, urls = {})
 public class SerienStreamTo extends PluginForDecrypt {
     @SuppressWarnings("deprecation")
     public SerienStreamTo(final PluginWrapper wrapper) {
@@ -557,8 +557,20 @@ public class SerienStreamTo extends PluginForDecrypt {
                         userLanguageIDsPrioList.add(language_id);
                         continue iterate_language_ids;
                     }
-                    /* Covers strings like "Deutsch/German" */
-                    final String[] language_title_variations = language_title_from_website.split("/");
+                    /* Covers strings like "Deutsch/German" or Englisch · Untertitel */
+                    final String[] language_title_variations;
+                    if (language_title_from_website.contains("/")) {
+                        language_title_variations = language_title_from_website.split("/");
+                    } else {
+                        /* 2026-12-07: new e.g. Englisch · Untertitel */
+                        language_title_variations = language_title_from_website.split("·");
+                    }
+                    /* Prepare results: Not necessary but may help depending on what we will do with this information down below. */
+                    if (language_title_variations != null && language_title_variations.length > 0) {
+                        for (int i = 0; i < language_title_variations.length; i++) {
+                            language_title_variations[i] = language_title_variations[i].toLowerCase(Locale.ROOT).trim();
+                        }
+                    }
                     for (final String userPreferredLanguageTitleVague : userPreferredLanguageTitleMatcher) {
                         if (language_title_variations != null && language_title_variations.length > 1) {
                             for (final String language_title_variation : language_title_variations) {

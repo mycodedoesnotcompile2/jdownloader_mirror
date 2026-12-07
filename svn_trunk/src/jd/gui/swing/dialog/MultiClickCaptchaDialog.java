@@ -99,8 +99,12 @@ public class MultiClickCaptchaDialog extends AbstractImageCaptchaDialog<MultiCli
                 rp.add(originalPoint);
                 updateClickCounter();
                 iconPanel.repaint();
-                if (maxClicks == 1) {
-                    /* Single click captcha -> confirm automatically. Otherwise the user must be able to remove wrong clicks first. */
+                final boolean exactAmountReached = maxClicks > 0 && clickChallenge.getMinClicks() == maxClicks && rp.size() == maxClicks;
+                if (maxClicks == 1 || exactAmountReached) {
+                    /*
+                     * Single click captcha or exact amount of clicks done -> confirm automatically. With an optional amount of clicks, only
+                     * the user knows when they are done.
+                     */
                     setReturnmask(true);
                     dispose();
                 }
@@ -171,9 +175,6 @@ public class MultiClickCaptchaDialog extends AbstractImageCaptchaDialog<MultiCli
     private Point getClickAt(final Point displayPoint) {
         if (rp.isEmpty()) {
             return null;
-        }
-        if (rp.contains(displayPoint)) {
-            return displayPoint;
         }
         final double scale = getScaleFaktor();
         if (scale <= 0) {

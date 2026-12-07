@@ -55,7 +55,7 @@ public class AbstractIcon implements Icon, IDIcon, CachableIcon {
     }
 
     /*
-     * NewTheme.getIcon will newer return null, always returns a dummy icon if icon with key is not found
+     * NewTheme.getIcon will never return null, always returns a dummy icon if icon with key is not found
      */
     public Icon loadIcon() {
         final Object cache = this.cache;

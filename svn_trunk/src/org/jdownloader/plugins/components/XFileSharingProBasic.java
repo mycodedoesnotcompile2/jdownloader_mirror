@@ -25,6 +25,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.script.ScriptEngine;
@@ -100,7 +101,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-@HostPlugin(revision = "$Revision: 54246 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54255 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XFileSharingProBasic extends antiDDoSForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
@@ -118,6 +119,14 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     public static final Pattern PATTERN_OFFICIAL_VIDEO_DOWNLOAD = Pattern.compile("/d/([a-z0-9]{12})", Pattern.CASE_INSENSITIVE);
     /* Rarely used image thumbnail pattern */
     public static final Pattern PATTERN_IMAGE                   = Pattern.compile("/(?:th|i)/\\d+/([a-z0-9]{12})", Pattern.CASE_INSENSITIVE);
+
+    /* The linkchecker reuses one plugin instance for many links so per-link state needs to be reset. */
+    @Override
+    public void reset() {
+        super.reset();
+        hasCheckedEmbedHandling = false;
+        videoStreamDownloadurl = null;
+    }
 
     @Override
     public Browser createNewBrowserInstance() {
@@ -586,19 +595,6 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     }
 
     /**
-     * If enabled, API will be used to import (public) files into users' account and download them from there. <br>
-     * This may sometimes be the only way to download via API because until now (2019-10-31) the XFS API can only be used to download files
-     * which the user itself uploaded (= files which are in his account). <br>
-     * Warning! The imported files may be PUBLIC as well by default! <br>
-     * So far this exists for development purposes ONLY!!
-     */
-    protected boolean requiresAPIGetdllinkCloneWorkaround(final Account account) {
-        /* Enable this switch to be able to use this in dev mode. Default = off as we do not use this workaround by default! */
-        final boolean allow_dllink_clone_workaround = false;
-        return DebugMode.TRUE_IN_IDE_ELSE_FALSE && allow_dllink_clone_workaround;
-    }
-
-    /**
      * @return: Skip pre-download waittime or not. See waitTime function below. <br>
      *          default: false <br>
      *          example true: uploadrar.com
@@ -931,7 +927,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             if (supports_precise_expire_date != null) {
                 /* 2025-03-31 eg subyshare, redirects to /?op=payments with blocked? VPN */
                 for (final String page : supports_precise_expire_date) {
-                    if (StringUtils.containsIgnoreCase(url, page)) {
+                    /* Match the page only at the root of the URL, filenames may contain e.g. "upgrade" too. */
+                    if (new Regex(url, "^https?://[^/]+" + Pattern.quote(page) + "(?:\\.html)?(?:$|[/?&#])").patternFind()) {
                         return true;
                     }
                 }
@@ -1045,7 +1042,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     @Override
     public boolean checkLinks(final DownloadLink[] urls) {
         final String apiKey = this.getAPIKey();
-        if (enableAccountApiOnlyMode() || (this.supportsAPIMassLinkcheck() && this.looksLikeValidAPIKey(apiKey))) {
+        if ((enableAccountApiOnlyMode() || this.supportsAPIMassLinkcheck()) && this.looksLikeValidAPIKey(apiKey)) {
             return massLinkcheckerAPI(urls, apiKey);
         } else if (supportsMassLinkcheckOverWebsite()) {
             return this.massLinkcheckerWebsite(br, null, urls);
@@ -1579,7 +1576,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 return;
             }
         }
-        this.checkErrors(br, url, link, account);
+        this.checkErrors(br, br.getRequest().getHtmlCode(), link, account);
         final String dllink = getDllink(link, account, br, getCorrectBR(br));
         if (!StringUtils.isEmpty(dllink)) {
             this.videoStreamDownloadurl = dllink;
@@ -1906,7 +1903,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 final Map<String, Integer> fileNames = new HashMap<String, Integer>() {
                     @Override
                     public Integer put(String key, Integer value) {
-                        if (key == null) {
+                        if (StringUtils.isEmpty(key)) {
                             return null;
                         }
                         if (value == null) {
@@ -1920,18 +1917,12 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                         return super.put(key, value);
                     }
                 };
-                /*
-                 * TODO: "filename" is reassigned for every textarea below, also with null. If textareas exist but none of the regexes
-                 * match, "fileNames" stays empty and "filename" ends up null, which discards the filename found before (fname/dfilename).
-                 * Use a local variable inside the loop and only assign "filename" if "fileNames" is not empty.
-                 */
                 for (final String textarea : textareas) {
                     /* Filename from URL */
                     if (quotedFUID != null) {
                         final Regex targetUrlWithFilename = new Regex(textarea, "(?i)(?:^|=\\s*\")https?://[^/]+/" + quotedFUID + "/([^/?]+?)(\\.html)?(\\s*$|\"\\s+)");
                         if (targetUrlWithFilename.patternFind()) {
-                            filename = targetUrlWithFilename.getMatch(0);
-                            fileNames.put(filename, null);
+                            fileNames.put(targetUrlWithFilename.getMatch(0), null);
                             String hrefName = new Regex(textarea, "(?i)(?:^|=\\s*\")https?://[^/]+/" + quotedFUID + "/(?:[^/?]+?)(?:\\.html)?(?:\\s*$|\"\\s+)[^>]*>\\s*([^>]+)\\s*<").getMatch(0);
                             if (hrefName != null) {
                                 /* remove file size */
@@ -1940,28 +1931,27 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                             }
                         }
                     }
-                    /* e.g. xxembed.com */
+                    /* e.g. xxembed.com (2026-12-07: xxxembed.com is RIP) */
                     /* Video image thumbnail item: Forum code: Link + Thumbnail as URL with title as text. */
-                    filename = new Regex(textarea, "(?i)\\[URL=[^\\]]+\\]\\[IMG\\][^\\[]+\\[/IMG\\](.*?)\\[/URL\\]").getMatch(0);
-                    fileNames.put(filename, null);
-                    if (filename == null && !supports_availablecheck_filesize_bytes_from_sharebox()) {
-                        filename = new Regex(textarea, "\\](.*?)\\[/URL\\]").getMatch(0);
-                        fileNames.put(filename, null);
+                    final String thumbnailName = new Regex(textarea, "(?i)\\[URL=[^\\]]+\\]\\[IMG\\][^\\[]+\\[/IMG\\](.*?)\\[/URL\\]").getMatch(0);
+                    fileNames.put(thumbnailName, null);
+                    if (thumbnailName == null && !supports_availablecheck_filesize_bytes_from_sharebox()) {
+                        fileNames.put(new Regex(textarea, "\\](.*?)\\[/URL\\]").getMatch(0), null);
                     }
                     if (pattern_shareboxWithFilenameAndFilesizeBytes != null) {
                         final Regex shareboxWithFilesizeBytesRegex = new Regex(textarea, pattern_shareboxWithFilenameAndFilesizeBytes);
-                        filename = shareboxWithFilesizeBytesRegex.getMatch(0);
-                        if (filename != null) {
-                            final int autoCorrectSquareBracket = filename.indexOf("]");
+                        String shareboxName = shareboxWithFilesizeBytesRegex.getMatch(0);
+                        if (shareboxName != null) {
+                            final int autoCorrectSquareBracket = shareboxName.indexOf("]");
                             if (autoCorrectSquareBracket != -1) {
                                 /* .part1.rar]......[TEST].part1.rar */
-                                final String leading = filename.substring(0, autoCorrectSquareBracket);
-                                if (filename.endsWith(leading)) {
-                                    filename = filename.substring(autoCorrectSquareBracket + 1);
+                                final String leading = shareboxName.substring(0, autoCorrectSquareBracket);
+                                if (shareboxName.endsWith(leading)) {
+                                    shareboxName = shareboxName.substring(autoCorrectSquareBracket + 1);
                                 }
                             }
                         }
-                        fileNames.put(filename, null);
+                        fileNames.put(shareboxName, null);
                         if (filesizeBytesStr == null) {
                             filesizeBytesStr = shareboxWithFilesizeBytesRegex.getMatch(1);
                         }
@@ -1975,17 +1965,14 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 } else if (fileNames.size() > 1) {
                     Integer most = null;
                     logger.info("found multiple results in textareas:" + fileNames);
+                    String best = null;
                     for (Entry<String, Integer> entry : fileNames.entrySet()) {
-                        /*
-                         * TODO: "filename" is the value of the last textarea loop iteration and may be null here. This only works because
-                         * the first entry wins via "most == null" (short-circuit) and sets "filename" before the second condition is
-                         * evaluated. Fragile, better compare against a separate "best" variable.
-                         */
-                        if (most == null || entry.getValue() > most || (entry.getKey().replaceAll("[^ ]", "").length() > filename.replaceAll("[^ ]", "").length())) {
+                        if (best == null || entry.getValue() > most || (entry.getKey().replaceAll("[^ ]", "").length() > best.replaceAll("[^ ]", "").length())) {
                             most = entry.getValue();
-                            filename = entry.getKey();
+                            best = entry.getKey();
                         }
                     }
+                    filename = best;
                     logger.info("auto chose:" + filename);
                 }
             }
@@ -2148,13 +2135,13 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         while (true) {
             int nextOpen = input.indexOf("<div", nextDivIndex);
             int nextClose = input.indexOf("</div>", nextDivIndex);
-            if (nextOpen == -1) {
+            if (nextClose == -1) {
                 break;
             }
-            if (nextOpen < nextClose) {
+            if (nextOpen != -1 && nextOpen < nextClose) {
                 divCount++;
                 nextDivIndex = nextOpen + 1;
-            } else if (nextClose < nextOpen) {
+            } else {
                 divCount--;
                 nextDivIndex = nextClose + "</div>".length();
             }
@@ -2162,7 +2149,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 break;
             }
         }
-        if (startIndex == nextDivIndex) {
+        if (startIndex == nextDivIndex || divCount != 1) {
             return input;
         }
         // String removeThis= input.substring(startIndex, nextDivIndex);
@@ -2214,8 +2201,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 }
                 if (links.isEmpty()) {
                     /* This should be a super rare edge case */
-                    logger.info("All links were short-urls and thus cannot be checked via mass linkchecker");
-                    break;
+                    logger.info("All links of this block were short-urls and thus cannot be checked via mass linkchecker");
+                    continue;
                 }
                 sb.delete(0, sb.length());
                 for (final DownloadLink link : links) {
@@ -3035,7 +3022,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             return filesizeStrChosen;
         }
         getPage(br, continueURL);
-        checkErrors(br, continueURL, link, account);
+        checkErrors(br, br.getRequest().getHtmlCode(), link, account);
         final Form download1 = br.getFormByInputFieldKeyValue("op", "download_orig");
         if (download1 != null) {
             final long timeBefore = Time.systemIndependentCurrentJVMTimeMillis();
@@ -3898,7 +3885,6 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                  * Important: Default is -1 so that even if only one quality is available without quality-identifier, it will be used!
                  */
                 long quality_picked = -1;
-                String dllink_temp = null;
                 /*
                  * Important: Do not use "Plugin.restoreFromString" here as the input of this can also be js structure and not only json!!
                  */
@@ -3942,6 +3928,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 }
                 boolean foundUserSelectedQuality = false;
                 for (final Object videoo : ressourcelist) {
+                    String dllink_temp = null;
                     /* Check for single URL without any quality information e.g. uqload.com */
                     if (videoo instanceof String && onlyOneQualityAvailable) {
                         logger.info("Only one quality available --> Returning that");
@@ -4107,8 +4094,9 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             String[] k = params.getMatch(3).split("\\|");
             while (c != 0) {
                 c--;
-                if (k[c].length() != 0) {
-                    p = p.replaceAll("\\b" + Integer.toString(c, a) + "\\b", k[c]);
+                /* split() drops trailing empty items so c can be out of range. */
+                if (c < k.length && k[c].length() != 0) {
+                    p = p.replaceAll("\\b" + Integer.toString(c, a) + "\\b", Matcher.quoteReplacement(k[c]));
                 }
             }
             decoded = p;
@@ -4271,7 +4259,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
 
     protected boolean wasCorrectBrowserFlagSet(final Browser br) {
         final WeakHashMap<Browser, Boolean> map = correctBrowserMap.get();
-        return map == null || Boolean.TRUE.equals(map.remove(br));
+        /* Correction is the default, only an explicitly set FALSE flag disables it (once). */
+        return map == null || !Boolean.FALSE.equals(map.remove(br));
     }
 
     /**
@@ -4672,8 +4661,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         String website_error_videoplayer = br.getRegex("id=\"over_player_msg\"[^>]*?>([^<>\"]+)<").getMatch(0);
         if (website_error_videoplayer != null) {
             website_error = Encoding.htmlDecode(website_error_videoplayer).trim();
-            logger.info("Found website videoplayer error: " + website_error_videoplayer);
-            throw new PluginException(LinkStatus.ERROR_FATAL, website_error_videoplayer);
+            logger.info("Found website videoplayer error: " + website_error);
+            throw new PluginException(LinkStatus.ERROR_FATAL, website_error);
         }
         if (StringUtils.isEmpty(br.getRequest().getHtmlCode())) {
             final String errormessage = "Got blank page";
@@ -6348,21 +6337,6 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             /* This should never happen */
             throw new IllegalArgumentException("apikey is null");
         }
-        final String fileid_to_download;
-        if (requiresAPIGetdllinkCloneWorkaround(account)) {
-            logger.info("Trying to download file via clone workaround");
-            getPage(this.getAPIBase() + "/file/clone?key=" + apikey + "&file_code=" + this.getFUIDFromURL(link));
-            this.checkErrorsAPI(this.br, link, account);
-            // TODO: Make this use json parser
-            fileid_to_download = PluginJSonUtils.getJson(br, "filecode");
-            if (StringUtils.isEmpty(fileid_to_download)) {
-                logger.warning("Failed to find new fileid in clone handling");
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-            }
-        } else {
-            logger.info("Trying to download file via api without workaround");
-            fileid_to_download = this.getFUIDFromURL(link);
-        }
         /*
          * Users can also chose a preferred quality via '&q=h' but we prefer to receive all and then chose to easily have a fallback in case
          * the quality selected by our user is not available.
@@ -6372,7 +6346,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
          * Documentation filehost:
          * https://xvideosharing.docs.apiary.io/#reference/file/file-direct-link/get-links-to-all-available-qualities
          */
-        getPage(this.getAPIBase() + "/file/direct_link?key=" + apikey + "&file_code=" + fileid_to_download);
+        getPage(this.getAPIBase() + "/file/direct_link?key=" + apikey + "&file_code=" + this.getFUIDFromURL(link));
         final Map<String, Object> entries = this.checkErrorsAPI(this.br, link, account);
         final Map<String, Object> result = (Map<String, Object>) entries.get("result");
         /**
@@ -6625,8 +6599,11 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 }
                 if (apiLinkcheckLinks.isEmpty()) {
                     /* Rare edge-case */
-                    logger.info("Seems like we got only shortURLs -> Nothing left to be checked via API");
-                    break;
+                    logger.info("Seems like we got only shortURLs in this block -> Nothing to be checked via API");
+                    if (index == urls.length) {
+                        break;
+                    }
+                    continue;
                 }
                 getPage(br, getAPIBase() + "/file/info?key=" + apikey + "&file_code=" + sb.toString());
                 Map<String, Object> entries = null;

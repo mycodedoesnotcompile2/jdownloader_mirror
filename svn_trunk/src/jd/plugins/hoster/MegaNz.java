@@ -121,12 +121,13 @@ import jd.plugins.download.Downloadable;
 import jd.plugins.download.HashInfo;
 import jd.plugins.download.HashResult;
 
-@HostPlugin(revision = "$Revision: 54229 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54252 $", interfaceVersion = 2, names = {}, urls = {})
 public class MegaNz extends PluginForHost implements ShutdownVetoListener {
     private final String       USED_PLUGIN    = "usedPlugin";
-    private final String       LAST_MAC_ERROR = "LAST_MAC_ERROR";
-    private final String       encrypted      = ".encrypted";
-    public final static String MAIN_DOMAIN    = "mega.nz";
+    private final String       LAST_MAC_ERROR    = "LAST_MAC_ERROR";
+    private final String       MAC_ERROR_RETRIES = "MAC_ERROR_RETRIES";
+    private final String       encrypted         = ".encrypted";
+    public final static String MAIN_DOMAIN       = "mega.nz";
 
     public MegaNz(PluginWrapper wrapper) {
         super(wrapper);
@@ -1809,51 +1810,57 @@ public class MegaNz extends PluginForHost implements ShutdownVetoListener {
                                 }
                                 cos.close();
                                 final byte[] calcMac = macCalc.finish();
+                                boolean macErrorIgnored = false;
                                 macError: if (!Arrays.equals(expMac, calcMac)) {
-                                    final String retryLoopPrevention = Hash.getSHA256(ByteArrayUtils.concat(expMac, calcMac));
-                                    /*
-                                     * The encrypted file is corrupt (or the key is wrong). Delete it and reset the progress: Otherwise the
-                                     * next attempt would find a complete encrypted file, skip the download, decrypt it again and fail again
-                                     * forever.
-                                     */
-                                    try {
-                                        ActionOnMacError macErrorAction = getMegaNzConfig().getActionOnMacError().getAction();
-                                        switch (macErrorAction) {
-                                        case RETRY_FAIL_KEEP:
-                                        case RETRY_FAIL_DELETE:
-                                            if (retryLoopPrevention.equals(link.getProperty(LAST_MAC_ERROR))) {
-                                                logger.info("Mac check failed: -> same wrong mac, break retry=" + macErrorAction.name());
-                                                macErrorAction = macErrorAction.getNextAction();
-                                                /* next switch case */
-                                                break;
-                                            }
-                                            logger.info("MAC check failed -> Deleting encrypted file and resetting progress: " + src);
-                                            deleteSrc = true;
-                                            throw new PluginException(LinkStatus.ERROR_RETRY, "MAC check failed:retry=" + macErrorAction.name());
-                                        default:
+                                    /* The encrypted file is corrupt (or the key is wrong) -> What happens next depends on user settings. */
+                                    ActionOnMacError macErrorAction = getMegaNzConfig().getActionOnMacError().getAction();
+                                    switch (macErrorAction) {
+                                    case RETRY_FAIL_KEEP:
+                                    case RETRY_FAIL_DELETE:
+                                        /*
+                                         * Stop retrying if the new download resulted in the same wrong MAC again or after too many retries
+                                         * with different wrong MACs.
+                                         */
+                                        final String retryLoopPrevention = Hash.getSHA256(ByteArrayUtils.concat(expMac, calcMac));
+                                        final int retries = link.getIntegerProperty(MAC_ERROR_RETRIES, 0);
+                                        if (retryLoopPrevention.equals(link.getProperty(LAST_MAC_ERROR)) || retries >= 3) {
+                                            logger.info("MAC check failed -> stop retrying=" + macErrorAction.name() + "|retries=" + retries);
+                                            macErrorAction = macErrorAction.getNextAction();
                                             /* next switch case */
                                             break;
                                         }
-                                        switch (macErrorAction) {
-                                        case IGNORE:
-                                            logger.info("Mac check failed -> ignore");
-                                            break macError;
-                                        case FAIL_AND_KEEP:
-                                            logger.info("MAC check failed -> keeping encrypted file: " + src);
-                                            deleteSrc = false;
-                                            throw new PluginException(LinkStatus.ERROR_FATAL, "MAC check failed");
-                                        case FAIL_AND_DELETE:
-                                            logger.info("MAC check failed -> Deleting encrypted file and resetting progress: " + src);
-                                            deleteSrc = true;
-                                            throw new PluginException(LinkStatus.ERROR_DOWNLOAD_FAILED, "MAC check failed");
-                                        default:
-                                            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Fixme:" + macErrorAction);
-                                        }
-                                    } finally {
                                         link.setProperty(LAST_MAC_ERROR, retryLoopPrevention);
+                                        link.setProperty(MAC_ERROR_RETRIES, retries + 1);
+                                        logger.info("MAC check failed -> Deleting encrypted file and resetting progress: " + src);
+                                        deleteSrc = true;
+                                        throw new PluginException(LinkStatus.ERROR_RETRY, "MAC check failed:retry=" + macErrorAction.name());
+                                    default:
+                                        /* next switch case */
+                                        break;
+                                    }
+                                    switch (macErrorAction) {
+                                    case IGNORE:
+                                        logger.info("MAC check failed -> ignore");
+                                        macErrorIgnored = true;
+                                        break macError;
+                                    case FAIL_AND_KEEP:
+                                        /*
+                                         * Only the encrypted file is kept, the decrypted (corrupt) output gets deleted. Leaving the
+                                         * ".encrypted" file behind is okay and intended here.
+                                         */
+                                        logger.info("MAC check failed -> keeping encrypted file: " + src);
+                                        deleteSrc = false;
+                                        throw new PluginException(LinkStatus.ERROR_FATAL, "MAC check failed");
+                                    case FAIL_AND_DELETE:
+                                        logger.info("MAC check failed -> Deleting encrypted file and resetting progress: " + src);
+                                        deleteSrc = true;
+                                        throw new PluginException(LinkStatus.ERROR_DOWNLOAD_FAILED, "MAC check failed");
+                                    default:
+                                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Fixme:" + macErrorAction);
                                     }
                                 }
-                                if (os instanceof DigestOutputStream) {
+                                /* Never store the hash of a corrupt file, a later correct download would be checked against it. */
+                                if (!macErrorIgnored && os instanceof DigestOutputStream) {
                                     final DigestOutputStream dos = (DigestOutputStream) os;
                                     sha256 = dos.getMessageDigest().digest();
                                     link.setSha256Hash(HexFormatter.byteArrayToHex(sha256));
@@ -1887,6 +1894,8 @@ public class MegaNz extends PluginForHost implements ShutdownVetoListener {
                         deleteDst = false;
                         link.getLinkStatus().setStatusText("Finished");
                         link.removeProperty(USED_PLUGIN);
+                        link.removeProperty(LAST_MAC_ERROR);
+                        link.removeProperty(MAC_ERROR_RETRIES);
                         successFulFlag.set(true);
                         try {
                             link.setInternalTmpFilenameAppend(null);
@@ -2207,6 +2216,7 @@ public class MegaNz extends PluginForHost implements ShutdownVetoListener {
         if (link != null) {
             link.removeProperty(USED_PLUGIN);
             link.removeProperty(LAST_MAC_ERROR);
+            link.removeProperty(MAC_ERROR_RETRIES);
         }
     }
 
