@@ -20,6 +20,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.appwork.utils.formatter.TimeFormatter;
+import org.jdownloader.plugins.components.XFileSharingProBasic;
+
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.plugins.Account;
@@ -27,10 +30,7 @@ import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
 
-import org.appwork.utils.formatter.TimeFormatter;
-import org.jdownloader.plugins.components.XFileSharingProBasic;
-
-@HostPlugin(revision = "$Revision: 51538 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54262 $", interfaceVersion = 3, names = {}, urls = {})
 public class MoondlCom extends XFileSharingProBasic {
     public MoondlCom(final PluginWrapper wrapper) {
         super(wrapper);
@@ -58,6 +58,12 @@ public class MoondlCom extends XFileSharingProBasic {
     @Override
     public String[] siteSupportedNames() {
         return buildSupportedNames(getPluginDomains());
+    }
+
+    @Override
+    protected boolean supportsMassLinkcheckOverWebsite() {
+        /* 2026-12-07: Always possible since they switched to XFSv5 */
+        return true;
     }
 
     public static String[] getAnnotationUrls() {

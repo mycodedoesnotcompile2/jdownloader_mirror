@@ -71,7 +71,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import net.miginfocom.swing.MigLayout;
 
-@HostPlugin(revision = "$Revision: 53937 $", interfaceVersion = 3, names = { "deathbycaptcha.com" }, urls = { "" })
+@HostPlugin(revision = "$Revision: 54272 $", interfaceVersion = 3, names = { "deathbycaptcha.com" }, urls = { "" })
 public class PluginForCaptchaSolverDeathByCaptcha extends abstractPluginForCaptchaSolver {
     @Override
     public LazyPlugin.FEATURE[] getFeatures() {
@@ -324,7 +324,7 @@ public class PluginForCaptchaSolverDeathByCaptcha extends abstractPluginForCaptc
             }
             job.setStatus(SolverStatus.SOLVING);
             String solution = null;
-            while (true) {
+            while (job.getJob().isAlive() && !job.getJob().isSolved()) {
                 waitDuringPolling(job.getChallenge(), account);
                 br.getPage(getApiBase() + "/captcha/" + captchaID);
                 final Map<String, Object> pollresp = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
@@ -341,6 +341,13 @@ public class PluginForCaptchaSolverDeathByCaptcha extends abstractPluginForCaptc
                     solution = text;
                     break;
                 }
+            }
+            if (solution == null) {
+                /*
+                 * No solution: we only get here because a break condition in the loop head was reached, i.e. the job has been ended or was
+                 * solved by another solver. It does not need an answer anymore.
+                 */
+                return;
             }
             job.getLogger().info("CAPTCHA(" + type + ") solved: " + solution);
             AbstractResponse resp = null;

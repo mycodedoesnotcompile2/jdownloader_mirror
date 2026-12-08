@@ -872,7 +872,7 @@ public abstract class PluginForDecrypt extends Plugin {
         return types != null && !types.isEmpty();
     }
 
-    protected boolean isAbort() {
+    public boolean isAbort() {
         final LinkCrawlerGeneration generation = this.generation;
         if (generation != null) {
             return !generation.isValid() || Thread.currentThread().isInterrupted();

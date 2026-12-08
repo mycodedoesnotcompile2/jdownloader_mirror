@@ -49,7 +49,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.decrypter.PinterestComDecrypter;
 import jd.utils.JDUtilities;
 
-@HostPlugin(revision = "$Revision: 51941 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54262 $", interfaceVersion = 3, names = {}, urls = {})
 public class PinterestCom extends PluginForHost {
     public PinterestCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -128,6 +128,45 @@ public class PinterestCom extends PluginForHost {
         return super.getLinkID(link);
     }
 
+    protected String extractFirstJsonObject(String input) {
+        if (input == null || input.isEmpty()) {
+            return null;
+        }
+        int startIndex = input.indexOf('{');
+        if (startIndex == -1) {
+            return null;
+        }
+        int braceCount = 0;
+        boolean inString = false;
+        boolean isEscaped = false;
+        for (int i = startIndex; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (isEscaped) {
+                isEscaped = false;
+                continue;
+            }
+            if (c == '\\') {
+                isEscaped = true;
+                continue;
+            }
+            if (c == '"') {
+                inString = !inString;
+                continue;
+            }
+            if (!inString) {
+                if (c == '{') {
+                    braceCount++;
+                } else if (c == '}') {
+                    braceCount--;
+                    if (braceCount == 0) {
+                        return input.substring(startIndex, i + 1);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     public static String getPinID(final String pin_url) {
         return new Regex(pin_url, "(?i)pin/([^/]+)/?$").getMatch(0);
     }
@@ -162,7 +201,8 @@ public class PinterestCom extends PluginForHost {
                 if (videos != null) {
                     Map<String, Object> map = null;
                     try {
-                        map = restoreFromString(videos, TypeRef.MAP);
+                        final String firstJSON = extractFirstJsonObject(videos);
+                        map = restoreFromString(firstJSON, TypeRef.MAP);
                     } catch (Exception e) {
                         // TODO: optimize json regex
                         map = restoreFromString(videos + "}", TypeRef.MAP);
@@ -170,7 +210,8 @@ public class PinterestCom extends PluginForHost {
                     videoMP4 = (String) JavaScriptEngineFactory.walkJson(map, "videoList/v720P/url");
                 } else {
                     videos = br.getRegex("\"videoDataV2\"\\s*:\\s*(\\{.*?\\}\\s*\\}\\s*\\})").getMatch(0);
-                    final Map<String, Object> map = restoreFromString(videos, TypeRef.MAP);
+                    final String firstJSON = extractFirstJsonObject(videos);
+                    final Map<String, Object> map = restoreFromString(firstJSON, TypeRef.MAP);
                     videoMP4 = (String) JavaScriptEngineFactory.walkJson(map, "videoList720P/v720P/url");
                 }
                 if (videoMP4 != null) {
@@ -190,7 +231,7 @@ public class PinterestCom extends PluginForHost {
                     link.setProperty(PinterestCom.PROPERTY_DIRECTURL_LIST, directurls_without_dupes);
                 }
             }
-            String title = br.getRegex("<title>([^<]+)</title>").getMatch(0);
+            String title = br.getRegex("<title>\\s*([^<]+)\\s*</title>").getMatch(0);
             if (title != null) {
                 title = Encoding.htmlDecode(title).trim();
                 link.setProperty(PinterestCom.PROPERTY_TITLE, title);

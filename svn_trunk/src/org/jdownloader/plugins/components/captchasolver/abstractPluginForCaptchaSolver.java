@@ -1,12 +1,10 @@
 package org.jdownloader.plugins.components.captchasolver;
 
-import java.util.Map;
 import java.util.EnumSet;
 import java.util.Set;
-import java.util.ArrayList;
-import java.util.List;
 
 import org.appwork.exceptions.WTFException;
+import org.appwork.utils.Time;
 import org.appwork.utils.formatter.TimeFormatter;
 import org.appwork.utils.logging2.LogInterface;
 import org.jdownloader.captcha.v2.AbstractResponse;
@@ -168,9 +166,9 @@ public abstract class abstractPluginForCaptchaSolver extends PluginForHost {
 
     /**
      * Aborts a captcha task on the server side of the solver service because JDownloader no longer waits for its answer: JDownloader ran
-     * into its own timeout, the user skipped/aborted the captcha, or another solver solved it first. At that point there is no answer
-     * from this solver. The service should stop working on the task and ideally not charge for it. Only called if the plugin declares {@link SolverFeature#ABORT_CAPTCHAS} in
-     * {@link #getSolverFeatures()}. Plugins that declare it must override this.
+     * into its own timeout, the user skipped/aborted the captcha, or another solver solved it first. At that point there is no answer from
+     * this solver. The service should stop working on the task and ideally not charge for it. Only called if the plugin declares
+     * {@link SolverFeature#ABORT_CAPTCHAS} in {@link #getSolverFeatures()}. Plugins that declare it must override this.
      *
      * @param response
      *            Placeholder response without a value: it only carries the task ID the solver service assigned to the captcha, see
@@ -263,10 +261,11 @@ public abstract class abstractPluginForCaptchaSolver extends PluginForHost {
     /**
      * Waits between two consecutive polling attempts while waiting for a captcha solution to become available. Subclasses must call this
      * inside their polling loop instead of sleeping themselves, right before each polling request. <br>
-     * Does not enforce {@link #getServerSideMaxPollingTimeoutMillis()} itself: that limit already flows into
+     * The regular timeout is not enforced here: {@link #getServerSideMaxPollingTimeoutMillis()} flows into
      * {@link PluginChallengeSolver#getTimeoutMillis()} / {@link ChallengeSolver#getFinalTimeoutMillis()}, which arms a timer in
      * {@link JobRunnable} that kills (interrupts) this solver once it is exceeded -- checked here via the plain
-     * {@link InterruptedException} below, no separate timeout tracking needed. <br>
+     * {@link InterruptedException} below. As a safety net in case that interrupt never arrives, an {@link InterruptedException} is also
+     * thrown once the final timeout is exceeded by more than two polling intervals. <br>
      * Sleeps in at most 1 second chunks (mirrors {@link jd.plugins.PluginForHost#sleep(long, jd.plugins.DownloadLink)}) instead of one long
      * {@link Thread#sleep(long)}, so an interrupt is noticed within a second instead of only after the full polling interval. <br>
      * Logs the approximate polling attempt number (derived from elapsed time / interval, no extra counter state needed), the total elapsed
@@ -275,9 +274,13 @@ public abstract class abstractPluginForCaptchaSolver extends PluginForHost {
     protected void waitDuringPolling(final Challenge<?> challenge, final Account account) throws InterruptedException {
         checkInterruption();
         final long intervalMillis = getPollingIntervalMillis(account);
-        final long elapsedMillis = System.currentTimeMillis() - challenge.getCreated();
+        final long elapsedMillis = Time.systemIndependentCurrentJVMTimeMillis() - challenge.getCreated();
         final long approximateAttempt = intervalMillis > 0 ? elapsedMillis / intervalMillis + 1 : 1;
         final long maxMillis = new PluginChallengeSolver<Object>(this, account).getFinalTimeoutMillis();
+        if (maxMillis > 0 && elapsedMillis - maxMillis > 2 * intervalMillis) {
+            /* This should never happen */
+            throw new InterruptedException("Captcha polling exceeded the max time of " + TimeFormatter.formatMilliSeconds(maxMillis, 0) + ", elapsed " + TimeFormatter.formatMilliSeconds(elapsedMillis, 0));
+        }
         final StringBuilder sb = new StringBuilder();
         sb.append("Captcha polling attempt #").append(approximateAttempt);
         sb.append(", elapsed ").append(TimeFormatter.formatMilliSeconds(elapsedMillis, 0));

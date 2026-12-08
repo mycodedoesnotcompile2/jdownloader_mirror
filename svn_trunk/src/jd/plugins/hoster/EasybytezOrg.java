@@ -26,7 +26,7 @@ import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
 
-@HostPlugin(revision = "$Revision: 50778 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54266 $", interfaceVersion = 3, names = {}, urls = {})
 public class EasybytezOrg extends XFileSharingProBasic {
     public EasybytezOrg(final PluginWrapper wrapper) {
         super(wrapper);

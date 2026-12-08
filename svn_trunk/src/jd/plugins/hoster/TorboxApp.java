@@ -46,22 +46,28 @@ import jd.plugins.components.MultiHosterManagement;
 import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.JSonMapperException;
 import org.appwork.storage.TypeRef;
+import org.appwork.storage.config.annotations.AboutConfig;
+import org.appwork.storage.config.annotations.DefaultBooleanValue;
 import org.appwork.utils.DebugMode;
 import org.appwork.utils.StringUtils;
+import org.appwork.utils.Time;
 import org.appwork.utils.formatter.TimeFormatter;
 import org.appwork.utils.parser.UrlQuery;
 import org.jdownloader.gui.notify.gui.BubbleNotifyConfig.BubbleNotifyEnabledState;
 import org.jdownloader.gui.notify.gui.CFG_BUBBLE;
+import org.jdownloader.plugins.components.usenet.UsenetAccountConfigInterface;
 import org.jdownloader.plugins.components.usenet.UsenetServer;
+import org.jdownloader.plugins.config.Order;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.settings.GraphicalUserInterfaceSettings.SIZEUNIT;
 import org.jdownloader.settings.staticreferences.CFG_GUI;
 
-@HostPlugin(revision = "$Revision: 53625 $", interfaceVersion = 3, names = { "torbox.app" }, urls = { "" })
+@HostPlugin(revision = "$Revision: 54273 $", interfaceVersion = 3, names = { "torbox.app" }, urls = { "" })
 public class TorboxApp extends UseNet {
     /* Docs: https://api-docs.torbox.app/ */
     public static final String           API_BASE                                                 = "https://api.torbox.app/v1/api";
     private static final long            WEBDL_RETRY_DELAY                                        = TimeUnit.SECONDS.toMillis(30);
+    private static final long            WEBDL_MAX_BLOCKING_WAIT                                  = TimeUnit.HOURS.toMillis(16);
     private static MultiHosterManagement mhm                                                      = new MultiHosterManagement("torbox.app");
     public static final String           PROPERTY_IS_INFECTED                                     = "is_infected";
     public static final String           PROPERTY_DOWNLOAD_TYPE                                   = "download_type";
@@ -83,6 +89,28 @@ public class TorboxApp extends UseNet {
     public TorboxApp(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("https://" + this.getHost() + "/pricing");
+    }
+
+    public static interface TorboxAppAccountConfigInterface extends UsenetAccountConfigInterface {
+        public class Translation {
+            public String getUseDownloadslotBlockingCloudDownloadMode_label() {
+                return "Block download slots for files which have to be downloaded into the multihosters' cache? Recommended if you own multiple multihoster accounts.";
+            }
+        }
+
+        public static final TorboxAppAccountConfigInterface.Translation TRANSLATION = new Translation();
+
+        @AboutConfig
+        @DefaultBooleanValue(false)
+        @Order(10)
+        boolean isUseDownloadslotBlockingCloudDownloadMode();
+
+        void setUseDownloadslotBlockingCloudDownloadMode(boolean b);
+    };
+
+    @Override
+    public TorboxAppAccountConfigInterface getAccountJsonConfig(final Account account) {
+        return (TorboxAppAccountConfigInterface) super.getAccountJsonConfig(account);
     }
 
     @Override
@@ -271,7 +299,9 @@ public class TorboxApp extends UseNet {
 
     private String resolveWebDownload(final DownloadLink link, final Account account, final String passCode) throws IOException, PluginException, InterruptedException {
         String fileID = link.getStringProperty(PROPERTY_MULTIHOST_FILE_ID);
-        if (fileID == null || link.getStringProperty(PROPERTY_MULTIHOST_HASH) == null) {
+        final long waitStartTimestamp = Time.systemIndependentCurrentJVMTimeMillis();
+        while (fileID == null || link.getStringProperty(PROPERTY_MULTIHOST_HASH) == null) {
+            final long creationDelay;
             synchronized (account) {
                 final String sourceURL = link.getDefaultPlugin().buildExternalDownloadURL(link, this);
                 final Object response = callAPI(br, br.createGetRequest(API_BASE + "/webdl/mylist?bypass_cache=true"), account, link);
@@ -289,11 +319,10 @@ public class TorboxApp extends UseNet {
                     link.setProperty(PROPERTY_MULTIHOST_FILE_ID, fileID);
                     link.setProperty(PROPERTY_MULTIHOST_HASH, matching.get("hash").toString());
                     link.setProperty(getPropertyKey("webdl_created"), System.currentTimeMillis());
-                } else {
-                    final long delay = account.getLongProperty(getPropertyKey("webdl_next_create"), 0) - System.currentTimeMillis();
-                    if (delay > 0) {
-                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "TorBox: waiting for the web download creation interval", delay);
-                    }
+                    break;
+                }
+                creationDelay = account.getLongProperty(getPropertyKey("webdl_next_create"), 0) - System.currentTimeMillis();
+                if (creationDelay <= 0) {
                     /* Shared reservation; failed create calls also consume API quota. */
                     account.setProperty(getPropertyKey("webdl_next_create"), System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(65));
                     final UrlQuery query = new UrlQuery();
@@ -309,10 +338,24 @@ public class TorboxApp extends UseNet {
                     link.setProperty(PROPERTY_MULTIHOST_FILE_ID, fileID);
                     link.setProperty(PROPERTY_MULTIHOST_HASH, created.get("hash").toString());
                     link.setProperty(getPropertyKey("webdl_created"), System.currentTimeMillis());
+                    break;
                 }
             }
+            /* Wait outside of the synchronized block so other downloads of this account are not blocked. */
+            waitForCloudDownload(link, account, "TorBox: waiting for the web download creation interval", creationDelay, waitStartTimestamp);
         }
-        return waitForWebDownload(link, account, fileID);
+        return waitForWebDownload(link, account, fileID, waitStartTimestamp);
+    }
+
+    /**
+     * Waits while the download slot stays occupied if the user wants that, else sets the link to temporarily unavailable so other download
+     * candidates can be started meanwhile.
+     */
+    private void waitForCloudDownload(final DownloadLink link, final Account account, final String statusText, final long delay, final long waitStartTimestamp) throws PluginException {
+        if (!getAccountJsonConfig(account).isUseDownloadslotBlockingCloudDownloadMode() || Time.systemIndependentCurrentJVMTimeMillis() - waitStartTimestamp >= WEBDL_MAX_BLOCKING_WAIT) {
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, statusText, delay);
+        }
+        sleep(delay, link, statusText);
     }
 
     @SuppressWarnings("unchecked")
@@ -332,42 +375,55 @@ public class TorboxApp extends UseNet {
         }
     }
 
-    private String waitForWebDownload(final DownloadLink link, final Account account, final String fileID) throws IOException, PluginException, InterruptedException {
+    private String waitForWebDownload(final DownloadLink link, final Account account, final String fileID, final long waitStartTimestamp) throws IOException, PluginException, InterruptedException {
         final String hash = link.getStringProperty(PROPERTY_MULTIHOST_HASH);
-        final Object response = callAPI(br, br.createGetRequest(API_BASE + "/webdl/mylist?bypass_cache=true"), account, link);
-        for (final Map<String, Object> item : webDownloadItems(response)) {
-            if (fileID.equals(String.valueOf(item.get("id"))) || hash != null && hash.equals(item.get("hash"))) {
-                if (item.get("id") == null) {
-                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "TorBox: missing remote download identifier", WEBDL_RETRY_DELAY);
+        while (true) {
+            String statusText = null;
+            long delay = WEBDL_RETRY_DELAY;
+            final Object response = callAPI(br, br.createGetRequest(API_BASE + "/webdl/mylist?bypass_cache=true"), account, link);
+            for (final Map<String, Object> item : webDownloadItems(response)) {
+                if (fileID.equals(String.valueOf(item.get("id"))) || hash != null && hash.equals(item.get("hash"))) {
+                    if (item.get("id") == null) {
+                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "TorBox: missing remote download identifier", WEBDL_RETRY_DELAY);
+                    }
+                    final String id = item.get("id").toString();
+                    link.setProperty(PROPERTY_MULTIHOST_FILE_ID, id);
+                    if (Boolean.TRUE.equals(item.get("download_present")) && (Boolean.TRUE.equals(item.get("cached")) || Boolean.TRUE.equals(item.get("download_finished")))) {
+                        return id;
+                    }
+                    final String state = String.valueOf(item.get("download_state"));
+                    final Object error = item.get("error");
+                    if (StringUtils.startsWithCaseInsensitive(state, "failed") || error != null && !StringUtils.isEmpty(error.toString())) {
+                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "TorBox web download failed: " + (error != null ? error : state), TimeUnit.HOURS.toMillis(3));
+                    }
+                    final Number progress = (Number) item.get("progress");
+                    final Number eta = (Number) item.get("eta");
+                    final String progressText = progress != null ? String.format("%.2f%%", progress.doubleValue() * 100) : "Unknown";
+                    if (eta != null) {
+                        delay = TimeUnit.SECONDS.toMillis(Math.max(15, Math.min(60, eta.longValue())));
+                    }
+                    statusText = "TorBox is preparing the download | State: " + state + " | Progress: " + progressText;
+                    break;
                 }
-                final String id = item.get("id").toString();
-                link.setProperty(PROPERTY_MULTIHOST_FILE_ID, id);
-                if (Boolean.TRUE.equals(item.get("download_present")) && (Boolean.TRUE.equals(item.get("cached")) || Boolean.TRUE.equals(item.get("download_finished")))) {
-                    return id;
-                }
-                final String state = String.valueOf(item.get("download_state"));
-                final Object error = item.get("error");
-                if (StringUtils.startsWithCaseInsensitive(state, "failed") || error != null && !StringUtils.isEmpty(error.toString())) {
-                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "TorBox web download failed: " + (error != null ? error : state), TimeUnit.HOURS.toMillis(3));
-                }
-                final Number progress = (Number) item.get("progress");
-                final Number eta = (Number) item.get("eta");
-                final String progressText = progress != null ? String.format("%.2f%%", progress.doubleValue() * 100) : "Unknown";
-                final long delay = eta != null ? Math.max(15, Math.min(60, eta.longValue())) * 1000l : WEBDL_RETRY_DELAY;
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "TorBox is preparing the download | State: " + state + " | Progress: " + progressText, delay);
             }
-        }
-        final Object queued = callAPI(br, br.createGetRequest(API_BASE + "/queued/getqueued?type=webdl&bypass_cache=true"), account, link);
-        for (final Map<String, Object> item : webDownloadItems(queued)) {
-            if (hash != null && hash.equals(item.get("hash"))) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "TorBox is waiting for an available account slot", WEBDL_RETRY_DELAY);
+            if (statusText == null) {
+                final Object queued = callAPI(br, br.createGetRequest(API_BASE + "/queued/getqueued?type=webdl&bypass_cache=true"), account, link);
+                for (final Map<String, Object> item : webDownloadItems(queued)) {
+                    if (hash != null && hash.equals(item.get("hash"))) {
+                        statusText = "TorBox is waiting for an available account slot";
+                        break;
+                    }
+                }
             }
+            if (statusText == null) {
+                if (System.currentTimeMillis() - link.getLongProperty(getPropertyKey("webdl_created"), 0) >= TimeUnit.MINUTES.toMillis(1)) {
+                    resetDownloadlink(link);
+                    throw new PluginException(LinkStatus.ERROR_RETRY, "TorBox job no longer exists");
+                }
+                statusText = "Waiting for TorBox download registration";
+            }
+            waitForCloudDownload(link, account, statusText, delay, waitStartTimestamp);
         }
-        if (System.currentTimeMillis() - link.getLongProperty(getPropertyKey("webdl_created"), 0) < TimeUnit.MINUTES.toMillis(1)) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Waiting for TorBox download registration", WEBDL_RETRY_DELAY);
-        }
-        resetDownloadlink(link);
-        throw new PluginException(LinkStatus.ERROR_RETRY, "TorBox job no longer exists");
     }
 
     /**

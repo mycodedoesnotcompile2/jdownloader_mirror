@@ -24,10 +24,9 @@ import jd.plugins.Account.AccountType;
 import jd.plugins.HostPlugin;
 import jd.plugins.components.MultiHosterManagement;
 
-import org.jdownloader.plugins.components.usenet.UsenetAccountConfigInterface;
 import org.jdownloader.plugins.components.usenet.UsenetServer;
 
-@HostPlugin(revision = "$Revision: 53527 $", interfaceVersion = 3, names = { "premiumize.me" }, urls = { "https?://(?:[a-z0-9\\.\\-]+)?premiumize\\.me/file\\?id=([A-Za-z0-9\\-_]+)" })
+@HostPlugin(revision = "$Revision: 54273 $", interfaceVersion = 3, names = { "premiumize.me" }, urls = { "https?://(?:[a-z0-9\\.\\-]+)?premiumize\\.me/file\\?id=([A-Za-z0-9\\-_]+)" })
 public class PremiumizeMe extends ZeveraCore {
     protected static MultiHosterManagement mhm = new MultiHosterManagement("premiumize.me");
 
@@ -41,7 +40,7 @@ public class PremiumizeMe extends ZeveraCore {
         return "616325511";
     }
 
-    public static interface PremiumizeMeAccountConfigInterface extends UsenetAccountConfigInterface {
+    public static interface PremiumizeMeAccountConfigInterface extends ZeveraAccountConfigInterface {
     };
 
     @Override

@@ -27,7 +27,7 @@ import jd.plugins.PluginBrowser;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 54222 $", interfaceVersion = 2, names = { "stream-mdh.co" }, urls = { "https?://(?:www\\.)?stream-mdh.co/(view|video)/.*?/.+" })
+@DecrypterPlugin(revision = "$Revision: 54262 $", interfaceVersion = 2, names = { "stream-mdh.co" }, urls = { "https?://(?:www\\.)?stream-mdh.co/(view|video)/.*?/.+" })
 public class StreamMdh extends PluginForDecrypt {
     public StreamMdh(PluginWrapper wrapper) {
         super(wrapper);
@@ -46,6 +46,7 @@ public class StreamMdh extends PluginForDecrypt {
         final String contenturl = param.getCryptedUrl();
         final String streamID = new Regex(contenturl, "/view/.*?/(.+)").getMatch(0);
         br.setFollowRedirects(true);
+        br.getPage("https://stream-mdh.co/");
         if (streamID != null) {
             br.getPage("https://stream-mdh.co/embed/" + streamID);
         } else {

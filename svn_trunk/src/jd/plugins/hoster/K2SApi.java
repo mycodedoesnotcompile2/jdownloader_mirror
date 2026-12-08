@@ -73,7 +73,7 @@ import jd.plugins.download.DownloadInterface;
  * @author raztoki
  *
  */
-@HostPlugin(revision = "$Revision: 54207 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54262 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class K2SApi extends PluginForHost {
     private final String        lng                                                    = getLanguage();
     private final String        PROPERTY_ACCOUNT_AUTHTOKEN                             = "auth_token";
@@ -296,7 +296,7 @@ public abstract class K2SApi extends PluginForHost {
      * @author Jiaz
      */
     protected long getAPIRevision() {
-        return Math.max(0, Formatter.getRevision("$Revision: 54207 $"));
+        return Math.max(0, Formatter.getRevision("$Revision: 54262 $"));
     }
 
     /**
@@ -803,7 +803,7 @@ public abstract class K2SApi extends PluginForHost {
             final boolean isFree = !this.isPremium(account);
             if (isFree && "premium".equalsIgnoreCase(link.getStringProperty(PROPERTY_ACCESS))) {
                 // download not possible
-                throw new AccountRequiredException(getErrorMessageForUser(3));
+                throw new AccountRequiredException(getErrorMessageForUser(7));
             } else if (isFree && "private".equalsIgnoreCase(link.getStringProperty(PROPERTY_ACCESS))) {
                 privateDownloadRestriction(getErrorMessageForUser(8));
                 /* This code should never be reached (exception should happen before). */

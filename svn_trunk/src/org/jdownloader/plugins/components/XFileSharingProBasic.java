@@ -8,11 +8,14 @@ import java.net.URL;
 import java.net.URLDecoder;
 import java.net.UnknownHostException;
 import java.nio.charset.Charset;
+import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Currency;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -79,6 +82,7 @@ import jd.http.Cookies;
 import jd.http.Request;
 import jd.http.URLConnectionAdapter;
 import jd.http.requests.GetRequest;
+import jd.http.requests.PostRequest;
 import jd.nutils.encoding.Encoding;
 import jd.parser.html.Form;
 import jd.parser.html.Form.MethodType;
@@ -101,7 +105,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-@HostPlugin(revision = "$Revision: 54255 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54274 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XFileSharingProBasic extends antiDDoSForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
@@ -185,19 +189,16 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     }
 
     /* Used variables */
-    protected WeakHashMap<Request, String[]>  correctedBrowserRequestMap                               = new WeakHashMap<Request, String[]>();
+    protected WeakHashMap<Request, String[]>  correctedBrowserRequestMap                      = new WeakHashMap<Request, String[]>();
     /* Don't touch the following! */
-    private static Map<String, AtomicInteger> freeRunning                                              = new HashMap<String, AtomicInteger>();
-    protected static final String             PROPERTY_ACCOUNT_apikey                                  = "apikey";
-    protected static final String             PROPERTY_PLUGIN_api_domain_with_protocol                 = "apidomain";
-    private long                              timestampAbuseAvailablecheckLastFailure                  = -1;
-    private int                               numberofContinuousFailuresAbuseAvailablecheckLastFailure = 0;
-    private long                              timestampAltAvailablecheckLastFailure                    = -1;
-    private int                               numberofContinuousFailuresAltAvailablecheckLastFailure   = 0;
-    public static final String                PROPERTY_PLUGIN_ALT_AVAILABLECHECK_LAST_WORKING          = "ALT_AVAILABLECHECK_LAST_WORKING";
-    public static final String                PROPERTY_PLUGIN_LAST_WORKING_PAYMENT_URL                 = "last_working_payment_url";
-    private String                            videoStreamDownloadurl                                   = null;
-    private boolean                           hasCheckedEmbedHandling                                  = false;
+    private static Map<String, AtomicInteger> freeRunning                                     = new HashMap<String, AtomicInteger>();
+    protected static final String             PROPERTY_ACCOUNT_apikey                         = "apikey";
+    protected static final String             PROPERTY_PLUGIN_api_domain_with_protocol        = "apidomain";
+    public static final String                PROPERTY_PLUGIN_ALT_AVAILABLECHECK_LAST_WORKING = "ALT_AVAILABLECHECK_LAST_WORKING";
+    public static final String                PROPERTY_PLUGIN_LAST_WORKING_PAYMENT_URL        = "last_working_payment_url";
+    public static final String                PROPERTY_PLUGIN_IS_XFS_VERSION5                 = "is_xfs_version5";
+    private String                            videoStreamDownloadurl                          = null;
+    private boolean                           hasCheckedEmbedHandling                         = false;
 
     public static enum URL_TYPE {
         EMBED_VIDEO,
@@ -607,12 +608,77 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
      * This is especially useful if a website e.g. provides URLs in this style by default:
      * https://website.com/[a-z0-9]{12}/filename.ext.html --> Then we already have the filename which is perfect as the website mass
      * linkchecker will only return online status (and filesize if the XFS website is up-to-date). <br>
-     * You should really only use this if the mass-linkchecker returns filesizes!
+     * You should really only use this if the mass-linkchecker returns filesizes! <br>
+     * Use internal_supportsMassLinkcheckOverWebsite to check whether the mass-linkchecker can be used right now.
      *
-     * @default false
+     * @default true for XFS v5 websites, else false
      */
     protected boolean supportsMassLinkcheckOverWebsite() {
-        return false;
+        return this.isWebsiteXFS5();
+    }
+
+    /** Same as supportsMassLinkcheckOverWebsite but returns false while the XFS v5 mass-linkchecker is paused because it has failed. */
+    protected final boolean internal_supportsMassLinkcheckOverWebsite() {
+        if (this.isWebsiteXFS5() && LinkcheckFailures.get(this.getHost()).getPauseMillis(LinkcheckFailures.LinkcheckMethod.MASS_LINKCHECK_XFS5) > 0) {
+            return false;
+        }
+        return this.supportsMassLinkcheckOverWebsite();
+    }
+
+    /** Failures of linkcheck methods per website, shared across plugin instances. Used to minimize unnecessary http requests. */
+    private static class LinkcheckFailures {
+        private static enum LinkcheckMethod {
+            /* Find filename via "report_file" */
+            FILENAME_ABUSE(50, TimeUnit.HOURS.toMillis(4)),
+            /* Mass-linkchecker of older XFS versions */
+            AVAILABLECHECK_ALT(50, TimeUnit.HOURS.toMillis(4)),
+            MASS_LINKCHECK_XFS5(1, TimeUnit.HOURS.toMillis(4));
+
+            /* Number of continuous failures after which this method is paused */
+            private final int  minFailures;
+            private final long pauseMillis;
+
+            private LinkcheckMethod(final int minFailures, final long pauseMillis) {
+                this.minFailures = minFailures;
+                this.pauseMillis = pauseMillis;
+            }
+        }
+
+        private static Map<String, LinkcheckFailures> INSTANCES            = new HashMap<String, LinkcheckFailures>();
+        private final Map<LinkcheckMethod, Integer>   numberofFailures     = new EnumMap<LinkcheckMethod, Integer>(LinkcheckMethod.class);
+        private final Map<LinkcheckMethod, Long>      timestampLastFailure = new EnumMap<LinkcheckMethod, Long>(LinkcheckMethod.class);
+
+        private static LinkcheckFailures get(final String host) {
+            synchronized (INSTANCES) {
+                LinkcheckFailures ret = INSTANCES.get(host);
+                if (ret == null) {
+                    ret = new LinkcheckFailures();
+                    INSTANCES.put(host, ret);
+                }
+                return ret;
+            }
+        }
+
+        private synchronized void setFailed(final LinkcheckMethod method) {
+            final Integer previousFailures = numberofFailures.get(method);
+            numberofFailures.put(method, previousFailures != null ? previousFailures.intValue() + 1 : 1);
+            timestampLastFailure.put(method, Time.systemIndependentCurrentJVMTimeMillis());
+        }
+
+        private synchronized void setWorked(final LinkcheckMethod method) {
+            numberofFailures.remove(method);
+            timestampLastFailure.remove(method);
+        }
+
+        /** Returns how long the given method should not be used anymore. Returns 0 if it can be used. */
+        private synchronized long getPauseMillis(final LinkcheckMethod method) {
+            final Integer failures = numberofFailures.get(method);
+            if (failures == null || failures.intValue() < method.minFailures) {
+                return 0;
+            }
+            final long timePassed = Time.systemIndependentCurrentJVMTimeMillis() - timestampLastFailure.get(method).longValue();
+            return Math.max(0, method.pauseMillis - timePassed);
+        }
     }
 
     /**
@@ -1044,7 +1110,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         final String apiKey = this.getAPIKey();
         if ((enableAccountApiOnlyMode() || this.supportsAPIMassLinkcheck()) && this.looksLikeValidAPIKey(apiKey)) {
             return massLinkcheckerAPI(urls, apiKey);
-        } else if (supportsMassLinkcheckOverWebsite()) {
+        } else if (internal_supportsMassLinkcheckOverWebsite()) {
             return this.massLinkcheckerWebsite(br, null, urls);
         } else {
             /* No mass linkchecking possible */
@@ -1144,6 +1210,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             } else {
                 br.followConnection();
                 runPostRequestTask(br);
+                detectWebsiteXFS5(br);
                 correctBR(br);
                 return false;
             }
@@ -1408,7 +1475,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         if (isOffline(link, br)) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
-        this.checkErrors(br, br.getRequest().getHtmlCode(), link, account);
+        this.checkErrors(br, correctBR(br), link, account);
         final String dllink = getDllink(link, account, br, getCorrectBR(br));
         boolean isFilesizeSet = false;
         if (!StringUtils.isEmpty(dllink)) {
@@ -1576,7 +1643,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 return;
             }
         }
-        this.checkErrors(br, br.getRequest().getHtmlCode(), link, account);
+        this.checkErrors(br, correctBR(br), link, account);
         final String dllink = getDllink(link, account, br, getCorrectBR(br));
         if (!StringUtils.isEmpty(dllink)) {
             this.videoStreamDownloadurl = dllink;
@@ -1590,7 +1657,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         }
     }
 
-    protected boolean isXFSOld(final URL_TYPE urltype) {
+    protected boolean looksLikeXFSOld(final URL_TYPE urltype) {
         if (urltype == null || urltype == URL_TYPE.IMAGE || urltype == URL_TYPE.NORMAL || urltype == URL_TYPE.EMBED_VIDEO || urltype == URL_TYPE.SHORT || urltype == URL_TYPE.FILE) {
             /* Old XFS */
             return true;
@@ -1601,20 +1668,29 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     }
 
     public AvailableStatus requestFileInformationWebsite(final DownloadLink link, final Account account) throws Exception {
-        if (isXFileSharingProVersion5(link)) {
+        if (isWebsiteXFS5()) {
             return requestFileInformationWebsiteXFS5(link, account);
         }
-        final URL_TYPE urltype = this.getURLType(link);
-        if (isXFSOld(urltype)) {
-            return requestFileInformationWebsiteXFSOld(link, account);
-        } else {
-            /* New XFS handling */
-            return requestFileInformationWebsiteXFSNew(link, account);
+        AvailableStatus status = null;
+        try {
+            final URL_TYPE urltype = this.getURLType(link);
+            if (looksLikeXFSOld(urltype)) {
+                status = requestFileInformationWebsiteXFSOld(link, account);
+            } else {
+                /* New XFS handling */
+                status = requestFileInformationWebsiteXFSNew(link, account);
+            }
+        } catch (final PluginException e) {
+            if (!isWebsiteXFS5()) {
+                throw e;
+            }
+            /* XFS v5 has been detected during this linkcheck -> The result of the old handling is meaningless. */
+            logger.log(e);
         }
-    }
-
-    protected AvailableStatus requestFileInformationWebsiteXFS5(DownloadLink link, Account account) throws Exception {
-        return null;
+        if (isWebsiteXFS5()) {
+            return requestFileInformationWebsiteXFS5(link, account);
+        }
+        return status;
     }
 
     protected String removeHostNameFromFilename(final String filename) {
@@ -1639,7 +1715,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     protected final String html_entity_truncated_ending = "&#133;";
 
     protected boolean isTruncatedFilename(final DownloadLink link, final String name) {
-        return name != null && name.endsWith(html_entity_truncated_ending);
+        /* "\u2026" = horizontal ellipsis as used by XFS v5 */
+        return name != null && (name.endsWith(html_entity_truncated_ending) || name.endsWith("\u2026"));
     }
 
     /**
@@ -1658,7 +1735,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
              * URL if that is given && longer than truncated filename.
              */
             final String filenameFromURL = getFilenameFromURL(link);
-            if (filenameFromURL != null && filenameFromURL.length() > name.length() - html_entity_truncated_ending.length()) {
+            final String nameWithoutTruncatedEnding = name.replace(html_entity_truncated_ending, "").replace("\u2026", "");
+            if (filenameFromURL != null && filenameFromURL.length() > nameWithoutTruncatedEnding.length()) {
                 logger.info("Prefer filename from url over truncated filename from html code");
                 link.setName(filenameFromURL);
                 return;
@@ -1681,6 +1759,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     }
 
     protected boolean isShortURL(final DownloadLink link) {
+        if (!this.supportsShortURLs()) {
+            /* No need to perform any regex if we know that website doesn't support shortURLs. */
+            return false;
+        }
         return URL_TYPE.SHORT.equals(getURLType(link));
     }
 
@@ -1811,7 +1893,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                  * The usual XFS errors can happen here in which case we won't be able to find the long FUID. <br>
                  * Even while a limit is reached, such URLs can sometimes be checked via: "/?op=check_files" but we won't do this for now!
                  */
-                this.checkErrors(br, br.getRequest().getHtmlCode(), link, account);
+                this.checkErrors(br, correctBR(br), link, account);
                 /* Assume that this URL is offline */
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, "realFUID:" + realFUID);
             }
@@ -1890,6 +1972,9 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 /* File size from official video download handling can be considered a "safe source" */
                 preferRoughFilesize = true;
             }
+        } catch (final InterruptedException e) {
+            logger.log(e);
+            Thread.currentThread().interrupt();
         } catch (final Throwable e) {
             logger.log(e);
         }
@@ -2096,11 +2181,6 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         return fileInfo;
     }
 
-    protected boolean isXFileSharingProVersion5(final DownloadLink link) {
-        /* TODO: try to auto detect this */
-        return false;
-    }
-
     protected String scanGenericFileSize(final String html) {
         // sync with YetiShareCore.scanInfo- Generic failover
         String ret = new Regex(html, "(?:>\\s*|\\(\\s*|\"\\s*|\\[\\s*|\\s+)([0-9\\.]+(?:\\s+|\\&nbsp;)?(bytes)(?!ps|/s|\\w|\\s*Storage|\\s*Disk|\\s*Space|\\s*traffic))").getMatch(0);
@@ -2170,8 +2250,14 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     protected boolean massLinkcheckerWebsite(final Browser br, final Account account, final DownloadLink[] urls) {
         if (urls == null || urls.length == 0) {
             return false;
+        } else if (isWebsiteXFS5()) {
+            return massLinkcheckerWebsiteXFS5(br, account, urls);
         }
         boolean linkcheckerSuccess = false;
+        boolean linkcheckerInterrupted = false;
+        int numberofSkippedShortURLs = 0;
+        int numberofOnline = 0;
+        int numberofOffline = 0;
         String checkTypeCurrent = null;
         /* Checks linkchecking via: examplehost.com/?op=checkfiles AND examplehost.com/?op=check_files */
         final String checkTypeOld = "checkfiles";
@@ -2195,6 +2281,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                      * Skip them here so that this happens later.
                      */
                     if (isShortURL(link)) {
+                        numberofSkippedShortURLs++;
                         continue;
                     }
                     links.add(link);
@@ -2281,11 +2368,23 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                     }
                 }
                 for (final DownloadLink link : links) {
-                    if (massLinkcheckerParseFileInfo(br, link) == AvailableStatus.UNCHECKED) {
-                        logger.warning("Failed to find any information for current DownloadLink --> Possible mass-linkchecker failure for: " + link.getPluginPatternMatcher());
-                    } else {
-                        /* At least one item has been properly detected -> Assume that linkcheck is working. */
+                    /* If at least one item has been properly detected we assume that linkcheck is working. */
+                    switch (massLinkcheckerParseFileInfo(br, link)) {
+                    case TRUE:
+                        numberofOnline++;
                         linkcheckerSuccess = true;
+                        break;
+                    case FALSE:
+                        numberofOffline++;
+                        linkcheckerSuccess = true;
+                        break;
+                    case UNCHECKABLE:
+                        linkcheckerSuccess = true;
+                        break;
+                    case UNCHECKED:
+                    default:
+                        logger.warning("Failed to find any information for current DownloadLink --> Possible mass-linkchecker failure for: " + link.getPluginPatternMatcher());
+                        break;
                     }
                 }
                 if (!linkcheckerSuccess) {
@@ -2293,6 +2392,11 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                     return false;
                 }
             }
+        } catch (final InterruptedException e) {
+            logger.log(e);
+            linkcheckerInterrupted = true;
+            Thread.currentThread().interrupt();
+            return false;
         } catch (final Exception e) {
             logger.log(e);
             logger.info("Linkchecker has failed due to exception");
@@ -2300,15 +2404,16 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         } finally {
             if (linkcheckerSuccess) {
                 cfg.setProperty(PROPERTY_PLUGIN_ALT_AVAILABLECHECK_LAST_WORKING, checkTypeCurrent);
-                timestampAltAvailablecheckLastFailure = -1;
-                numberofContinuousFailuresAltAvailablecheckLastFailure = 0;
-            } else {
+                LinkcheckFailures.get(this.getHost()).setWorked(LinkcheckFailures.LinkcheckMethod.AVAILABLECHECK_ALT);
+            } else if (!linkcheckerInterrupted && numberofSkippedShortURLs < urls.length) {
+                /* Do not count this as failure if there were only short-urls and thus nothing has been checked. */
                 logger.info("Seems like checkfiles availablecheck is not supported by this host");
-                timestampAltAvailablecheckLastFailure = System.currentTimeMillis();
-                numberofContinuousFailuresAltAvailablecheckLastFailure += 1;
+                LinkcheckFailures.get(this.getHost()).setFailed(LinkcheckFailures.LinkcheckMethod.AVAILABLECHECK_ALT);
             }
+            logger.info("Mass linkcheck result: checked=" + urls.length + " | online=" + numberofOnline + " | offline=" + numberofOffline + " | uncheckable=" + (urls.length - numberofOnline - numberofOffline));
         }
-        return linkcheckerSuccess;
+        /* Skipped short-urls are only checked one by one if we return false. */
+        return linkcheckerSuccess && numberofSkippedShortURLs == 0;
     }
 
     /** Parses and sets file info returned after doing a mass-linkchecking request to a an XFS website. */
@@ -2389,28 +2494,24 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
          */
         if (br.containsHTML(">\\s*No such file\\s*<") || br.containsHTML("^No such file$")) {
             /* Success */
-            timestampAbuseAvailablecheckLastFailure = -1;
-            numberofContinuousFailuresAbuseAvailablecheckLastFailure = 0;
+            LinkcheckFailures.get(this.getHost()).setWorked(LinkcheckFailures.LinkcheckMethod.FILENAME_ABUSE);
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
         final String filename = regexFilenameAbuse(br);
         if (filename != null) {
             /* Success */
             logger.info("Successfully found filename via report_file: " + filename);
-            timestampAbuseAvailablecheckLastFailure = -1;
-            numberofContinuousFailuresAbuseAvailablecheckLastFailure = 0;
+            LinkcheckFailures.get(this.getHost()).setWorked(LinkcheckFailures.LinkcheckMethod.FILENAME_ABUSE);
             return filename;
         }
         logger.info("Failed to find filename via report_file");
         final boolean fnameViaAbuseUnsupported = br.getHttpConnection().getResponseCode() == 404 || br.getHttpConnection().getResponseCode() == 500 || !StringUtils.containsIgnoreCase(br.getURL(), "report_file");
         if (fnameViaAbuseUnsupported) {
             logger.info("Seems like report_file availablecheck seems not to be supported by this host");
-            timestampAbuseAvailablecheckLastFailure = System.currentTimeMillis();
-            numberofContinuousFailuresAbuseAvailablecheckLastFailure += 1;
+            LinkcheckFailures.get(this.getHost()).setFailed(LinkcheckFailures.LinkcheckMethod.FILENAME_ABUSE);
         } else {
             logger.warning("Unknown state");
-            timestampAbuseAvailablecheckLastFailure = -1;
-            numberofContinuousFailuresAbuseAvailablecheckLastFailure = 0;
+            LinkcheckFailures.get(this.getHost()).setWorked(LinkcheckFailures.LinkcheckMethod.FILENAME_ABUSE);
         }
         return null;
     }
@@ -2489,6 +2590,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             return;
         }
         requestFileInformationWebsite(link, account);
+        if (isWebsiteXFS5()) {
+            handleFreeXFS5(link, account);
+            return;
+        }
         if (!hasCheckedEmbedHandling && videoStreamDownloadurl == null) {
             final String embedURL = this.findEmbedURL(br, link, account);
             if (embedURL != null) {
@@ -2665,7 +2770,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             return url;
         }
         /* Assume how an embed url would look and check existence of it in html code. */
-        if (this.isXFSOld(urltype)) {
+        if (this.looksLikeXFSOld(urltype)) {
             url = this.buildURLPath(link, fid, URL_TYPE.EMBED_VIDEO);
         } else {
             url = this.buildURLPath(link, fid, URL_TYPE.EMBED_VIDEO_2);
@@ -2854,7 +2959,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         final Form download1 = br.getFormByInputFieldKeyValue("op", "download1");
         if (download1 != null) {
             this.submitForm(br, download1);
-            this.checkErrors(br, br.getRequest().getHtmlCode(), link, account);
+            this.checkErrors(br, correctBR(br), link, account);
         }
         /*
          * 2019-10-04: TODO: Unsure whether we should use the general 'getDllink' method here as it contains a lot of RegExes (e.g. for
@@ -3022,7 +3127,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             return filesizeStrChosen;
         }
         getPage(br, continueURL);
-        checkErrors(br, br.getRequest().getHtmlCode(), link, account);
+        checkErrors(br, correctBR(br), link, account);
         final Form download1 = br.getFormByInputFieldKeyValue("op", "download_orig");
         if (download1 != null) {
             final long timeBefore = Time.systemIndependentCurrentJVMTimeMillis();
@@ -3033,7 +3138,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 this.waitTime(link, timeBefore, extraWaitSeconds);
             }
             submitForm(br, download1);
-            checkErrors(br, br.getRequest().getHtmlCode(), link, account);
+            checkErrors(br, correctBR(br), link, account);
         }
         final String dllink = this.getDllink(link, account, br, br.getRequest().getHtmlCode());
         if (StringUtils.isEmpty(dllink)) {
@@ -3505,6 +3610,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 br2.followConnection(true);
                 throw new Exception("no downloadable content?" + con.getResponseCode() + "|" + con.getContentType() + "|" + con.isContentDisposition());
             }
+        } catch (final InterruptedException e) {
+            throw e;
         } catch (final Exception e) {
             /* Failure */
             if (throwException) {
@@ -4236,6 +4343,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     @Override
     protected void sendRequest(Browser br, Request request) throws Exception {
         super.sendRequest(br, request);
+        detectWebsiteXFS5(br);
         if (wasCorrectBrowserFlagSet(br)) {
             correctBR(br);
         }
@@ -4461,27 +4569,27 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     }
 
     protected void handlePassword(final Form form, final DownloadLink link) throws PluginException {
-        if (isPasswordProtectedHTML(this.br, form)) {
-            link.setPasswordProtected(true);
-            if (form == null) {
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-            }
-            logger.info("URL is password protected");
-            String passCode = link.getDownloadPassword();
-            if (passCode == null) {
-                passCode = getUserInput("Password?", link);
-                if (StringUtils.isEmpty(passCode)) {
-                    logger.info("User has entered blank password, exiting handlePassword");
-                    link.setDownloadPassword(null);
-                    throw new PluginException(LinkStatus.ERROR_FATAL, "Pre-Download Password not provided");
-                }
-            }
-            logger.info("Put password \"" + passCode + "\" entered by user in the DLForm.");
-            form.put("password", Encoding.urlEncode(passCode));
-            link.setDownloadPassword(passCode);
-        } else {
+        if (!isPasswordProtectedHTML(this.br, form)) {
             link.setPasswordProtected(false);
+            return;
         }
+        link.setPasswordProtected(true);
+        if (form == null) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+        }
+        logger.info("URL is password protected");
+        String passCode = link.getDownloadPassword();
+        if (passCode == null) {
+            passCode = getUserInput("Password?", link);
+            if (StringUtils.isEmpty(passCode)) {
+                logger.info("User has entered blank password, exiting handlePassword");
+                link.setDownloadPassword(null);
+                throw new PluginException(LinkStatus.ERROR_FATAL, "Pre-Download Password not provided");
+            }
+        }
+        logger.info("Put password \"" + passCode + "\" entered by user in the DLForm.");
+        form.put("password", Encoding.urlEncode(passCode));
+        link.setDownloadPassword(passCode);
     }
 
     /**
@@ -4802,14 +4910,11 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             trafficLeft = Math.max(trafficLeft, parseSize(Size.TRAFFIC, usableBandwidth));
         }
         ai.setTrafficLeft(trafficLeft);
-        if (trafficDetails[1] != null) {
-            String trafficMaxStr = trafficDetails[1];
-            if (trafficMaxStr != null) {
-                trafficMaxStr = Encoding.htmlDecode(trafficMaxStr).trim();
-                final long trafficMax = parseSize(Size.TRAFFIC, trafficMaxStr);
-                if (trafficMax > 0) {
-                    ai.setTrafficMax(trafficMax);
-                }
+        final String trafficMaxStr = trafficDetails[1];
+        if (trafficMaxStr != null) {
+            final long trafficMax = parseSize(Size.TRAFFIC, Encoding.htmlDecode(trafficMaxStr).trim());
+            if (trafficMax > 0) {
+                ai.setTrafficMax(trafficMax);
             }
         }
     }
@@ -4821,22 +4926,26 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     }
 
     protected long parseSize(Size type, String string) {
-        /* 2026-06-10: We asked an XFS admin and the default XFS size unit is kibi */
+        /* 2026-06-10: We asked an XFS admin and the default XFS size unit is kibi. XFS v5 uses 1000 based units. */
+        final boolean kibi = !this.isWebsiteXFS5();
         switch (type) {
         case TRAFFIC: {
-            final long ret = SizeFormatter.getSize(string, true, true);
+            final long ret = SizeFormatter.getSize(string, kibi, true);
             if (ret == -1) {
                 return 0;
             }
             return ret;
         }
         default:
-            return SizeFormatter.getSize(string, true, false);
+            return SizeFormatter.getSize(string, kibi, false);
         }
     }
 
     protected AccountInfo fetchAccountInfoWebsite(final Account account) throws Exception {
         loginWebsite(null, account, true);
+        if (isWebsiteXFS5()) {
+            return fetchAccountInfoWebsiteXFS5(account);
+        }
         /*
          * Only access URL if we haven't accessed it before already. Some sites will redirect to their Account-Info page right after
          * logging-in or our login-function when it is verifying cookies and not performing a full login.
@@ -4866,6 +4975,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                     ai = this.fetchAccountInfoAPI(br2, account);
                     apiAccountType = account.getType();
                     logger.info("Found AccountInfo via API but trying to obtain trafficleft value from website as it is usually not given via API");
+                } catch (final InterruptedException e) {
+                    throw e;
                 } catch (final Throwable e) {
                     /**
                      * All kinds of errors may happen when trying to access the API. <br>
@@ -4913,11 +5024,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 setAccountLimitsByType(account, AccountType.LIFETIME);
             } else {
                 final long apiValidUntil = ai.getValidUntil();
-                if (apiValidUntil >= expire_milliseconds.longValue() && apiValidUntil <= expire_milliseconds.longValue() + TimeUnit.DAYS.toMillis(1)) {
-                    // api valid until has higher precision
-                    ai.setValidUntil(apiValidUntil);
-                } else if (apiValidUntil <= expire_milliseconds.longValue() && apiValidUntil >= expire_milliseconds.longValue() - TimeUnit.DAYS.toMillis(1)) {
-                    // api valid until has higher precision
+                if (Math.abs(apiValidUntil - expire_milliseconds.longValue()) <= TimeUnit.DAYS.toMillis(1)) {
+                    /* api valid until has higher precision */
                     ai.setValidUntil(apiValidUntil);
                 } else {
                     ai.setValidUntil(expire_milliseconds);
@@ -4955,7 +5063,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         /* 2019-07-11: It is not uncommon for XFS websites to display expire-dates even though the account is not premium anymore! */
         final AtomicBoolean isPreciseTimestampFlag = new AtomicBoolean(false);
         final Long expire_milliseconds_from_expiredate = findExpireTimestamp(account, br, isPreciseTimestampFlag);
-        final String[] supports_precise_expire_date = (isPreciseTimestampFlag.get() && expire_milliseconds_from_expiredate != null) ? null : this.supportsPreciseExpireDate();
+        final boolean foundPreciseTimestamp = isPreciseTimestampFlag.get() && expire_milliseconds_from_expiredate != null;
+        final String[] supports_precise_expire_date = foundPreciseTimestamp ? null : this.supportsPreciseExpireDate();
         long expire_milliseconds_precise_to_the_second = -1;
         supports_precise_expire_date_handling: {
             if (supports_precise_expire_date == null || supports_precise_expire_date.length == 0) {
@@ -5042,7 +5151,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             expire_milliseconds_precise_to_the_second += currentTime;
         }
         final long expire_milliseconds;
-        if (isPreciseTimestampFlag.get() && expire_milliseconds_from_expiredate != null) {
+        if (foundPreciseTimestamp) {
             logger.info("Using precise expire-date");
             expire_milliseconds = expire_milliseconds_from_expiredate.longValue();
         } else if (expire_milliseconds_precise_to_the_second > 0) {
@@ -5198,6 +5307,9 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                     throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find generated apikey - Plugin failure or broken website");
                 }
                 logger.info("Successfully found newly generated apikey: " + apikey);
+            } catch (final InterruptedException e) {
+                logger.log(e);
+                Thread.currentThread().interrupt();
             } catch (final Exception e) {
                 logger.exception("Failed to generate apikey due to exception", e);
             }
@@ -5680,6 +5792,9 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 br.clearCookies(getMainPage());
                 // getPage(getMainPage()); //loginForm most likely never included on mainPage and thus we open getLoginURL first
                 boolean userSolvedAtLeastOneLoginCaptcha = false;
+                if (isWebsiteXFS5()) {
+                    return loginWebsiteXFS5(account);
+                }
                 do {
                     logger.info("Performing full website login attempt: " + login_counter + "/" + maxLoginAttempts + " | Multiple attempts will only happen if a captcha is required");
                     Form loginForm = findLoginform(this.br);
@@ -5690,6 +5805,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                         if (br.getHttpConnection().getResponseCode() == 404) {
                             /* Required for some XFS setups - use as common fallback. */
                             getPage(getMainPage() + "/login");
+                        }
+                        if (isWebsiteXFS5()) {
+                            /* XFS v5 has been detected just now */
+                            return loginWebsiteXFS5(account);
                         }
                         loginForm = findLoginform(this.br);
                         if (loginForm == null) {
@@ -5876,7 +5995,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     protected boolean verifyCookies(final Account account, final Cookies cookies) throws Exception {
         this.setCookies(br, cookies);
         getPage(getMainPage() + getRelativeAccountInfoURL());
-        if (isLoggedin(this.br)) {
+        final boolean loggedin = isWebsiteXFS5() ? isLoggedinXFS5(this.br) : isLoggedin(this.br);
+        if (loggedin) {
             logger.info("Cookie login successful");
             return true;
         } else {
@@ -6139,6 +6259,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         }
         /* API failed/not supported -> Try website! */
         requestFileInformationWebsite(link, account);
+        if (isWebsiteXFS5()) {
+            handlePremiumXFS5(link, account);
+            return;
+        }
         final boolean verifiedLogin = loginWebsite(link, account, false);
         if (this.tryDownload(br, link, account, br.createGetRequest(contentURL), DOWNLOAD_ATTEMPT_FLAGS.CONNECT_OR_EXCEPTION)) {
             return;
@@ -6303,7 +6427,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Final downloadlink did not lead to downloadable content");
     }
 
-    /* *************************** PUT API RELATED METHODS HERE *************************** */
+    /* **************************************************************************************************** */
+    /* ************************************* START OF API SECTION ***************************************** */
+    /* ******************************** PUT API RELATED METHODS HERE ************************************** */
+    /* **************************************************************************************************** */
     protected String getAPIBase() {
         final String custom_apidomain = this.getPluginConfig().getStringProperty(PROPERTY_PLUGIN_api_domain_with_protocol);
         if (custom_apidomain != null) {
@@ -6552,6 +6679,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             throw new IllegalArgumentException("apikey cannot be null");
         }
         boolean linkcheckerHasFailed = false;
+        int numberofOnline = 0;
+        int numberofOffline = 0;
         try {
             final Browser br = createNewBrowserInstance();
             this.prepBrowser(br, getMainPage());
@@ -6581,8 +6710,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                     } catch (final PluginException e) {
                         logger.log(e);
                         if (e.getLinkStatus() == LinkStatus.ERROR_FILE_NOT_FOUND) {
+                            numberofOffline++;
                             link.setAvailableStatus(AvailableStatus.FALSE);
                         } else if (e.getLinkStatus() == LinkStatus.ERROR_IP_BLOCKED) {
+                            numberofOnline++;
                             link.setAvailableStatus(AvailableStatus.TRUE);
                         } else {
                             link.setAvailableStatus(AvailableStatus.UNCHECKABLE);
@@ -6647,8 +6778,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                     String filename = null;
                     boolean isVideohost = false;
                     if (status != 200) {
+                        numberofOffline++;
                         link.setAvailable(false);
                     } else {
+                        numberofOnline++;
                         link.setAvailable(true);
                         filename = (String) fileinfo.get("name");
                         if (StringUtils.isEmpty(filename)) {
@@ -6692,6 +6825,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                     break;
                 }
             }
+        } catch (final InterruptedException e) {
+            logger.log(e);
+            Thread.currentThread().interrupt();
+            return false;
         } catch (final Exception e) {
             logger.log(e);
             return false;
@@ -6699,6 +6836,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             if (linkcheckerHasFailed) {
                 logger.info("Seems like massLinkcheckerAPI availablecheck is not supported by this host or currently broken");
             }
+            logger.info("Mass linkcheck result: checked=" + urls.length + " | online=" + numberofOnline + " | offline=" + numberofOffline + " | uncheckable=" + (urls.length - numberofOnline - numberofOffline));
         }
         if (linkcheckerHasFailed) {
             return false;
@@ -6858,6 +6996,633 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             return false;
         }
     }
+    /* **************************************************************************************************** */
+    /* ************************************** END OF API SECTION ****************************************** */
+    /* **************************************************************************************************** */
+    /* **************************************************************************************************** */
+    /* ********************************** START OF WEBSITE XFS V5 SECTION ********************************* */
+    /* **************************************************************************************************** */
+    /*
+     * XFileSharing Pro 5 renders its website client-side. All actions are XHR calls: A JSON object containing the field "op" is POSTed to
+     * "/" and the answer is a JSON object. Any answer may contain "error" or "redirect". Demo: https://xfilesharing.com/ <br>
+     * All file sizes and traffic values of XFS v5 use 1000 based units (1 MB = 1000 * 1000 bytes) while older XFS versions use 1024 based
+     * units, see parseSize.
+     */
+
+    /**
+     * Returns true if this website runs XFS v5. This is auto detected, see detectWebsiteXFS5. <br>
+     * Override this to enforce XFS v5 handling for a specific website.
+     */
+    protected boolean isWebsiteXFS5() {
+        return this.getPluginConfig().getBooleanProperty(PROPERTY_PLUGIN_IS_XFS_VERSION5, false);
+    }
+
+    /**
+     * Auto detects XFS v5 (or a switch back to an older version) based on the html code of the last request.
+     *
+     * @return true if the last request has been detected as XFS v5 page, otherwise false
+     */
+    protected boolean detectWebsiteXFS5(final Browser br) {
+        final String html;
+        try {
+            html = br.getRequest().getHtmlCode();
+        } catch (final Throwable e) {
+            logger.log(e);
+            return false;
+        }
+        if (new Regex(html, "<script[^>]*id\\s*=\\s*\"xfs-boot\"").patternFind()) {
+            if (!this.getPluginConfig().getBooleanProperty(PROPERTY_PLUGIN_IS_XFS_VERSION5, false)) {
+                logger.info("Detected XFS v5 website");
+                this.getPluginConfig().setProperty(PROPERTY_PLUGIN_IS_XFS_VERSION5, true);
+            }
+            return true;
+        } else if (new Regex(html, "name\\s*=\\s*\"op\"\\s*value\\s*=\\s*\"(login|download1|download2)\"").patternFind()) {
+            /* Form of an older XFS version */
+            if (this.getPluginConfig().getBooleanProperty(PROPERTY_PLUGIN_IS_XFS_VERSION5, false)) {
+                logger.warning("Unusual: Website has previously been detected as XFS v5 but is now using an older XFS version | URL: " + br.getURL());
+                this.getPluginConfig().removeProperty(PROPERTY_PLUGIN_IS_XFS_VERSION5);
+            }
+        }
+        return false;
+    }
+
+    /** Performs a call of the XFS v5 website and returns the parsed answer. */
+    protected Map<String, Object> callWebsiteXFS5(final Browser br, final String op, final Map<String, Object> params) throws Exception {
+        final Map<String, Object> postdata = new LinkedHashMap<String, Object>();
+        if (params != null) {
+            postdata.putAll(params);
+        }
+        postdata.put("op", op);
+        final PostRequest request = br.createJSonPostRequest(getMainPage(br) + "/", postdata);
+        request.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT, "application/json");
+        sendRequest(br, request);
+        try {
+            return restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
+        } catch (final JSonMapperException e) {
+            logger.log(e);
+            checkServerErrors(br, getDownloadLink(), getCurrentAccount());
+            checkResponseCodeErrors(br.getHttpConnection());
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Invalid server response", 5 * 60 * 1000l);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    protected Map<String, Object> getMapXFS5(final Map<String, Object> map, final String key) {
+        final Object value = map.get(key);
+        return value instanceof Map ? (Map<String, Object>) value : null;
+    }
+
+    protected String getErrorMessageXFS5(final Map<String, Object> response) {
+        final String error = (String) response.get("error");
+        if (StringUtils.isNotEmpty(error)) {
+            return error;
+        }
+        return (String) response.get("msg");
+    }
+
+    /** Hands over error messages of XFS v5 to the generic error handling. Returns if the message is unknown. */
+    protected void checkErrorsXFS5(final Browser br, final Map<String, Object> response, final DownloadLink link, final Account account) throws PluginException {
+        final String message = getErrorMessageXFS5(response);
+        if (StringUtils.isEmpty(message)) {
+            return;
+        }
+        logger.info("Server message: " + message);
+        /* The generic error handling expects the messages to be part of html code. */
+        final String html = "<div>" + message + "</div>";
+        br.getRequest().setHtmlCode(html);
+        checkErrors(br, html, link, account);
+    }
+
+    protected AvailableStatus requestFileInformationWebsiteXFS5(final DownloadLink link, final Account account) throws Exception {
+        br.setCookiesExclusive(true);
+        final Map<String, Object> response = callWebsiteXFS5(br, "download1", getDownloadParamsXFS5(link, account));
+        return parseFileInfoXFS5(br, link, account, response);
+    }
+
+    protected Map<String, Object> getDownloadParamsXFS5(final DownloadLink link, final Account account) {
+        final Map<String, Object> params = new LinkedHashMap<String, Object>();
+        params.put("id", this.getFUIDFromURL(link));
+        params.put("fname", "");
+        final String referer = this.getReferer(link);
+        params.put("referer", referer != null ? referer : "");
+        return params;
+    }
+
+    /** Parses the answer of the XFS v5 "download1" call. Throws exception if the file is offline. */
+    protected AvailableStatus parseFileInfoXFS5(final Browser br, final DownloadLink link, final Account account, final Map<String, Object> response) throws Exception {
+        final String view = (String) response.get("view");
+        final Map<String, Object> file = getMapXFS5(response, "file");
+        if (file != null) {
+            String filename = (String) file.get("file_name");
+            if (StringUtils.isEmpty(filename) || isTruncatedFilename(link, filename)) {
+                /* "file_name" can be truncated (ends with "...") while other fields contain the full filename. */
+                final String[] alternatives = new String[3];
+                alternatives[0] = (String) file.get("name");
+                /* e.g. <a href="https://host.tld/fuid.html">filename.ext</a> */
+                alternatives[1] = new Regex((String) file.get("dl_html"), "<a[^>]*>([^<]+)</a>").getMatch(0);
+                /* e.g. [url=https://host.tld/fuid.html]filename.ext[/url] */
+                alternatives[2] = new Regex((String) file.get("dl_bbcode"), "\\[url=[^\\]]+\\](.+?)\\[/url\\]").getMatch(0);
+                for (final String alternative : alternatives) {
+                    if (!StringUtils.isEmpty(alternative) && !isTruncatedFilename(link, alternative)) {
+                        filename = alternative;
+                        break;
+                    }
+                }
+            }
+            if (!StringUtils.isEmpty(filename)) {
+                /* Never replace a previously found full filename with a truncated one. */
+                if (!isTruncatedFilename(link, filename) || !link.isNameSet() || link.getName().length() < filename.length()) {
+                    setFilenameXFS5(filename, link, br);
+                }
+            }
+            /* Exact filesize, usually a string with thousands separators e.g. "317,128" but can also be a number e.g. 0 */
+            final String filesizeBytes = String.valueOf(file.get("dl_bytes")).replaceAll("[^0-9]", "");
+            if (filesizeBytes.matches("\\d+")) {
+                link.setVerifiedFileSize(Long.parseLong(filesizeBytes));
+            } else {
+                final String filesizeWithUnit = (String) file.get("fsize");
+                if (!StringUtils.isEmpty(filesizeWithUnit)) {
+                    link.setDownloadSize(parseSize(Size.FILE, filesizeWithUnit));
+                }
+            }
+            link.setPasswordProtected("1".equals(String.valueOf(file.get("pass_required"))));
+        }
+        if ("no_file".equals(view) || "deleted".equals(view)) {
+            throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+        } else if (view == null && response.get("redirect") == null) {
+            checkErrorsXFS5(br, response, link, account);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown server response", 5 * 60 * 1000l);
+        }
+        return AvailableStatus.TRUE;
+    }
+
+    /**
+     * Sets a filename returned by XFS v5 as final filename. <br>
+     * Truncated filenames are never set as final filename.
+     */
+    protected void setFilenameXFS5(String name, final DownloadLink link, final Browser br) {
+        name = name.trim();
+        if (isTruncatedFilename(link, name)) {
+            setFilename(name, link, br);
+            return;
+        }
+        link.setFinalFileName(name);
+    }
+
+    /**
+     * Returns true if all given items have been checked. Returns false if some of them need to be checked one by one or if the
+     * mass-linkchecker is broken. In the latter case it is not used again for a while, see internal_supportsMassLinkcheckOverWebsite.
+     */
+    protected boolean massLinkcheckerWebsiteXFS5(final Browser br, final Account account, final DownloadLink[] urls) {
+        final long pauseMillis = LinkcheckFailures.get(this.getHost()).getPauseMillis(LinkcheckFailures.LinkcheckMethod.MASS_LINKCHECK_XFS5);
+        if (pauseMillis > 0) {
+            logger.info("Mass linkchecker is temporarily deactivated | Time until retry: " + TimeFormatter.formatMilliSeconds(pauseMillis, 0));
+            return false;
+        }
+        int numberofOnline = 0;
+        int numberofOffline = 0;
+        int numberofOnlineWithoutFilename = 0;
+        try {
+            this.prepBrowser(br, getMainPage(br));
+            br.setCookiesExclusive(true);
+            final List<DownloadLink> links = new ArrayList<DownloadLink>();
+            int index = 0;
+            while (index < urls.length) {
+                links.clear();
+                /* 2026-12-07: Tested with up to 100 items using xfilesharing.com demo page (not logged in) */
+                while (index < urls.length && links.size() < 100) {
+                    final DownloadLink link = urls[index];
+                    index++;
+                    /* ShortURLs need to be single-checked. */
+                    if (!isShortURL(link)) {
+                        links.add(link);
+                    }
+                }
+                if (links.isEmpty()) {
+                    /* Only ShortURLs */
+                    continue;
+                }
+                final StringBuilder sb = new StringBuilder();
+                for (final DownloadLink link : links) {
+                    if (sb.length() > 0) {
+                        sb.append("\n");
+                    }
+                    sb.append(this.getNormalizedDownloadURL(link));
+                }
+                final Map<String, Object> params = new LinkedHashMap<String, Object>();
+                params.put("list", sb.toString());
+                final Map<String, Object> response;
+                try {
+                    response = callWebsiteXFS5(br, "check_files", params);
+                } catch (final PluginException e) {
+                    /* We did not get a json response. */
+                    logger.log(e);
+                    logger.warning("Mass linkchecker failure: Invalid server response");
+                    LinkcheckFailures.get(this.getHost()).setFailed(LinkcheckFailures.LinkcheckMethod.MASS_LINKCHECK_XFS5);
+                    return false;
+                }
+                @SuppressWarnings("unchecked")
+                final List<Map<String, Object>> results = (List<Map<String, Object>>) response.get("list");
+                if (results == null || results.isEmpty()) {
+                    logger.warning("Mass linkchecker failure: " + getErrorMessageXFS5(response));
+                    LinkcheckFailures.get(this.getHost()).setFailed(LinkcheckFailures.LinkcheckMethod.MASS_LINKCHECK_XFS5);
+                    return false;
+                }
+                LinkcheckFailures.get(this.getHost()).setWorked(LinkcheckFailures.LinkcheckMethod.MASS_LINKCHECK_XFS5);
+                for (final DownloadLink link : links) {
+                    final String fuid = this.getFUIDFromURL(link);
+                    Map<String, Object> result = null;
+                    for (final Map<String, Object> resultTmp : results) {
+                        if (StringUtils.contains(resultTmp.get("url").toString(), fuid)) {
+                            result = resultTmp;
+                            break;
+                        }
+                    }
+                    final String color = result != null ? result.get("color").toString() : null;
+                    if ("green".equalsIgnoreCase(color)) {
+                        numberofOnline++;
+                        final String filesizeWithUnit = (String) result.get("fsize");
+                        if (!StringUtils.isEmpty(filesizeWithUnit)) {
+                            link.setDownloadSize(parseSize(Size.FILE, filesizeWithUnit));
+                        }
+                        if (link.getFinalFileName() == null && getFilenameFromURL(link) == null) {
+                            /* The mass linkchecker does not return filenames -> Let the single linkcheck find it. */
+                            numberofOnlineWithoutFilename++;
+                            link.setAvailableStatus(AvailableStatus.UNCHECKED);
+                        } else {
+                            link.setAvailable(true);
+                        }
+                    } else if ("red".equalsIgnoreCase(color)) {
+                        numberofOffline++;
+                        link.setAvailable(false);
+                    } else {
+                        logger.warning("Unknown linkcheck status '" + color + "' for: " + link.getPluginPatternMatcher());
+                    }
+                }
+            }
+            /* Items which are still unchecked are only checked one by one if we return false. */
+            return numberofOnlineWithoutFilename == 0 && numberofOnline + numberofOffline == urls.length;
+        } catch (final InterruptedException e) {
+            logger.log(e);
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (final Exception e) {
+            logger.log(e);
+            return false;
+        } finally {
+            logger.info("Mass linkcheck result: checked=" + urls.length + " | online=" + numberofOnline + " | offline=" + numberofOffline + " | uncheckable=" + (urls.length - numberofOnline - numberofOffline) + " | online but set to unchecked to find the filename=" + numberofOnlineWithoutFilename);
+        }
+    }
+
+    /**
+     * Solves a captcha of XFS v5 which is provided as { rand, html }. <br>
+     * Returns the fields that need to be added to the following call.
+     */
+    protected Map<String, Object> handleCaptchaXFS5(final Browser br, final DownloadLink link, final Map<String, Object> captcha) throws Exception {
+        final Map<String, Object> ret = new LinkedHashMap<String, Object>();
+        final String html = captcha.get("html").toString();
+        if (StringUtils.isEmpty(html)) {
+            return ret;
+        }
+        /* Same captcha html code as in older XFS versions -> Make it accessible for the generic captcha handling. */
+        br.getRequest().setHtmlCode("<form method=\"POST\">" + html + "</form>");
+        synchronized (correctedBrowserRequestMap) {
+            correctedBrowserRequestMap.remove(br.getRequest());
+        }
+        final Form form = br.getForm(0);
+        handleCaptcha(link, br, form);
+        for (final InputField field : form.getInputFields()) {
+            final String key = field.getKey();
+            String value = field.getValue();
+            if (key == null || value == null) {
+                continue;
+            }
+            if (key.endsWith("-response")) {
+                /* The generic captcha handling stores these url-encoded. */
+                value = URLDecoder.decode(value, "UTF-8");
+            }
+            ret.put(key, value);
+        }
+        final String rand = captcha.get("rand").toString();
+        if (!StringUtils.isEmpty(rand)) {
+            ret.put("rand", rand);
+        }
+        return ret;
+    }
+
+    /** Last answer of the "boot" call and the request it belongs to, see getBootXFS5. */
+    private Request             bootRequestXFS5 = null;
+    private Map<String, Object> bootDataXFS5    = null;
+
+    /**
+     * Returns the "boot" data (token, user, ...). <br>
+     * Every html page of a XFS v5 website already contains it, so it is only requested if the last request of the given browser did not
+     * provide it.
+     */
+    protected Map<String, Object> getBootXFS5(final Browser br) throws Exception {
+        final Request request = br.getRequest();
+        if (request != null) {
+            if (request == bootRequestXFS5) {
+                return bootDataXFS5;
+            }
+            final String json = br.getRegex("<script[^>]*id\\s*=\\s*\"xfs-boot\"[^>]*>\\s*(\\{.*?\\})\\s*</script>").getMatch(0);
+            if (json != null) {
+                return restoreFromString(json, TypeRef.MAP);
+            }
+        }
+        final Map<String, Object> ret = callWebsiteXFS5(br, "boot", null);
+        bootRequestXFS5 = br.getRequest();
+        bootDataXFS5 = ret;
+        return ret;
+    }
+
+    protected boolean isLoggedinXFS5(final Browser br) throws Exception {
+        return getMapXFS5(getBootXFS5(br), "user") != null;
+    }
+
+    /** Performs a full login. Cookie handling is done in loginWebsite. */
+    protected boolean loginWebsiteXFS5(final Account account) throws Exception {
+        /* Do this first: The current page may already contain the token. */
+        final String token = getBootXFS5(br).get("token").toString();
+        /* Required to find out whether or not a login captcha is needed. */
+        final Map<String, Object> loginPage = callWebsiteXFS5(br, "login", null);
+        final Map<String, Object> params = new LinkedHashMap<String, Object>();
+        final Map<String, Object> captcha = getMapXFS5(loginPage, "captcha");
+        if (captcha != null) {
+            final DownloadLink dummyLink = new DownloadLink(this, "Account", this.getHost(), "https://" + account.getHoster(), true);
+            params.putAll(handleCaptchaXFS5(br, dummyLink, captcha));
+        }
+        params.put("token", token);
+        params.put("login", account.getUser());
+        params.put("password", account.getPass());
+        params.put("redirect", "");
+        Map<String, Object> response = callWebsiteXFS5(br, "login", params);
+        final String redirect = (String) response.get("redirect");
+        if (redirect != null && redirect.contains("g2fa")) {
+            logger.info("2FA code required");
+            final Map<String, Object> params2FA = new LinkedHashMap<String, Object>();
+            params2FA.put("submit", 1);
+            params2FA.put("ticket_id", new Regex(redirect, "ticket_id=([^&#]+)").getMatch(0));
+            params2FA.put("code6", this.getTwoFACode(account, "\\d{6}"));
+            params2FA.put("token", token);
+            response = callWebsiteXFS5(br, "g2fa_check", params2FA);
+        } else if (response.get("sms") != null) {
+            throw new AccountUnavailableException("Login requires SMS verification which is not supported. Login via browser and then try again.", 30 * 60 * 1000l);
+        }
+        if (!isLoggedinXFS5(br)) {
+            final String message = getErrorMessageXFS5(response);
+            if (StringUtils.isEmpty(message)) {
+                throw new AccountInvalidException();
+            }
+            throw new AccountInvalidException(message);
+        }
+        account.saveCookies(br.getCookies(getMainPage()), "");
+        return true;
+    }
+
+    /** Returns the currency for the given "currency_symbol" of XFS v5. Fallback is USD. */
+    protected Currency getCurrencyXFS5(final String currencySymbol) {
+        if (!StringUtils.isEmpty(currencySymbol)) {
+            switch (Encoding.htmlDecode(currencySymbol).trim()) {
+            case "€":
+                /* Euro sign */
+                return Currency.getInstance("EUR");
+            case "£":
+                /* Pound sign */
+                return Currency.getInstance("GBP");
+            case "¥":
+                /* Yen sign */
+                return Currency.getInstance("JPY");
+            case "₹":
+                /* Indian rupee sign */
+                return Currency.getInstance("INR");
+            case "₽":
+                /* Ruble sign */
+                return Currency.getInstance("RUB");
+            case "₺":
+                /* Turkish lira sign */
+                return Currency.getInstance("TRY");
+            case "₴":
+                /* Hryvnia sign */
+                return Currency.getInstance("UAH");
+            case "₩":
+                /* Won sign */
+                return Currency.getInstance("KRW");
+            case "₫":
+                /* Dong sign */
+                return Currency.getInstance("VND");
+            case "฿":
+                /* Baht sign */
+                return Currency.getInstance("THB");
+            case "₱":
+                /* Philippine peso sign */
+                return Currency.getInstance("PHP");
+            case "zł":
+                /* Zloty */
+                return Currency.getInstance("PLN");
+            case "R$":
+                return Currency.getInstance("BRL");
+            case "CHF":
+                return Currency.getInstance("CHF");
+            case "$":
+                break;
+            default:
+                logger.info("Unknown currency symbol: " + currencySymbol);
+                break;
+            }
+        }
+        return Currency.getInstance("USD");
+    }
+
+    protected AccountInfo fetchAccountInfoWebsiteXFS5(final Account account) throws Exception {
+        final Map<String, Object> boot = getBootXFS5(br);
+        final Map<String, Object> user = getMapXFS5(boot, "user");
+        if (user == null) {
+            throw new AccountUnavailableException("Session expired", 1 * 60 * 1000l);
+        }
+        final AccountInfo ai = new AccountInfo();
+        /* Space total field: disk_space_gb */
+        final String usedGB = user.get("used_gb").toString();
+        if (!StringUtils.isEmpty(usedGB)) {
+            ai.setUsedSpace(parseSize(Size.STORAGE, usedGB + " GB"));
+        }
+        final double bw_limit = Double.parseDouble(user.get("bw_limit").toString());
+        if (bw_limit > 0) {
+            /* Users can buy additional traffic packages. */
+            /* "traffic_left_mb" can be null or an empty string (e.g. demo page xvideosharing.com) */
+            final String accountTrafficLeftMBStr = StringUtils.valueOfOrNull(user.get("traffic_left_mb"));
+            final double accountTrafficLeftMB = StringUtils.isEmpty(accountTrafficLeftMBStr) ? 0 : Double.parseDouble(accountTrafficLeftMBStr);
+            final double trafficLeftMB = Math.max(accountTrafficLeftMB, Double.parseDouble(user.get("premium_traffic_mb").toString()));
+            ai.setTrafficLeft((long) (Math.max(trafficLeftMB, 0) * SizeFormatter.Unit.MB.getBytes1000()));
+            /* Never smaller than the traffic left as bought traffic packages are not included in "bw_limit". */
+            final double trafficMaxMB = Math.max(bw_limit, trafficLeftMB);
+            ai.setTrafficMax((long) (trafficMaxMB * SizeFormatter.Unit.MB.getBytes1000()));
+        } else {
+            ai.setUnlimitedTraffic();
+        }
+        if ("1".equals(String.valueOf(user.get("premium")))) {
+            final String expireDate = (String) user.get("premium_expire");
+            if (!StringUtils.isEmpty(expireDate)) {
+                ai.setValidUntil(TimeFormatter.getMilliSeconds(expireDate, "yyyy-MM-dd HH:mm:ss", Locale.ENGLISH), br);
+            }
+            setAccountLimitsByType(account, AccountType.PREMIUM);
+        } else {
+            setAccountLimitsByType(account, AccountType.FREE);
+        }
+        final String money = StringUtils.valueOfOrNull(user.get("money"));
+        if (!StringUtils.isEmpty(money)) {
+            final Map<String, Object> site = (Map<String, Object>) boot.get("site");
+            final String currencySymbol = site != null ? (String) site.get("currency_symbol") : null;
+            ai.setAccountBalance(Double.parseDouble(money), getCurrencyXFS5(currencySymbol));
+        }
+        /* Store API key so that the existing API handling can be used. */
+        final String apikey = (String) callWebsiteXFS5(br, "my_account", null).get("usr_api_key");
+        final boolean foundAPIKey = this.looksLikeValidAPIKey(apikey);
+        if (foundAPIKey) {
+            this.setAPIKey(account, br, apikey);
+        }
+        final boolean isCookieLogin = account.loadUserCookies() != null;
+        if (isCookieLogin) {
+            /*
+             * During cookie login the user can enter whatever he wants into the username field -> Set the login name to have unique and
+             * meaningful usernames. Use the email address if there is no login name.
+             */
+            final String username = (String) user.get("login");
+            account.setUser(!StringUtils.isEmpty(username) ? username : (String) user.get("email"));
+        }
+        final NumberFormat numberFormat = NumberFormat.getInstance(Locale.ENGLISH);
+        final String trafficLeftFormatted = ai.isUnlimitedTraffic() ? "unlimited" : SizeFormatter.formatBytes(numberFormat, ai.getTrafficLeft());
+        final String trafficMaxFormatted = ai.isUnlimitedTraffic() ? "unlimited" : SizeFormatter.formatBytes(numberFormat, ai.getTrafficMax());
+        /* Do not log the API key itself or other sensitive data. */
+        logger.info("Account info: type=" + account.getType() + " | cookie login=" + isCookieLogin + " | premium_expire=" + user.get("premium_expire") + " | traffic left=" + trafficLeftFormatted + " | traffic max=" + trafficMaxFormatted + " | used_gb=" + usedGB + " | disk_space_gb=" + user.get("disk_space_gb") + " | money=" + money + " | API key found=" + foundAPIKey);
+        return ai;
+    }
+
+    /** Handles free downloads: anonymous and free account. */
+    protected void handleFreeXFS5(final DownloadLink link, final Account account) throws Exception {
+        if (account != null) {
+            ensureLoginXFS5(link, account);
+        }
+        handleDownloadXFS5(link, account, "method_free");
+    }
+
+    protected void handlePremiumXFS5(final DownloadLink link, final Account account) throws Exception {
+        if (isFree(account)) {
+            handleFreeXFS5(link, account);
+            return;
+        }
+        ensureLoginXFS5(link, account);
+        handleDownloadXFS5(link, account, "method_premium");
+    }
+
+    protected void ensureLoginXFS5(final DownloadLink link, final Account account) throws Exception {
+        if (!loginWebsite(link, account, false) && !isLoggedinXFS5(br)) {
+            loginWebsite(link, account, true);
+        }
+    }
+
+    /**
+     * @param method
+     *            "method_free" or "method_premium"
+     */
+    protected void handleDownloadXFS5(final DownloadLink link, final Account account, final String method) throws Exception {
+        final Map<String, Object> params = getDownloadParamsXFS5(link, account);
+        params.put(method, "1");
+        final String token = getBootXFS5(br).get("token").toString();
+        params.put("token", token);
+        final Map<String, Object> downloadPage = callWebsiteXFS5(br, "download1", params);
+        parseFileInfoXFS5(br, link, account, downloadPage);
+        String dllink = findDllinkXFS5(link, account, downloadPage);
+        if (dllink == null) {
+            final long timeBefore = Time.systemIndependentCurrentJVMTimeMillis();
+            checkErrorsXFS5(br, downloadPage, link, account);
+            if (!"download1".equals(downloadPage.get("view"))) {
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            }
+            final Map<String, Object> submit = new LinkedHashMap<String, Object>();
+            submit.put("id", this.getFUIDFromURL(link));
+            submit.put("referer", downloadPage.get("referer"));
+            submit.put("method_free", downloadPage.get("method_free"));
+            submit.put("method_premium", downloadPage.get("method_premium"));
+            submit.put("token", token);
+            if (link.isPasswordProtected()) {
+                String passCode = link.getDownloadPassword();
+                if (passCode == null) {
+                    passCode = getUserInput("Password?", link);
+                    if (StringUtils.isEmpty(passCode)) {
+                        throw new PluginException(LinkStatus.ERROR_FATAL, "Pre-Download Password not provided");
+                    }
+                }
+                submit.put("password", passCode);
+                link.setDownloadPassword(passCode);
+            }
+            final Map<String, Object> captcha = getMapXFS5(downloadPage, "captcha");
+            if (captcha != null) {
+                submit.putAll(handleCaptchaXFS5(br, link, captcha));
+            }
+            final String rand = (String) downloadPage.get("rand");
+            if (!StringUtils.isEmpty(rand)) {
+                submit.put("rand", rand);
+            }
+            final int waitSeconds = Integer.parseInt(downloadPage.get("countdown").toString());
+            if (waitSeconds > 0 && !this.preDownloadWaittimeSkippable()) {
+                waitTime(link, timeBefore, waitSeconds);
+            }
+            final Map<String, Object> result = callWebsiteXFS5(br, "download2", submit);
+            dllink = findDllinkXFS5(link, account, result);
+            if (dllink == null) {
+                final String message = getErrorMessageXFS5(result);
+                checkErrorsXFS5(br, result, link, account);
+                if (!StringUtils.isEmpty(message)) {
+                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, message);
+                }
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            }
+            validateLastChallengeResponse();
+        }
+        handleDownload(link, account, null, dllink.replace(" ", "%20"));
+    }
+
+    /** Returns final downloadurl if the given answer contains one. Throws exception for answers that make a download impossible. */
+    protected String findDllinkXFS5(final DownloadLink link, final Account account, final Map<String, Object> response) throws Exception {
+        final String redirect = (String) response.get("redirect");
+        if (redirect != null) {
+            /* Only check the start of the path as the redirect can also be the final downloadurl which contains the filename. */
+            if (new Regex(redirect, "^(https?://[^/]+)?/login([./?#]|$)").patternFind()) {
+                if (account != null) {
+                    throw new AccountUnavailableException("Session expired", 1 * 60 * 1000l);
+                }
+                /* Free or premium account required */
+                throw new AccountRequiredException();
+            }
+            /* Direct downloads enabled: Server redirects to the file. */
+            return redirect;
+        }
+        final String view = (String) response.get("view");
+        if ("premium_only".equals(view)) {
+            throw new AccountRequiredException("Premium account required");
+        } else if ("buy_file".equals(view)) {
+            throw new AccountRequiredException("This file needs to be bought");
+        } else if ("no_file".equals(view) || "deleted".equals(view)) {
+            throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+        }
+        if (response.get("e2ee") != null) {
+            throw new PluginException(LinkStatus.ERROR_FATAL, "End-to-end encrypted files are not yet supported. Please contact our support");
+        }
+        if (!"download2".equals(view)) {
+            return null;
+        }
+        final Map<String, Object> file = getMapXFS5(response, "file");
+        final String dllink = (String) file.get("direct_link2");
+        if (!StringUtils.isEmpty(dllink)) {
+            return dllink;
+        }
+        final String dllinkFallback = (String) file.get("direct_link");
+        return StringUtils.isEmpty(dllinkFallback) ? null : dllinkFallback;
+    }
+    /* **************************************************************************************************** */
+    /* *********************************** END OF WEBSITE XFS V5 SECTION ********************************** */
+    /* **************************************************************************************************** */
 
     /** Returns empty StringArray for filename, filesize, filehash, [more information in the future?] */
     public final String[] internal_getFileInfoArray() {
@@ -6883,15 +7648,16 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
      * Do not override - at least try to avoid having to!!
      */
     protected final boolean internal_isVideohoster_enforce_video_filename(final DownloadLink link, final Browser br) {
-        final URL_TYPE urltype = this.getURLType(link);
-        final URL_TYPE urltype2 = br != null ? this.getURLType(br.getURL()) : null;
+        final URL_TYPE urltype_added_url = this.getURLType(link);
+        /* New XFS5 is mainly WebAPI/XHR based so we never really have the content-url as browser-url. */
+        final URL_TYPE urltype_browser_url = (br != null && !this.isWebsiteXFS5()) ? this.getURLType(br.getURL()) : null;
         if (isVideohoster_enforce_video_filename()) {
             return true;
         } else if (internal_isVideohosterEmbed(br)) {
             return true;
-        } else if (urltype == URL_TYPE.EMBED_VIDEO || urltype == URL_TYPE.EMBED_VIDEO_2 || urltype == URL_TYPE.OFFICIAL_VIDEO_DOWNLOAD) {
+        } else if (urltype_added_url == URL_TYPE.EMBED_VIDEO || urltype_added_url == URL_TYPE.EMBED_VIDEO_2 || urltype_added_url == URL_TYPE.OFFICIAL_VIDEO_DOWNLOAD) {
             return true;
-        } else if (urltype2 == URL_TYPE.EMBED_VIDEO || urltype2 == URL_TYPE.EMBED_VIDEO_2 || urltype2 == URL_TYPE.OFFICIAL_VIDEO_DOWNLOAD) {
+        } else if (urltype_browser_url == URL_TYPE.EMBED_VIDEO || urltype_browser_url == URL_TYPE.EMBED_VIDEO_2 || urltype_browser_url == URL_TYPE.OFFICIAL_VIDEO_DOWNLOAD) {
             return true;
         } else {
             return false;
@@ -6900,7 +7666,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
 
     @Override
     public boolean internal_supportsMassLinkcheck() {
-        return this.supportsAPIMassLinkcheck() || this.supportsMassLinkcheckOverWebsite() || this.enableAccountApiOnlyMode();
+        return this.supportsAPIMassLinkcheck() || this.internal_supportsMassLinkcheckOverWebsite() || this.enableAccountApiOnlyMode();
     }
 
     /**
@@ -6919,6 +7685,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     protected boolean supportsAPIMassLinkcheck() {
         // return isAPIKey(this.getAPIKey());
         /* On Override, you would typically use the above line of code as return value. */
+        /* TODO: 2026-12-08: Check mass linkcheck via API for new XFSv5 websites such as easybytez.org */
         return false;
     }
 
@@ -6929,33 +7696,21 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
      */
     protected final boolean internal_supports_availablecheck_filename_abuse() {
         final boolean supportedByIndicatingHtmlCode = new Regex(getCorrectBR(br), "op=report_file&(?:amp;)?id=" + this.getFUIDFromURL(this.getDownloadLink())).matches();
-        if (timestampAbuseAvailablecheckLastFailure > 0 && numberofContinuousFailuresAbuseAvailablecheckLastFailure >= 50) {
-            final long timestampCooldown = timestampAbuseAvailablecheckLastFailure + internal_waittime_on_alternative_availablecheck_failures();
-            if (timestampCooldown > System.currentTimeMillis()) {
-                logger.info("internal_supports_availablecheck_filename_abuse is temp deactivated  | Time until retry: " + TimeFormatter.formatMilliSeconds(timestampCooldown - System.currentTimeMillis(), 0));
-                return false;
-            }
+        final long pauseMillis = LinkcheckFailures.get(this.getHost()).getPauseMillis(LinkcheckFailures.LinkcheckMethod.FILENAME_ABUSE);
+        if (pauseMillis > 0) {
+            logger.info("internal_supports_availablecheck_filename_abuse is temp deactivated  | Time until retry: " + TimeFormatter.formatMilliSeconds(pauseMillis, 0));
+            return false;
         }
         return this.supports_availablecheck_filename_abuse() || supportedByIndicatingHtmlCode;
     }
 
     protected final boolean internal_supports_availablecheck_alt() {
-        if (timestampAltAvailablecheckLastFailure > 0 && numberofContinuousFailuresAltAvailablecheckLastFailure >= 50) {
-            final long timestampCooldown = timestampAltAvailablecheckLastFailure + internal_waittime_on_alternative_availablecheck_failures();
-            if (timestampCooldown > System.currentTimeMillis()) {
-                logger.info("internal_supports_availablecheck_alt is deactivated | Time until retry: " + TimeFormatter.formatMilliSeconds(timestampCooldown - System.currentTimeMillis(), 0));
-                return false;
-            }
+        final long pauseMillis = LinkcheckFailures.get(this.getHost()).getPauseMillis(LinkcheckFailures.LinkcheckMethod.AVAILABLECHECK_ALT);
+        if (pauseMillis > 0) {
+            logger.info("internal_supports_availablecheck_alt is deactivated | Time until retry: " + TimeFormatter.formatMilliSeconds(pauseMillis, 0));
+            return false;
         }
         return supports_availablecheck_alt();
-    }
-
-    /**
-     * Defines the time to wait until a failed linkcheck method will be tried again. <br>
-     * Its purpose is to minimize unnecessary http requests.
-     */
-    protected long internal_waittime_on_alternative_availablecheck_failures() {
-        return 4 * 60 * 60 * 1000;
     }
 
     /**
@@ -6994,22 +7749,39 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         if (plugins != null) {
             plugins.add(getLazyP());
         }
-        if (urlConnection.getCompleteContentLength() == 7 && urlConnection.getContentType().matches("(?i)^.*application/octet-stream.*")) {
+        if (urlConnection.getCompleteContentLength() == 7 && urlConnection.getContentType().matches("(?i)^.*(application/octet-stream|text/html).*")) {
+            /*
+             *
+             * Expired downloadurls can return the text "Expired" (= 7 bytes) instead of the file, with content-type
+             *
+             * "application/octet-stream" (e.g. filejoker) or "text/html". Check the content so that real files with a size of 7 bytes are
+             *
+             * not rejected.
+             *
+             */
             // filejoker
             // HTTP/1.1 200 OK
             // Content-Type: application/octet-stream
             // Content-Length: 7
             // ETag: "48ae7c8c-7"
             // Response: Expired = 7 length
-            return Boolean.FALSE;
-        } else if (urlConnection.getCompleteContentLength() == 7 && urlConnection.getContentType().matches("(?i)^.*text/html.*")) {
             // normal
             // HTTP/1.1 200 OK
             // Content-Type: text/html
             // Content-Length: 7
             // Response: Expired = 7 length
-            return Boolean.FALSE;
-        } else if (urlConnection.isContentDisposition()) {
+            try {
+                final byte[] peekBytes = peekURLConnection(urlConnection);
+                if (peekBytes == null || peekBytes.length == 0) {
+                    /* Content cannot be checked e.g. HEAD request */
+                    return Boolean.FALSE;
+                }
+            } catch (final PluginException e) {
+                logger.log(e);
+                return Boolean.FALSE;
+            }
+        }
+        if (urlConnection.isContentDisposition()) {
             // HTTP/1.1 200 OK
             // Content-Type: text/html; charset=UTF-8
             // Content-Disposition: inline; filename=error.html

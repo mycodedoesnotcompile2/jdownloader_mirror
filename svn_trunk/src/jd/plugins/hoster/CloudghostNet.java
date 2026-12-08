@@ -26,7 +26,7 @@ import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
 
-@HostPlugin(revision = "$Revision: 49412 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54258 $", interfaceVersion = 3, names = {}, urls = {})
 public class CloudghostNet extends XFileSharingProBasic {
     public CloudghostNet(final PluginWrapper wrapper) {
         super(wrapper);
@@ -45,6 +45,13 @@ public class CloudghostNet extends XFileSharingProBasic {
         // each entry in List<String[]> will result in one PluginForHost, Plugin.getHost() will return String[0]->main domain
         ret.add(new String[] { "cloudghost.net", "elephantafiles.com" });
         return ret;
+    }
+
+    @Override
+    protected List<String> getDeadDomains() {
+        final ArrayList<String> deadDomains = new ArrayList<String>();
+        deadDomains.add("elephantafiles.com");
+        return deadDomains;
     }
 
     public static String[] getAnnotationNames() {

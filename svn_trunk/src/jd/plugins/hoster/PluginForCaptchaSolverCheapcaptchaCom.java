@@ -41,7 +41,7 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 
-@HostPlugin(revision = "$Revision: 53937 $", interfaceVersion = 3, names = { "cheapcaptcha.com" }, urls = { "" })
+@HostPlugin(revision = "$Revision: 54272 $", interfaceVersion = 3, names = { "cheapcaptcha.com" }, urls = { "" })
 public class PluginForCaptchaSolverCheapcaptchaCom extends abstractPluginForCaptchaSolver {
     @Override
     public LazyPlugin.FEATURE[] getFeatures() {
@@ -179,7 +179,7 @@ public class PluginForCaptchaSolverCheapcaptchaCom extends abstractPluginForCapt
             }
             job.setStatus(SolverStatus.SOLVING);
             String solution = null;
-            while (true) {
+            while (job.getJob().isAlive() && !job.getJob().isSolved()) {
                 waitDuringPolling(job.getChallenge(), account);
                 br.getPage(getApiBase() + "/captcha/" + captchaID);
                 final Map<String, Object> pollresp = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
@@ -196,6 +196,13 @@ public class PluginForCaptchaSolverCheapcaptchaCom extends abstractPluginForCapt
                     solution = text;
                     break;
                 }
+            }
+            if (solution == null) {
+                /*
+                 * No solution: we only get here because a break condition in the loop head was reached, i.e. the job has been ended or was
+                 * solved by another solver. It does not need an answer anymore.
+                 */
+                return;
             }
             job.getLogger().info("CAPTCHA(" + type + ") solved: " + solution);
             final AbstractResponse resp = new CaptchaResponse((Challenge<String>) challenge, job.getSolver(), solution);

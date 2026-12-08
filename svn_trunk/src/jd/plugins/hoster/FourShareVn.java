@@ -50,7 +50,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 53890 $", interfaceVersion = 2, names = { "4share.vn" }, urls = { "https?://(?:www\\.)?(?:up\\.)?4share\\.vn/f/([a-z0-9]{16,})" })
+@HostPlugin(revision = "$Revision: 54262 $", interfaceVersion = 2, names = { "4share.vn" }, urls = { "https?://(?:www\\.)?(?:up\\.)?4share\\.vn/f/([a-z0-9]{16,})" })
 public class FourShareVn extends PluginForHost {
     public FourShareVn(PluginWrapper wrapper) {
         super(wrapper);
@@ -111,27 +111,30 @@ public class FourShareVn extends PluginForHost {
     private AvailableStatus requestFileInformationWebsite(final DownloadLink link) throws Exception {
         this.setBrowserExclusive();
         br.getPage(this.getContentURL(link));
-        String filename = br.getRegex("<h1[^>]*>\\s*<strong>\\s*([^<>\"]+)\\s*</strong>").getMatch(0);
+        String filename = br.getRegex("<title>\\s*(?:Download|Tải)\\s*([^<>\"]+)\\s*(?:\\||-)\\s*4share\\.vn\\s*</title>").getMatch(0);
         if (filename == null) {
-            filename = br.getRegex(">\\s*Tên File\\s*:\\s*<strong>([^<>\"]*?)</strong>").getMatch(0);
-        }
-        if (filename == null) {
-            filename = br.getRegex("<title>Download\\s*([^<>\"]+) \\| 4share\\.vn\\s*</title>").getMatch(0);
+            filename = br.getRegex("<h1[^>]*>\\s*<strong>\\s*([^<>\"]+)\\s*</strong>").getMatch(0);
+            if (filename == null) {
+                filename = br.getRegex(">\\s*Tên File\\s*:\\s*<strong>([^<>\"]*?)</strong>").getMatch(0);
+            }
             if (filename == null) {
                 /* 2025-01-22 */
                 filename = br.getRegex("<h4 class=\"qqqq1111\"[^>]*title=\"([^\"]+)\"").getMatch(0);
             }
         }
-        String filesize = br.getRegex(">\\s*Kích thước\\s*:\\s*<strong>\\s*(\\d+(?:\\.\\d+)?\\s*(?:B(?:yte)?|KB|MB|GB))\\s*</strong>").getMatch(0);
+        String filesize = br.getRegex(">\\s*Dung lượng\\s*:\\s*<b>(.*?)\\s*</b>").getMatch(0);
         if (filesize == null) {
-            /* 2019-08-28 */
-            filesize = br.getRegex("</h1>\\s*<strong>\\s*([^<>\"]+)\\s*</strong>").getMatch(0);
+            filesize = br.getRegex(">\\s*Kích thước\\s*:\\s*<strong>\\s*(\\d+(?:\\.\\d+)?\\s*(?:B(?:yte)?|KB|MB|GB))\\s*</strong>").getMatch(0);
             if (filesize == null) {
-                /* 2021-10-21 */
-                filesize = br.getRegex("/strong>\\s*</h1>\\s*(\\d+[^<]+)<br/>").getMatch(0);
+                /* 2019-08-28 */
+                filesize = br.getRegex("</h1>\\s*<strong>\\s*([^<>\"]+)\\s*</strong>").getMatch(0);
                 if (filesize == null) {
-                    /* 2025-01-22 */
-                    filesize = br.getRegex("</h4>\\s*<div>\\s*(\\d+[^<]+)</div>").getMatch(0);
+                    /* 2021-10-21 */
+                    filesize = br.getRegex("/strong>\\s*</h1>\\s*(\\d+[^<]+)<br/>").getMatch(0);
+                    if (filesize == null) {
+                        /* 2025-01-22 */
+                        filesize = br.getRegex("</h4>\\s*<div>\\s*(\\d+[^<]+)</div>").getMatch(0);
+                    }
                 }
             }
         }

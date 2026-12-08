@@ -359,6 +359,10 @@ public abstract class LazyPlugin<T extends Plugin> implements MinTimeWeakReferen
             return false;
         }
 
+        public static FEATURE[] toFEATURE(FEATURE... feature) {
+            return feature;
+        }
+
         /**
          * Return true if this is an internal feature. </br>
          * Internal features are used internally only and are not displayed in GUI.

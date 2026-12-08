@@ -20,22 +20,34 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.storage.TypeRef;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.encoding.URLEncode;
+import org.appwork.utils.formatter.SizeFormatter;
+import org.appwork.utils.parser.UrlQuery;
+import org.jdownloader.plugins.components.XFileSharingProBasic;
 
 import jd.PluginWrapper;
 import jd.controlling.AccountController;
 import jd.controlling.ProgressController;
 import jd.http.Browser;
 import jd.http.Request;
+import jd.http.requests.PostRequest;
 import jd.nutils.encoding.Encoding;
 import jd.nutils.encoding.HTMLEntities;
 import jd.parser.Regex;
 import jd.plugins.Account;
 import jd.plugins.AccountRequiredException;
 import jd.plugins.CryptedLink;
+import jd.plugins.DecrypterException;
 import jd.plugins.DecrypterPlugin;
 import jd.plugins.DecrypterRetryException;
 import jd.plugins.DecrypterRetryException.RetryReason;
@@ -46,20 +58,12 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.SiteType.SiteTemplate;
-import jd.plugins.hoster.FileupOrg;
 import jd.plugins.hoster.TakefileLink;
-import jd.plugins.hoster.UploadBoyCom;
-
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.encoding.URLEncode;
-import org.appwork.utils.formatter.SizeFormatter;
-import org.appwork.utils.parser.UrlQuery;
-import org.jdownloader.plugins.components.XFileSharingProBasic;
 
 @SuppressWarnings("deprecation")
-@DecrypterPlugin(revision = "$Revision: 54120 $", interfaceVersion = 2, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54276 $", interfaceVersion = 2, names = {}, urls = {})
 public class GenericXFileShareProFolder extends PluginForDecrypt {
-    private static final String[] domains        = new String[] { "up-4.net", "up-4ever.com", "up-4ever.net", "subyshare.com", "brupload.net", "powvideo.net", "salefiles.com", "free-uploading.com", "rapidfileshare.net", "fireget.com", "mixshared.com", "novafile.com", "novafile.org", "qtyfiles.com", "free-uploading.com", "free-uploading.com", "downloadani.me", "clicknupload.org", "isra.cloud", "world-files.com", "katfile.vip", "katfile.online", "katfile.cloud", "katfile.com", "filefox.cc", "cosmobox.org", "tstorage.info", "fastfile.cc", "datanodes.to", "filestore.me", "ezvn.net", "filoz.net", "filextras.com", "dropload.io", "datanodes.to", "file-me.top", "rapidx.cloud" };
+    private static final String[] domains        = new String[] { "up-4.net", "up-4ever.com", "up-4ever.net", "subyshare.com", "brupload.net", "powvideo.net", "salefiles.com", "free-uploading.com", "rapidfileshare.net", "fireget.com", "mixshared.com", "novafile.com", "novafile.org", "qtyfiles.com", "free-uploading.com", "free-uploading.com", "downloadani.me", "clicknupload.org", "isra.cloud", "world-files.com", "katfile.vip", "katfile.online", "katfile.cloud", "katfile.com", "filefox.cc", "cosmobox.org", "tstorage.info", "fastfile.cc", "datanodes.to", "filestore.me", "ezvn.net", "filoz.net", "filextras.com", "dropload.io", "datanodes.to", "file-me.top", "rapidx.cloud", "filekeeper.net", "moondl.com" };
     /* This list contains all hosts which need special Patterns (see below) - all other XFS hosts have the same folder patterns! */
     private static final String[] specialDomains = { "hotlink.cc", "ex-load.com", "imgbaron.com", "filespace.com", "spaceforfiles.com", "prefiles.com", "file.al", "takefile.link", "florenfile.com" };
 
@@ -72,20 +76,10 @@ public class GenericXFileShareProFolder extends PluginForDecrypt {
         return getAllDomains();
     }
 
-    private static String[] getFileUpDomains() {
-        return FileupOrg.getPluginDomains().get(0);
-    }
-
-    private static String[] getUploadboyDomains() {
-        return UploadBoyCom.getPluginDomains().get(0);
-    }
-
     /* Returns Array containing all elements of domains + specialDomains. */
     public static String[] getAllDomains() {
         final List<String> ret = new ArrayList<String>();
         ret.addAll(Arrays.asList(domains));
-        ret.addAll(Arrays.asList(getFileUpDomains()));
-        ret.addAll(Arrays.asList(getUploadboyDomains()));
         ret.addAll(Arrays.asList(specialDomains));
         for (String[] takeFileVirtual : TakefileLink.getVirtualPluginDomains()) {
             ret.add(takeFileVirtual[0]);
@@ -98,13 +92,7 @@ public class GenericXFileShareProFolder extends PluginForDecrypt {
         final List<String> ret = new ArrayList<String>();
         /* First add domains with normal patterns! */
         for (int i = 0; i < domains.length; i++) {
-            ret.add("https?://(?:www\\.)?" + Pattern.quote(domains[i]) + "/(users/[a-z0-9_]+(?:/[^\\?\r\n]+)?|folder/\\d+/[^\\?\r\n]+|f/[a-z0-9]{32})");
-        }
-        for (final String fileupDomain : getFileUpDomains()) {
-            ret.add("https?://(?:www\\.)?" + Pattern.quote(fileupDomain) + "/users/[a-z0-9_]+(?:/[^\\?\r\n]+)?");
-        }
-        for (final String uploadboyDomain : getUploadboyDomains()) {
-            ret.add("https?://(?:www\\.)?" + Pattern.quote(uploadboyDomain) + "/(users/[a-z0-9_]+(?:/[^\\?\r\n]+)?|ur-.+)");
+            ret.add("https?://(?:www\\.)?" + Pattern.quote(domains[i]) + "/(users/[a-z0-9_\\-]+(?:/[^\\?\r\n]+)?|folder/\\d+/[^\\?\r\n]+|folder/[a-z0-9_\\-]{6,12}/[^\\?\r\n]*|f/[a-z0-9]{32})");
         }
         /*
          * Now add special patterns - this might be ugly but usually we do not get new specialDomains! Keep in mind that their patterns have
@@ -178,7 +166,15 @@ public class GenericXFileShareProFolder extends PluginForDecrypt {
         do {
             try {
                 br.getPage(param.getCryptedUrl());
-                if (br.getHttpConnection().getResponseCode() == 404 || br.containsHTML("No such user exist|No such folder")) {
+                if (br.getHttpConnection().getResponseCode() == 404) {
+                    throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+                }
+                if (getBootXFS5(br) != null) {
+                    /* Needs to be checked first because the html code of XFS v5 contains all error messages as language strings. */
+                    logger.info("Detected XFS v5 website");
+                    return crawlFolderXFS5(param, hostPlg);
+                }
+                if (br.containsHTML("No such user exist|No such folder")) {
                     logger.info("Incorrect URL, Invalid user or empty folder");
                     throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
                 } else if (br.containsHTML(">\\s*Guest access not possible")) {
@@ -199,7 +195,7 @@ public class GenericXFileShareProFolder extends PluginForDecrypt {
                         ((XFileSharingProBasic) hostPlg).loginWebsite(null, acc, false);
                         loggedIN = true;
                     } catch (final Exception e) {
-                        ((XFileSharingProBasic) hostPlg).handleAccountException(acc, logger, e);
+                        hostPlg.handleAccountException(acc, logger, e);
                     }
                     continue;
                 } else {
@@ -250,6 +246,205 @@ public class GenericXFileShareProFolder extends PluginForDecrypt {
             throw new DecrypterRetryException(RetryReason.EMPTY_FOLDER, br._getURL().getPath());
         }
         return ret;
+    }
+
+    /** Returns the "boot" json of a XFS v5 website or null if the last request is not a XFS v5 html page. */
+    private String getBootXFS5(final Browser br) {
+        return br.getRegex("<script[^>]*id\\s*=\\s*\"xfs-boot\"[^>]*>\\s*(\\{.*?\\})\\s*</script>").getMatch(0);
+    }
+
+    /**
+     * Crawls a folder or the files of a user of a XFS v5 website. <br>
+     * Such websites are rendered client-side, the content is returned by the XHR call "user_public".
+     */
+    private ArrayList<DownloadLink> crawlFolderXFS5(final CryptedLink param, final PluginForHost hostPlg) throws Exception {
+        final String url = br.getURL();
+        final Map<String, Object> query = new LinkedHashMap<String, Object>();
+        final Regex userFolder = new Regex(url, "(?i)/users/([^/\\?#]+)(?:/(\\d+))?");
+        final String folderCode = new Regex(url, "(?i)/folder/([^/\\?#]+)").getMatch(0);
+        final String folderToken = new Regex(url, "(?i)/f/([^/\\?#]+)").getMatch(0);
+        if (userFolder.patternFind()) {
+            query.put("usr_login", userFolder.getMatch(0));
+            final String folderID = userFolder.getMatch(1);
+            if (folderID != null) {
+                query.put("fld_id", folderID);
+            }
+        } else if (folderCode != null) {
+            query.put("fld_code", folderCode);
+        } else if (folderToken != null) {
+            query.put("fld_token", folderToken);
+        } else {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Unsupported XFS v5 folder URL");
+        }
+        String token = (String) restoreFromString(getBootXFS5(br), TypeRef.MAP).get("token");
+        query.put("token", token);
+        query.put("page", 1);
+        Map<String, Object> response = callWebsiteXFS5("user_public", query);
+        if (isLoginRequiredXFS5(response)) {
+            logger.info("Cannot access folder without login --> Trying to login and retry");
+            if (!(hostPlg instanceof XFileSharingProBasic)) {
+                throw new AccountRequiredException("Folder not accessible without account");
+            }
+            final Account account = AccountController.getInstance().getValidAccount(hostPlg);
+            if (account == null) {
+                throw new AccountRequiredException("Folder not accessible without account");
+            }
+            hostPlg.setBrowser(br);
+            try {
+                ((XFileSharingProBasic) hostPlg).loginWebsite(null, account, true);
+            } catch (final Exception e) {
+                hostPlg.handleAccountException(account, logger, e);
+                throw e;
+            }
+            /* The token changes with the login. */
+            br.getPage(url);
+            token = (String) restoreFromString(getBootXFS5(br), TypeRef.MAP).get("token");
+            query.put("token", token);
+            response = callWebsiteXFS5("user_public", query);
+            if (isLoginRequiredXFS5(response)) {
+                throw new AccountRequiredException("Folder not accessible with this account");
+            }
+        }
+        if (isLockedXFS5(response)) {
+            String passCode = param.getDecrypterPassword();
+            int attempt = 0;
+            do {
+                if (passCode == null) {
+                    passCode = getUserInput("Password?", param);
+                }
+                query.put("fld_password", passCode);
+                response = callWebsiteXFS5("user_public", query);
+                if (!isLockedXFS5(response)) {
+                    break;
+                }
+                passCode = null;
+                attempt++;
+                if (attempt >= 3) {
+                    throw new DecrypterException(DecrypterException.PASSWORD);
+                }
+            } while (!this.isAbort());
+        }
+        final String error = (String) response.get("error");
+        if (error != null) {
+            logger.info("Server message: " + error);
+            if (error.matches("(?i).*No such (user|folder).*")) {
+                throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+            }
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, error);
+        }
+        final String login = (String) response.get("login");
+        if (login == null) {
+            /* Invalid folder token/code: We get an empty folder without owner. */
+            throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+        }
+        final String folderName = (String) response.get("folder_name");
+        final FilePackage fp = FilePackage.getInstance();
+        fp.setName(Encoding.htmlOnlyDecode(StringUtils.firstNotEmpty(folderName, login)).trim());
+        fp.setPackageKey("xfsfolder://" + this.getHost() + "/" + login + "/" + response.get("fld_id"));
+        /* Path of the current folder: Given by the parent folder if we are crawling a subfolder. */
+        String relativePath = getAdoptedCloudFolderStructure();
+        if (relativePath == null) {
+            relativePath = getPathSegmentXFS5(StringUtils.firstNotEmpty(folderName, login));
+        }
+        final ArrayList<DownloadLink> ret = new ArrayList<DownloadLink>();
+        final HashSet<String> dupes = new HashSet<String>();
+        int page = 1;
+        do {
+            final List<Map<String, Object>> folders = (List<Map<String, Object>>) response.get("folders");
+            final List<Map<String, Object>> files = (List<Map<String, Object>>) response.get("files");
+            int numberofNewFoldersThisPage = 0;
+            int numberofNewFilesThisPage = 0;
+            for (final Map<String, Object> folder : folders) {
+                final String name = (String) folder.get("fld_name");
+                final String nameURL = (String) folder.get("fld_name_url");
+                final String slug = !StringUtils.isEmpty(nameURL) ? nameURL : URLEncode.encodeURIComponent(name);
+                final String code = StringUtils.valueOfOrNull(folder.get("fld_code"));
+                /* Same URL format as used by the website. */
+                final String path;
+                if (!StringUtils.isEmpty(code) && !"0".equals(code)) {
+                    path = "/folder/" + code + "/" + slug;
+                } else {
+                    path = "/users/" + login + "/" + folder.get("fld_id") + "/" + slug;
+                }
+                final String folderURL = br.getURL(path).toExternalForm();
+                if (!dupes.add(folderURL)) {
+                    continue;
+                }
+                final DownloadLink dlfolder = createDownloadlink(folderURL);
+                dlfolder.setRelativeDownloadFolderPath(relativePath + "/" + getPathSegmentXFS5(name));
+                ret.add(dlfolder);
+                distribute(dlfolder);
+                numberofNewFoldersThisPage++;
+            }
+            for (final Map<String, Object> file : files) {
+                final String fileURL = file.get("download_link").toString();
+                if (!dupes.add(fileURL)) {
+                    continue;
+                }
+                final DownloadLink link = createDownloadlink(fileURL);
+                /* Set ContentURL - VERY important for XFS (Mass-)Linkchecking! */
+                link.setContentUrl(fileURL);
+                final String filename = StringUtils.firstNotEmpty((String) file.get("file_name_orig"), (String) file.get("file_name_txt"), (String) file.get("file_name"));
+                if (filename != null) {
+                    link.setName(Encoding.htmlOnlyDecode(filename).trim());
+                }
+                final String filesize = (String) file.get("file_size");
+                if (!StringUtils.isEmpty(filesize)) {
+                    /* XFS v5 uses 1000 based units. */
+                    link.setDownloadSize(SizeFormatter.getSize(filesize, false, false));
+                }
+                link.setAvailable(true);
+                link.setRelativeDownloadFolderPath(relativePath);
+                link._setFilePackage(fp);
+                ret.add(link);
+                distribute(link);
+                numberofNewFilesThisPage++;
+            }
+            final Map<String, Object> paging = (Map<String, Object>) response.get("paging");
+            final int numberofPages = Integer.parseInt(paging.get("pages").toString());
+            logger.info("Crawled page " + page + "/" + numberofPages + " | New files: " + numberofNewFilesThisPage + " | New folders: " + numberofNewFoldersThisPage + " | Total items: " + ret.size());
+            if (numberofNewFilesThisPage + numberofNewFoldersThisPage == 0) {
+                logger.info("Stopping because: Failed to find new items on current page");
+                break;
+            } else if (page >= numberofPages) {
+                logger.info("Stopping because: Reached last page");
+                break;
+            }
+            page++;
+            query.put("page", page);
+            response = callWebsiteXFS5("user_public", query);
+        } while (!this.isAbort());
+        if (ret.isEmpty()) {
+            throw new DecrypterRetryException(RetryReason.EMPTY_FOLDER, br._getURL().getPath() + "_" + fp.getName());
+        }
+        return ret;
+    }
+
+    /** Returns the given folder name as a single segment of a relative download folder path. */
+    private String getPathSegmentXFS5(final String folderName) {
+        return Encoding.htmlOnlyDecode(folderName).replaceAll("[/\\\\]", "_").trim();
+    }
+
+    /** Performs a call of the XFS v5 website and returns the parsed answer. */
+    private Map<String, Object> callWebsiteXFS5(final String op, final Map<String, Object> params) throws Exception {
+        final Map<String, Object> postdata = new LinkedHashMap<String, Object>(params);
+        postdata.put("op", op);
+        final PostRequest request = br.createJSonPostRequest(br.getURL("/").toExternalForm(), postdata);
+        request.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT, "application/json");
+        br.getPage(request);
+        return restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
+    }
+
+    private boolean isLoginRequiredXFS5(final Map<String, Object> response) {
+        final String error = (String) response.get("error");
+        final String redirect = (String) response.get("redirect");
+        return StringUtils.containsIgnoreCase(error, "Guest access not possible") || StringUtils.containsIgnoreCase(redirect, "login");
+    }
+
+    /** Returns true if the folder is password protected and has not been unlocked yet. */
+    private boolean isLockedXFS5(final Map<String, Object> response) {
+        final String locked = StringUtils.valueOfOrNull(response.get("locked"));
+        return locked != null && !locked.matches("(?i)|0|false");
     }
 
     protected String getPackagename(final CryptedLink param, final Browser br) {

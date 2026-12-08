@@ -187,6 +187,7 @@ public class SolverJob<T> {
     private final AtomicInteger                                       LOCK                  = new AtomicInteger();
     private final AtomicBoolean                                       alive                 = new AtomicBoolean(true);
     private long                                                      created;
+    private volatile boolean                                          allSolversEnqueued    = false;
 
     public String toString() {
         return "CaptchaJob: " + new Date(created) + " " + challenge + " Solver: " + solverList;
@@ -523,10 +524,16 @@ public class SolverJob<T> {
         }
     }
 
+    /** Must be called once all solvers of this job have been enqueued, see {@link #isDone(ChallengeSolver)}. */
+    public void setAllSolversEnqueued() {
+        allSolversEnqueued = true;
+        _notifyAll();
+    }
+
     public boolean isDone() {
         synchronized (LOCK) {
             for (ChallengeSolver<T> sj : solverList) {
-                if (!doneList.contains(sj) && sj.isJobDone(this)) {
+                if (!doneList.contains(sj) && allSolversEnqueued && sj.isJobDone(this)) {
                     setSolverDone(sj);
                 }
             }
@@ -534,9 +541,16 @@ public class SolverJob<T> {
         }
     }
 
+    /**
+     * True if the given solver is done with this job. <br>
+     * {@link ChallengeSolver#isJobDone(SolverJob)} only tells that the solver does not hold the job, which is also true for a solver the job
+     * has not been enqueued in yet. Solvers already running ask for this while the other ones are still being enqueued, so it is only
+     * evaluated after {@link #setAllSolversEnqueued()}. Otherwise such a solver would be marked as done before it even started and would
+     * never be killed.
+     */
     public boolean isDone(ChallengeSolver<T> instance) {
         synchronized (LOCK) {
-            if (instance.isJobDone(this)) {
+            if (allSolversEnqueued && instance.isJobDone(this)) {
                 setSolverDone(instance);
             }
             return !solverList.contains(instance) || doneList.contains(instance);

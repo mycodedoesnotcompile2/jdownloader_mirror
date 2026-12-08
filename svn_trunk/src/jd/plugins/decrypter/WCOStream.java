@@ -15,6 +15,7 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 package jd.plugins.decrypter;
 
+import java.io.IOException;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -45,7 +46,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 54143 $", interfaceVersion = 2, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54263 $", interfaceVersion = 3, names = {}, urls = {})
 @PluginDependencies(dependencies = { WCOForever.class })
 public class WCOStream extends PluginForDecrypt {
     public WCOStream(PluginWrapper wrapper) {
@@ -159,23 +160,26 @@ public class WCOStream extends PluginForDecrypt {
         }
         final ArrayList<DownloadLink> ret = new ArrayList<DownloadLink>();
         if (StringUtils.isNotEmpty(fhd)) {
-            ret.add(createEmbedQualityLink(server + "/getvid?evid=" + fhd, name, "FHD"));
+            ret.add(createEmbedQualityLink(br, server + "/getvid?evid=" + fhd, name, "FHD"));
         }
         if (StringUtils.isNotEmpty(hd)) {
-            ret.add(createEmbedQualityLink(server + "/getvid?evid=" + hd, name, "HD"));
+            ret.add(createEmbedQualityLink(br, server + "/getvid?evid=" + hd, name, "HD"));
         }
-        ret.add(createEmbedQualityLink(sdUrl, name, "SD"));
+        ret.add(createEmbedQualityLink(br, sdUrl, name, "SD"));
         final FilePackage fp = FilePackage.getInstance();
         fp.setName(name);
         fp.addLinks(ret);
         return ret;
     }
 
-    private DownloadLink createEmbedQualityLink(final String url, final String name, final String quality) {
+    private DownloadLink createEmbedQualityLink(final Browser br, final String url, final String name, final String quality) throws IOException {
         final DownloadLink dl = createDownloadlink(DirectHTTP.createURLForThisPlugin(url));
         dl.setFinalFileName(name + " [" + quality + "].mp4");
         dl.setAvailable(true);
         dl.setProperty(DirectHTTP.PROPERTY_REQUEST_TYPE, "GET");
+        dl.setProperty("Referer", "https://embed.wcostream.com/");
+        /* !! Session check against UA !! */
+        dl.setProperty(DirectHTTP.PROPERTY_COOKIES, "PHPSESSID=" + br.getHostCookie("PHPSESSID"));
         return dl;
     }
 

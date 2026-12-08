@@ -48,7 +48,7 @@ import jd.plugins.PluginForHost;
  *
  * @author raztoki<br />
  */
-@HostPlugin(revision = "$Revision: 54249 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54258 $", interfaceVersion = 3, names = {}, urls = {})
 public class Offline extends PluginForHost {
     public static String getOfflineVersion() {
         final HostPlugin hostPlugin = Offline.class.getAnnotation(HostPlugin.class);
@@ -383,6 +383,10 @@ public class Offline extends PluginForHost {
         ret.add(new String[] { "porn-tube-club.com" });
         ret.add(new String[] { "porntube.com" });
         ret.add(new String[] { "xxembed.com", "rutood.com" });
+        ret.add(new String[] { "uploadboy.com", "uploadboy.me", "uploadb.me" });
+        ret.add(new String[] { "indishare.org", "indishare.cc", "indi-share.com", "indishare.co", "indishare.com", "indishare.me", "india-share.com", "news4town.com", "down-indi1.com" });
+        ret.add(new String[] { "uupbom.com", "upbaam.com", "upbam.org", "uppom.live" });
+        ret.add(new String[] { "file-upload.org", "file-up.org", "file-up.io", "file-up.cc", "file-up.com", "file-upload.io", "file-upload.cc", "file-upload.com", "file-upload.download" });
         if (cache != null) {
             cache.put(cacheID, ret);
         }

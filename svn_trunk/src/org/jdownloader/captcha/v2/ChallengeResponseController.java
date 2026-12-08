@@ -603,6 +603,7 @@ public class ChallengeResponseController {
                 logger.info("Send to solver: " + cs + " " + job);
                 cs.enqueue(job);
             }
+            job.setAllSolversEnqueued();
             logger.info("Fire New Job Event");
             fireNewJobEvent(job);
             logger.info("Wait");
@@ -610,6 +611,14 @@ public class ChallengeResponseController {
             while (!job.isSolved() && !job.isDone()) {
                 final BlacklistEntry<?> blackListEntry = CaptchaBlackList.getInstance().matches(c);
                 final Challenge<T> challenge = job.getChallenge();
+                /*
+                 * Aborting a plugin does not necessarily interrupt its thread, e.g. when the crawler is aborted. Usually a blacklist entry
+                 * skips the captcha then (see below), but it does not cover everything, e.g. account login captchas of crawler plugins.
+                 */
+                final Plugin plugin = c.getPlugin();
+                if (blackListEntry == null && plugin != null && plugin.isAbort()) {
+                    throw new InterruptedException("Plugin has been aborted");
+                }
                 challenge.poll(job);
                 if (!job.isSolved() && !job.isDone()) {
                     final long validUntil = challenge.getValidUntil();

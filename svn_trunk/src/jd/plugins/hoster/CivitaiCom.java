@@ -50,7 +50,7 @@ import org.jdownloader.plugins.components.config.CivitaiComConfig;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
-@HostPlugin(revision = "$Revision: 53806 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54257 $", interfaceVersion = 3, names = {}, urls = {})
 public class CivitaiCom extends PluginForHost {
     public CivitaiCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -311,7 +311,8 @@ public class CivitaiCom extends PluginForHost {
         final Browser brc = br.cloneBrowser();
         this.login(brc, account);
         /* GET /api/v1/images?imageId=<id> — Authorization header already set by caller via login() */
-        brc.getPage(getApiBase() + "/images?imageId=" + imageID + "&browsingLevel=31");// browsingLevel required to mature content
+        /* browsingLevel=31 (PG|PG-13|R|X|XXX) is required to also receive mature content; without it only PG is returned. */
+        brc.getPage(getApiBase() + "/images?imageId=" + imageID + "&browsingLevel=31");
         final Map<String, Object> response = checkErrorsAPI(brc, true);
         final List<Object> items = (List<Object>) response.get("items");
         if (items == null || items.isEmpty()) {

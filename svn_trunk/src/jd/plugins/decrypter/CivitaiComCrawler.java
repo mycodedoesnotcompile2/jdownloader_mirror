@@ -48,7 +48,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.CivitaiCom;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 53655 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54257 $", interfaceVersion = 3, names = {}, urls = {})
 @PluginDependencies(dependencies = { CivitaiCom.class })
 public class CivitaiComCrawler extends PluginForDecrypt {
     /* Docs: https://developer.civitai.com/site/reference/ */
@@ -102,11 +102,11 @@ public class CivitaiComCrawler extends PluginForDecrypt {
         final CivitaiCom hosterplugin = (CivitaiCom) this.getNewPluginForHostInstance(this.getHost());
         final CivitaiComConfig cfg = PluginJsonConfig.get(CivitaiComConfig.class);
         final List<Map<String, Object>> modelVersions = new ArrayList<Map<String, Object>>();
-        /**
-         * 2024-07-18: About the "nsfw" parameter: According to their docs, without nsfw parameter, all items will be returned but that is
-         * wrong --> Wrong API docs or bug in API. </br>
-         * Only with the nsfw parameter set to "X", all items will be returned. <br>
-         * 2024-07-18: Issue has been reported to civitai: https://github.com/civitai/civitai/issues/1277
+        /*
+         * About the "nsfw" parameter: when it is omitted, the API only returns items up to the default public browsing level (PG), not
+         * all items. This was reported as a suspected bug (https://github.com/civitai/civitai/issues/1277) but confirmed as intended
+         * behavior and documented in https://github.com/civitai/civitai-developer-docs/pull/408 - the API itself is unchanged. To
+         * receive all items (including mature content) the "nsfw" parameter must be set to "X".
          */
         final String special_api_params = "&nsfw=X";
         boolean crawlModelPostsBeforeEnd = false;

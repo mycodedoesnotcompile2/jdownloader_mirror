@@ -882,7 +882,7 @@ public abstract class Plugin implements ActionListener {
         return false;
     }
 
-    protected boolean isAbort() {
+    public boolean isAbort() {
         final Thread currentThread = Thread.currentThread();
         if (currentThread instanceof SingleDownloadController) {
             final SingleDownloadController sdc = (SingleDownloadController) currentThread;

@@ -276,14 +276,17 @@ public class PluginBrowser<T extends Plugin> extends Browser {
             final String fetchDest;
             if (request.isXHR()) {
                 fetchDest = "empty";
+            } else if ("navigate".equals(requestHeaders.getValue(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE))) {
+                fetchDest = "document";
             } else {
+                boolean isHeadRequest = RequestMethod.HEAD.equals(request.getRequestMethod());
                 final String path = request.getURL().getFile();
                 final CompiledFiletypeExtension extension = CompiledFiletypeFilter.getExtensionsFilterInterface(Files.getExtension(path, true));
-                if (CompiledFiletypeFilter.AudioExtensions.MP3.isSameExtensionGroup(extension)) {
+                if (isHeadRequest && CompiledFiletypeFilter.AudioExtensions.MP3.isSameExtensionGroup(extension)) {
                     fetchDest = "audio";
-                } else if (CompiledFiletypeFilter.VideoExtensions.MP4.isSameExtensionGroup(extension)) {
+                } else if (isHeadRequest && CompiledFiletypeFilter.VideoExtensions.MP4.isSameExtensionGroup(extension)) {
                     fetchDest = "video";
-                } else if (CompiledFiletypeFilter.ImageExtensions.BMP.isSameExtensionGroup(extension)) {
+                } else if (isHeadRequest && CompiledFiletypeFilter.ImageExtensions.BMP.isSameExtensionGroup(extension)) {
                     fetchDest = "image";
                 } else {
                     fetchDest = "document";

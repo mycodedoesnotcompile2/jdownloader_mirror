@@ -1615,7 +1615,7 @@ public abstract class PluginForHost extends Plugin {
     public void resetPluginGlobals() {
     }
 
-    protected boolean isAbort() {
+    public boolean isAbort() {
         final DownloadLink link = getDownloadLink();
         if (link != null) {
             final SingleDownloadController con = link.getDownloadLinkController();

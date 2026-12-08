@@ -121,9 +121,9 @@ import jd.plugins.download.Downloadable;
 import jd.plugins.download.HashInfo;
 import jd.plugins.download.HashResult;
 
-@HostPlugin(revision = "$Revision: 54252 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54262 $", interfaceVersion = 2, names = {}, urls = {})
 public class MegaNz extends PluginForHost implements ShutdownVetoListener {
-    private final String       USED_PLUGIN    = "usedPlugin";
+    private final String       USED_PLUGIN       = "usedPlugin";
     private final String       LAST_MAC_ERROR    = "LAST_MAC_ERROR";
     private final String       MAC_ERROR_RETRIES = "MAC_ERROR_RETRIES";
     private final String       encrypted         = ".encrypted";
@@ -1769,7 +1769,7 @@ public class MegaNz extends PluginForHost implements ShutdownVetoListener {
                         try {
                             FileStateManager.getInstance().requestFileState(outputFile, FILESTATE.WRITE_EXCLUSIVE, this);
                             fos = new FileOutputStream(outputFile);
-                            final OutputStream os;
+                            OutputStream os;
                             if (link.getHashInfo() == null) {
                                 os = new DigestOutputStream(fos, MessageDigest.getInstance("SHA-256"));
                             } else {
@@ -1788,7 +1788,7 @@ public class MegaNz extends PluginForHost implements ShutdownVetoListener {
 
                                     @Override
                                     public void write(byte[] b, int off, int len) throws IOException {
-                                        os.write(b, off, len);
+                                        out.write(b, off, len);
                                         try {
                                             macCalc.addBytes(b, off, len);
                                         } catch (Exception e) {
@@ -1810,7 +1810,6 @@ public class MegaNz extends PluginForHost implements ShutdownVetoListener {
                                 }
                                 cos.close();
                                 final byte[] calcMac = macCalc.finish();
-                                boolean macErrorIgnored = false;
                                 macError: if (!Arrays.equals(expMac, calcMac)) {
                                     /* The encrypted file is corrupt (or the key is wrong) -> What happens next depends on user settings. */
                                     ActionOnMacError macErrorAction = getMegaNzConfig().getActionOnMacError().getAction();
@@ -1841,7 +1840,8 @@ public class MegaNz extends PluginForHost implements ShutdownVetoListener {
                                     switch (macErrorAction) {
                                     case IGNORE:
                                         logger.info("MAC check failed -> ignore");
-                                        macErrorIgnored = true;
+                                        /* Never store the hash of a corrupt file, a later correct download would be checked against it. */
+                                        os = null;
                                         break macError;
                                     case FAIL_AND_KEEP:
                                         /*
@@ -1859,8 +1859,7 @@ public class MegaNz extends PluginForHost implements ShutdownVetoListener {
                                         throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Fixme:" + macErrorAction);
                                     }
                                 }
-                                /* Never store the hash of a corrupt file, a later correct download would be checked against it. */
-                                if (!macErrorIgnored && os instanceof DigestOutputStream) {
+                                if (os instanceof DigestOutputStream) {
                                     final DigestOutputStream dos = (DigestOutputStream) os;
                                     sha256 = dos.getMessageDigest().digest();
                                     link.setSha256Hash(HexFormatter.byteArrayToHex(sha256));

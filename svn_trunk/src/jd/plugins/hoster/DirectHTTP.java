@@ -77,6 +77,7 @@ import jd.nutils.SimpleFTP;
 import jd.nutils.encoding.Encoding;
 import jd.parser.Regex;
 import jd.plugins.Account;
+import jd.plugins.BrowserAdapter;
 import jd.plugins.DownloadConnectionVerifier;
 import jd.plugins.DownloadLink;
 import jd.plugins.DownloadLink.AvailableStatus;
@@ -96,7 +97,7 @@ import jd.utils.locale.JDL;
 /**
  * TODO: remove after next big update of core to use the public static methods!
  */
-@HostPlugin(revision = "$Revision: 54067 $", interfaceVersion = 2, names = { "DirectHTTP", "http links" }, urls = { "directhttp://.+",
+@HostPlugin(revision = "$Revision: 54264 $", interfaceVersion = 2, names = { "DirectHTTP", "http links" }, urls = { "directhttp://.+",
         "https?(viajd)?://[^/]+/.*\\.((jdeatme|3gp|7zip|7z|abr|ac3|ace|aiff|aifc|aif|ai|au|avi|avif|appimage|apk|azw3|azw|adf|asc|bin|ape|ass|bmp|bat|bz2|cbr|csv|cab|cbz|ccf|chm|cr2|cso|cue|cpio|cvd|c\\d{2,4}|chd|dta|deb|diz|divx|djvu|dlc|dmg|dms|doc|docx|dot|dx2|eps|epub|exe|ff|flv|flac|f4v|gsd|gif|gpg|gpx|gz|gp|gguf|hqx|iwd|idx|iso|ipa|ipsw|java|jar|jpe?g|jp2|load|lha|lzh|m2ts|m4v|m4a|md5|midi?|mkv|mp2|mo3|mp3|mp4|mobi|mov|movie|mpeg|mpe|mpg|mpq|msi|msu|msp|mv|mws|nfo|npk|nsf|oga|ogg|ogm|ogv|otrkey|par2|pak|pkg|png|pdf|pptx?|ppsx?|ppz|pdb|pot|psd|ps|qt|rmvb|rm|rar|ra|rev|rnd|rpm|run|rsdf|reg|rtf|shnf|sh(?!tml)|ssa|smi|sig|sub|srt|snd|sfv|sfx|swf|swc|sid|sit|safetensors|tar\\.(gz|bz2|xz)|tar|tgz|tiff?|ts|txt|viv|vivo|vob|vtt|webm|webp|wav|wad|wmv|wma|wpt|xla|xls|xpi|xtm|zeno|zip|[r-z]\\d{2}|_?[_a-z]{2}|\\d{1,4}$)(\\.\\d{1,4})?(?=\\?|$|#|\"|\r|\n|;))" })
 public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVerifier {
     public static final String  ENDINGS                                      = "\\.(jdeatme|3gp|7zip|7z|abr|ac3|ace|aiff|aifc|aif|ai|au|avi|avif|appimage|apk|azw3|azw|adf|asc|ape|bin|ass|bmp|bat|bz2|cbr|csv|cab|cbz|ccf|chm|cr2|cso|cue|cpio|cvd|c\\d{2,4}|chd|dta|deb|diz|divx|djvu|dlc|dmg|dms|doc|docx|dot|dx2|eps|epub|exe|ff|flv|flac|f4v|gsd|gif|gpg|gpx|gz|gp|gguf|hqx|iwd|idx|iso|ipa|ipsw|java|jar|jpe?g|jp2|load|lha|lzh|m2ts|m4v|m4a|md5|midi?|mkv|mp2|mo3|mp3|mp4|mobi|mov|movie|mpeg|mpe|mpg|mpq|msi|msu|msp|mv|mws|nfo|npk|nfs|oga|ogg|ogm|ogv|otrkey|par2|pak|pkg|png|pdf|pptx?|ppsx?|ppz|pdb|pot|psd|ps|qt|rmvb|rm|rar|ra|rev|rnd|rpm|run|rsdf|reg|rtf|shnf|sh(?!tml)|ssa|smi|sig|sub|srt|snd|sfv|sfx|swf|swc|sid|sit|safetensors|tar\\.(gz|bz2|xz)|tar|tgz|tiff?|ts|txt|viv|vivo|vob|vtt|webm|webp|wav|wad|wmv|wma|wpt|xla|xls|xpi|xtm|zeno|zip|[r-z]\\d{2}|_?[_a-z]{2}|\\d{1,4}(?=\\?|$|#|\"|\r|\n|;))";
@@ -457,11 +458,13 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
         instantRetry: while (instantRetryFlag) {
             instantRetryFlag = false;
             try {
+                final Request request;
                 if (downloadLink.getStringProperty("post", null) != null) {
-                    this.dl = new jd.plugins.BrowserAdapter().openDownload(this.br, downloadLink, getDownloadURL(downloadLink), downloadLink.getStringProperty("post", null), resume, chunks);
+                    request = updateRequest(downloadLink, br.createPostRequest(getDownloadURL(downloadLink), downloadLink.getStringProperty("post", null)));
                 } else {
-                    this.dl = new jd.plugins.BrowserAdapter().openDownload(this.br, downloadLink, getDownloadURL(downloadLink), resume, chunks);
+                    request = updateRequest(downloadLink, br.createGetRequest(getDownloadURL(downloadLink)));
                 }
+                this.dl = BrowserAdapter.openDownload(this.br, downloadLink, request, resume, chunks);
             } catch (final IllegalStateException e) {
                 try {
                     dl.getConnection().disconnect();
@@ -614,6 +617,19 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
     private final String SESSION_TRUST_HEAD    = "SESSION_TRUST_HEAD";
     private final String SESSION_AUTHORIZATION = "SESSION_AUTHORIZATION";
 
+    protected Request updateRequest(final DownloadLink downloadLink, final Request request) throws Exception {
+        final String accept = request.getHeaders().getValue(HTTPConstants.HEADER_REQUEST_ACCEPT);
+        final String extension = Files.getExtension(downloadLink.getName(), true);
+        if (CompiledFiletypeFilter.VideoExtensions.MP4.isSameExtensionGroup(CompiledFiletypeFilter.getExtensionsFilterInterface(extension)) && !StringUtils.containsIgnoreCase(accept, "video/")) {
+            request.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT, "video/*;q=0.9,*/*;q=0.5");
+        } else if (CompiledFiletypeFilter.AudioExtensions.MP3.isSameExtensionGroup(CompiledFiletypeFilter.getExtensionsFilterInterface(extension)) && !StringUtils.containsIgnoreCase(accept, "audio/")) {
+            request.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT, "audio/*;q=0.9,*/*;q=0.5");
+        } else if (CompiledFiletypeFilter.ImageExtensions.PNG.isSameExtensionGroup(CompiledFiletypeFilter.getExtensionsFilterInterface(extension)) && !StringUtils.containsIgnoreCase(accept, "image/")) {
+            request.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT, "image/*;q=0.9,*/*;q=0.5");
+        }
+        return request;
+    }
+
     private URLConnectionAdapter prepareConnection(final Browser br, final DownloadLink downloadLink, final int round, final String requestType, Set<String> optionSet) throws Exception {
         URLConnectionAdapter urlConnection = null;
         br.setRequest(null);
@@ -632,18 +648,18 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
                 final Boolean trustHeadRequest = getSessionValue(downloadLink, SESSION_TRUST_HEAD, Boolean.class, null);
                 if (downloadLink.getStringProperty("post", null) != null || "POST".equals(requestType)) {
                     // PROPERTY_REQUEST_TYPE is set to POST
-                    request = br.createPostRequest(downloadURL, downloadLink.getStringProperty("post", null));
+                    request = updateRequest(downloadLink, br.createPostRequest(downloadURL, downloadLink.getStringProperty("post", null)));
                     urlConnection = openAntiDDoSRequestConnection(br, request);
                 } else if ("GET".equals(requestType)) {
                     // PROPERTY_REQUEST_TYPE is set to GET
-                    request = br.createGetRequest(downloadURL);
+                    request = updateRequest(downloadLink, br.createGetRequest(downloadURL));
                     urlConnection = openAntiDDoSRequestConnection(br, request);
                 } else if (!Boolean.FALSE.equals(trustHeadRequest) && "HEAD".equals(requestType)) {
                     // PROPERTY_REQUEST_TYPE is set to HEAD or preferHeadRequest
-                    request = br.createHeadRequest(downloadURL);
+                    request = updateRequest(downloadLink, br.createHeadRequest(downloadURL));
                     urlConnection = openAntiDDoSRequestConnection(br, request);
                 } else {
-                    request = br.createGetRequest(downloadURL);
+                    request = updateRequest(downloadLink, br.createGetRequest(downloadURL));
                     urlConnection = openAntiDDoSRequestConnection(br, request);
                 }
                 final ResponseCode responseCode = ResponseCode.get(urlConnection.getResponseCode());
@@ -689,7 +705,7 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
                 if (request != null && RequestMethod.HEAD.equals(request.getRequestMethod())) {
                     /* some servers do not allow head requests */
                     try {
-                        urlConnection = openAntiDDoSRequestConnection(br, br.createGetRequest(downloadURL));
+                        urlConnection = openAntiDDoSRequestConnection(br, updateRequest(downloadLink, br.createGetRequest(downloadURL)));
                         downloadLink.setProperty(PROPERTY_REQUEST_TYPE, "GET");
                         putSessionValue(downloadLink, SESSION_TRUST_HEAD, Boolean.FALSE);
                         return urlConnection;

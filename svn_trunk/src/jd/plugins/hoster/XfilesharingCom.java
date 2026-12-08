@@ -22,11 +22,10 @@ import org.jdownloader.plugins.components.XFileSharingProBasic;
 
 import jd.PluginWrapper;
 import jd.plugins.Account;
-import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
 
-@HostPlugin(revision = "$Revision: 50253 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54259 $", interfaceVersion = 3, names = {}, urls = {})
 public class XfilesharingCom extends XFileSharingProBasic {
     public XfilesharingCom(final PluginWrapper wrapper) {
         super(wrapper);
@@ -62,30 +61,12 @@ public class XfilesharingCom extends XFileSharingProBasic {
 
     @Override
     public boolean isResumeable(final DownloadLink link, final Account account) {
-        if (account != null && account.getType() == AccountType.FREE) {
-            /* Free Account */
-            return false;
-        } else if (account != null && account.getType() == AccountType.PREMIUM) {
-            /* Premium account */
-            return false;
-        } else {
-            /* Free(anonymous) and unknown account type */
-            return false;
-        }
+        return true;
     }
 
     @Override
     public int getMaxChunks(final Account account) {
-        if (account != null && account.getType() == AccountType.FREE) {
-            /* Free Account */
-            return 1;
-        } else if (account != null && account.getType() == AccountType.PREMIUM) {
-            /* Premium account */
-            return 1;
-        } else {
-            /* Free(anonymous) and unknown account type */
-            return 1;
-        }
+        return 0;
     }
 
     @Override
@@ -101,5 +82,11 @@ public class XfilesharingCom extends XFileSharingProBasic {
     @Override
     public int getMaxSimultanPremiumDownloadNum() {
         return -1;
+    }
+
+    @Override
+    protected boolean supportsMassLinkcheckOverWebsite() {
+        /* 2026-12-07: Always possible since they switched to XFSv5 */
+        return true;
     }
 }

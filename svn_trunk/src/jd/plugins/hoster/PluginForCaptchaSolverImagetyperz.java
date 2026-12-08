@@ -63,7 +63,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import net.miginfocom.swing.MigLayout;
 
-@HostPlugin(revision = "$Revision: 53890 $", interfaceVersion = 3, names = { "imagetyperz.com" }, urls = { "" })
+@HostPlugin(revision = "$Revision: 54272 $", interfaceVersion = 3, names = { "imagetyperz.com" }, urls = { "" })
 public class PluginForCaptchaSolverImagetyperz extends abstractPluginForCaptchaSolver {
     @Override
     public LazyPlugin.FEATURE[] getFeatures() {
@@ -322,7 +322,7 @@ public class PluginForCaptchaSolverImagetyperz extends abstractPluginForCaptchaS
             pollingQuery.appendEncoded("captchaid", captchaID);
             pollingQuery.appendEncoded("action", "GETTEXT");
             final String pollingURL = this.getApiBase() + "/captchaapi/GetCaptchaResponseJson.ashx?" + pollingQuery.toString();
-            while (true) {
+            while (job.getJob().isAlive() && !job.getJob().isSolved()) {
                 waitDuringPolling(job.getChallenge(), account);
                 this.callAPI(br.createGetRequest(pollingURL), loginType);
                 final String pollResponse = br.getRequest().getHtmlCode().trim();
@@ -343,6 +343,13 @@ public class PluginForCaptchaSolverImagetyperz extends abstractPluginForCaptchaS
                     break;
                 }
                 /* Not done yet -> Continue */
+            }
+            if (solution == null) {
+                /*
+                 * No solution: we only get here because a break condition in the loop head was reached, i.e. the job has been ended or was
+                 * solved by another solver. It does not need an answer anymore.
+                 */
+                return;
             }
         }
         job.getLogger().info("CAPTCHA(" + type + ") solved: " + solution);

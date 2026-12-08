@@ -28,6 +28,8 @@ import java.util.regex.Pattern;
 import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.JSonMapperException;
 import org.appwork.storage.TypeRef;
+import org.appwork.storage.config.annotations.AboutConfig;
+import org.appwork.storage.config.annotations.DefaultBooleanValue;
 import org.appwork.uio.ConfirmDialogInterface;
 import org.appwork.uio.UIOManager;
 import org.appwork.utils.Application;
@@ -38,6 +40,8 @@ import org.appwork.utils.formatter.TimeFormatter;
 import org.appwork.utils.os.CrossSystem;
 import org.appwork.utils.parser.UrlQuery;
 import org.appwork.utils.swing.dialog.ConfirmDialog;
+import org.jdownloader.plugins.components.usenet.UsenetAccountConfigInterface;
+import org.jdownloader.plugins.config.Order;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
@@ -71,13 +75,42 @@ abstract public class ZeveraCore extends UseNet {
     private static HashSet<String>               global_cache_hosts                     = new HashSet<String>();
     /* Map of timestamps of cache only items that are not in cache and thus shouldn't be retried. */
     private static Map<DownloadLink, Long>       cache_unavailable_timestamps           = new WeakHashMap<DownloadLink, Long>();
-    private final boolean                  USE_SLOT_BLOCKING_QUEUE_HANDLING       = true;
     private final Pattern                  PATTERN_SELFHOSTED                     = Pattern.compile("/file\\?id=.+", Pattern.CASE_INSENSITIVE);
 
     protected abstract MultiHosterManagement getMultiHosterManagement();
 
     public ZeveraCore(PluginWrapper wrapper) {
         super(wrapper);
+    }
+
+    public static interface ZeveraAccountConfigInterface extends UsenetAccountConfigInterface {
+        public class Translation {
+            public String getUseDownloadslotBlockingCloudDownloadMode_label() {
+                return "Block download slots for files which have to be downloaded into the multihosters' cache? Recommended if you own multiple multihoster accounts.";
+            }
+        }
+
+        public static final ZeveraAccountConfigInterface.Translation TRANSLATION = new Translation();
+
+        @AboutConfig
+        @DefaultBooleanValue(true)
+        @Order(10)
+        boolean isUseDownloadslotBlockingCloudDownloadMode();
+
+        void setUseDownloadslotBlockingCloudDownloadMode(boolean b);
+    };
+
+    @Override
+    public ZeveraAccountConfigInterface getAccountJsonConfig(final Account account) {
+        return (ZeveraAccountConfigInterface) super.getAccountJsonConfig(account);
+    }
+
+    /**
+     * Block download slots for files which have to be downloaded to the multihoster first? If this returns false, such a download is set to
+     * temporarily unavailable so other download candidates can be started meanwhile.
+     */
+    protected boolean blockDownloadSlotsForCloudDownloads(final Account account) {
+        return getAccountJsonConfig(account).isUseDownloadslotBlockingCloudDownloadMode();
     }
 
     @Override
@@ -329,45 +362,45 @@ abstract public class ZeveraCore extends UseNet {
                     req.addFormData(new FormData("hash_sha256", hash_sha256));
                 }
                 br.getPage(req);
-                Map<String, Object> entries;
-                if (USE_SLOT_BLOCKING_QUEUE_HANDLING) {
-                    /* 2023-07-17 */
-                    entries = this.handleAPIErrors(this, br, link, account);
-                    if (API_STATUS_FOR_QUEUE_DEFERRED_HANDLING.equalsIgnoreCase(entries.get("status").toString())) {
-                        logger.info("Executing slot-blocking queue handling");
-                        final int maxWaitSeconds = 16 * 60 * 60;
-                        int passedSeconds = 0;
-                        final int waitSecondsPerLoop = 10;
-                        boolean success = false;
-                        final String maxTimeFormatted = TimeFormatter.formatMilliSeconds(maxWaitSeconds * 1000, 0);
-                        do {
-                            final String passedTimeFormatted = TimeFormatter.formatMilliSeconds(passedSeconds * 1000, 0);
-                            this.sleep(waitSecondsPerLoop * 1000l, link, "deferred queue handling: Waited time " + passedTimeFormatted + "/" + maxTimeFormatted);
-                            passedSeconds += waitSecondsPerLoop;
-                            br.getPage(req.cloneRequest());
-                            entries = this.handleAPIErrors(this, br, link, account);
-                            final String status = (String) entries.get("status");
-                            logger.info("Waited seconds: " + TimeFormatter.formatMilliSeconds(passedSeconds * 1000, 0) + "/" + maxTimeFormatted + " | Serverside 'delay' value: " + entries.get("delay"));
-                            if (StringUtils.equals(status, "success")) {
-                                success = true;
-                                break;
-                            } else if (!StringUtils.equals(status, "deferred")) {
-                                logger.info("Stopping because: Status != deferred");
-                                break;
-                            } else if (passedSeconds >= maxWaitSeconds) {
-                                logger.info("Stopping because: Timeout -> Could not find final downloadurl in time");
-                                break;
-                            }
-                        } while (!this.isAbort());
-                        if (!success) {
-                            getMultiHosterManagement().handleErrorGeneric(account, link, "Wait for serverside download until you can download this file", 50, 10 * 60 * 1000);
-                            /* Unreachable code */
-                            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-                        }
+                /* 2023-07-17 */
+                Map<String, Object> entries = this.handleAPIErrors(this, br, link, account);
+                if (API_STATUS_FOR_QUEUE_DEFERRED_HANDLING.equalsIgnoreCase(entries.get("status").toString())) {
+                    if (!blockDownloadSlotsForCloudDownloads(account)) {
+                        /* Throw exception right away so other download candidates will be tried. */
+                        final Number delaySeconds = (Number) entries.get("delay");
+                        final long retryInMilliseconds = delaySeconds != null ? TimeUnit.SECONDS.toMillis(delaySeconds.longValue()) : TimeUnit.MINUTES.toMillis(1);
+                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Wait for serverside download until you can download this file", retryInMilliseconds);
                     }
-                } else {
-                    /* Old handling: No special handling for queue-downloads. */
-                    entries = this.handleAPIErrors(this, br, link, account);
+                    logger.info("Executing slot-blocking queue handling");
+                    final int maxWaitSeconds = 16 * 60 * 60;
+                    int passedSeconds = 0;
+                    final int waitSecondsPerLoop = 10;
+                    boolean success = false;
+                    final String maxTimeFormatted = TimeFormatter.formatMilliSeconds(maxWaitSeconds * 1000, 0);
+                    do {
+                        final String passedTimeFormatted = TimeFormatter.formatMilliSeconds(passedSeconds * 1000, 0);
+                        this.sleep(waitSecondsPerLoop * 1000l, link, "deferred queue handling: Waited time " + passedTimeFormatted + "/" + maxTimeFormatted);
+                        passedSeconds += waitSecondsPerLoop;
+                        br.getPage(req.cloneRequest());
+                        entries = this.handleAPIErrors(this, br, link, account);
+                        final String status = (String) entries.get("status");
+                        logger.info("Waited seconds: " + TimeFormatter.formatMilliSeconds(passedSeconds * 1000, 0) + "/" + maxTimeFormatted + " | Serverside 'delay' value: " + entries.get("delay"));
+                        if (StringUtils.equals(status, "success")) {
+                            success = true;
+                            break;
+                        } else if (!StringUtils.equals(status, "deferred")) {
+                            logger.info("Stopping because: Status != deferred");
+                            break;
+                        } else if (passedSeconds >= maxWaitSeconds) {
+                            logger.info("Stopping because: Timeout -> Could not find final downloadurl in time");
+                            break;
+                        }
+                    } while (!this.isAbort());
+                    if (!success) {
+                        getMultiHosterManagement().handleErrorGeneric(account, link, "Wait for serverside download until you can download this file", 50, 10 * 60 * 1000);
+                        /* Unreachable code */
+                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                    }
                 }
                 dllink = (String) entries.get("location");
                 final String filename = (String) entries.get("filename");
@@ -893,11 +926,8 @@ abstract public class ZeveraCore extends UseNet {
              * Most likely user tried to download a file of a host which is in the "queue" list of supported host. <br>
              * Such files first need to be downloaded 100% serverside until the user can download them.
              */
-            if (USE_SLOT_BLOCKING_QUEUE_HANDLING) {
-                /* Do not throw exception since that happens outside of this function in this case. */
-                return;
-            }
-            getMultiHosterManagement().handleErrorGeneric(account, link, message != null ? message : "Wait for serverside download until you can download this file", 50, retryInMilliseconds);
+            /* Do not throw exception since that happens outside of this function in this case. */
+            return;
         } else if (errormap != null) {
             /* 2023-05-20: new json zevera.com(?) */
             final String messageNew = errormap.get("message").toString();

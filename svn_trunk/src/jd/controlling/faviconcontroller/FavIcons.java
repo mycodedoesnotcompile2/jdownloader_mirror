@@ -1179,10 +1179,10 @@ public class FavIcons {
                 favBr.setDebug(true);
                 favBr.setVerbose(true);
             }
-            if (favBr.getHeaders().contains(HTTPConstants.HEADER_REQUEST_USER_AGENT)) {
+            if (!favBr.getHeaders().contains(HTTPConstants.HEADER_REQUEST_USER_AGENT)) {
                 favBr.getHeaders().put(HTTPConstants.HEADER_REQUEST_USER_AGENT, Request.getSuggestedUserAgent("153.0"));
             }
-            if (favBr.getHeaders().contains(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE)) {
+            if (!favBr.getHeaders().contains(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE)) {
                 favBr.getHeaders().put(HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE, "navigate");
             }
             /*
@@ -1332,7 +1332,7 @@ public class FavIcons {
         return ret;
     }
 
-    private static BufferedImage load_DataURL(DataURLInputStream is) throws IOException {
+    public static BufferedImage load_DataURL(DataURLInputStream is) throws IOException {
         /* getMimeType returns the header without the "data:" prefix and may contain parameters, e.g. "image/svg+xml;charset=utf-8" */
         String mimeType = is.getMimeType();
         if (mimeType == null) {

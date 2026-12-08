@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
@@ -43,7 +44,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54247 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54277 $", interfaceVersion = 3, names = {}, urls = {})
 public class VidaraTo extends PluginForHost {
     public VidaraTo(PluginWrapper wrapper) {
         super(wrapper);
@@ -69,7 +70,7 @@ public class VidaraTo extends PluginForHost {
     private static List<String[]> getPluginDomains() {
         final List<String[]> ret = new ArrayList<String[]>();
         // each entry in List<String[]> will result in one PluginForHost, Plugin.getHost() will return String[0]->main domain
-        ret.add(new String[] { "vidara.to", "vidara.so", "vidaraa.cc", "streamix.so", "streamix.so", "stmix.io" });
+        ret.add(new String[] { "vidara.to", "vidara.so", "vidaraa.cc", "streamix.so", "streamix.so", "stmix.io", "oisauh.co" });
         return ret;
     }
 
@@ -125,7 +126,9 @@ public class VidaraTo extends PluginForHost {
         return 0;
     }
 
-    private String hls_master = null;
+    private String               hls_master                  = null;
+    /* Matches everything which is neither a letter nor a number */
+    private static final Pattern PATTERN_NO_LETTER_OR_NUMBER = Pattern.compile("[^\\p{L}\\p{N}]+");
 
     @Override
     public AvailableStatus requestFileInformation(final DownloadLink link) throws IOException, PluginException {
@@ -143,11 +146,22 @@ public class VidaraTo extends PluginForHost {
         }
         final Map<String, Object> entries = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
         if (link.getFinalFileName() == null) {
+            /*
+             * Use the title of the API. If it does not contain a single letter or number (e.g. only symbols or emojis or empty/null), fall
+             * back to the title of the HTML page and if that one is unusable too, use the file ID.
+             */
             String filename = entries.get("title").toString();
-            if (StringUtils.isEmpty(filename)) {
+            if (StringUtils.isEmpty(PATTERN_NO_LETTER_OR_NUMBER.matcher(filename).replaceAll(""))) {
+                logger.info("Title from API is invalid -> Trying to find better title in html code");
                 final Browser brc = createNewBrowserInstance();
                 brc.getPage(link.getPluginPatternMatcher());
-                filename = brc.getRegex("<title>\\s*(.*?)\\s*<").getMatch(0);
+                filename = brc.getRegex("<title>\\s*(?:Watch)?\\s*(.*?)\\s*<").getMatch(0);
+                if (filename != null) {
+                    filename = Encoding.htmlDecode(filename);
+                    if (StringUtils.isEmpty(PATTERN_NO_LETTER_OR_NUMBER.matcher(filename).replaceAll(""))) {
+                        filename = null;
+                    }
+                }
                 filename = StringUtils.firstNotEmpty(filename, fid);
                 filename = Encoding.htmlOnlyDecode(filename);
             }

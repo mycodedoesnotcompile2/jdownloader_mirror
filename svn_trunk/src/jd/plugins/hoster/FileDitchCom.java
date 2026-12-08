@@ -21,9 +21,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import org.appwork.utils.DataURLInputStream;
 import org.appwork.utils.formatter.SizeFormatter;
+import org.jdownloader.plugins.controller.LazyPlugin.FEATURE;
 
 import jd.PluginWrapper;
+import jd.controlling.faviconcontroller.FavIcons;
 import jd.http.Browser;
 import jd.parser.Regex;
 import jd.parser.html.Form;
@@ -35,7 +38,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 53900 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54262 $", interfaceVersion = 10, names = {}, urls = {})
 public class FileDitchCom extends PluginForHost {
     public FileDitchCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -53,10 +56,21 @@ public class FileDitchCom extends PluginForHost {
         return "https://" + getHost();
     }
 
+    @Override
+    public Object getFavIcon(String host) throws IOException {
+        final String dataURL = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxNzE3MWMiLz48cmVjdCB4PSIxMCIgeT0iMTgiIHdpZHRoPSI0NCIgaGVpZ2h0PSIzMCIgcng9IjUiIGZpbGw9IiM3YzZhZjciLz48cmVjdCB4PSIxMCIgeT0iMTQiIHdpZHRoPSIxOCIgaGVpZ2h0PSI4IiByeD0iMyIgZmlsbD0iIzdjNmFmNyIvPjxyZWN0IHg9IjE2IiB5PSIyNiIgd2lkdGg9IjMyIiBoZWlnaHQ9IjE2IiByeD0iMyIgZmlsbD0iIzBmMGYxMiIvPjxjaXJjbGUgY3g9IjUyIiBjeT0iMTQiIHI9IjUiIGZpbGw9IiM0ZmM5YTQiLz48L3N2Zz4=";
+        return FavIcons.load_DataURL(DataURLInputStream.open(dataURL));
+    }
+
+    @Override
+    public FEATURE[] getFeatures() {
+        return FEATURE.toFEATURE(FEATURE.FAVICON);
+    }
+
     protected static List<String[]> getPluginDomains() {
         final List<String[]> ret = new ArrayList<String[]>();
         // each entry in List<String[]> will result in one PluginForHost, Plugin.getHost() will return String[0]->main domain
-        ret.add(new String[] { "fileditchfiles.st", "fileditchfiles.me", "fileditchvids.st", "fileditch.com", "new.fileditch.com", "theditch.st", "embedditch.st", "lumitakesomega3daily.xyz" });
+        ret.add(new String[] { "fileditchfiles.st", "fileditchfiles.me", "fileditchvids.st", "fileditch.com", "new.fileditch.com", "theditch.st", "embedditch.st", "lumitakesomega3daily.xyz", "itsfileditchfiles.st" });
         return ret;
     }
 

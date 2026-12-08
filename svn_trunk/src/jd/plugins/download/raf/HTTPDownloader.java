@@ -664,9 +664,19 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
             return amazonHash;
         }
         /* only trust contentHash from noneRanged & noneEncoded */
-        final String contentEncoding = con.getHeaderField(HTTPConstants.HEADER_RESPONSE_CONTENT_ENCODING);
+        if (con.getHeaderField("X-Mod-H264-Streaming") != null) {
+            return null;
+        }
         final String requestContentRange = con.getRequestProperty(HTTPConstants.HEADER_REQUEST_RANGE);
-        if (con.getHeaderField("X-Mod-H264-Streaming") != null || !isNoneContentEncoding(contentEncoding) || requestContentRange != null || getCompleteContentLength(logger, con, false) < 0) {
+        if (requestContentRange != null) {
+            return null;
+        }
+        final String contentEncoding = con.getHeaderField(HTTPConstants.HEADER_RESPONSE_CONTENT_ENCODING);
+        if (!isNoneContentEncoding(contentEncoding)) {
+            return null;
+        }
+        final String transferEncoding = con.getHeaderField(HTTPConstants.HEADER_RESPONSE_TRANSFER_ENCODING);
+        if (getCompleteContentLength(logger, con, false) < 0 && !"chunked".equals(transferEncoding)) {
             return null;
         }
         final String contentSHA1 = con.getHeaderField("Content-SHA1");

@@ -64,9 +64,11 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.decrypter.FlickrComCrawler;
+import jd.plugins.download.HashInfo;
+import jd.plugins.download.raf.HTTPDownloader;
 import jd.utils.JDUtilities;
 
-@HostPlugin(revision = "$Revision: 54243 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
+@HostPlugin(revision = "$Revision: 54262 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
 public class FlickrCom extends PluginForHost {
     public FlickrCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -862,8 +864,10 @@ public class FlickrCom extends PluginForHost {
         try {
             final Browser brc = br.cloneBrowser();
             brc.setFollowRedirects(true);
-            con = brc.openHeadConnection(directurl);
+            con = brc.openGetConnection(directurl);
             this.handleConnectionErrors(brc, con);
+            final HashInfo hash = HTTPDownloader.getHashInfoFromHeaders(getLogger(), con);
+            link.setHashInfo(hash);
             if (con.getCompleteContentLength() > 0) {
                 if (con.isContentDecoded()) {
                     link.setDownloadSize(con.getCompleteContentLength());

@@ -32,7 +32,7 @@ import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
 
-@HostPlugin(revision = "$Revision: 54060 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54265 $", interfaceVersion = 3, names = {}, urls = {})
 public class LulustreamCom extends XFileSharingProBasic {
     public LulustreamCom(final PluginWrapper wrapper) {
         super(wrapper);
@@ -57,7 +57,10 @@ public class LulustreamCom extends XFileSharingProBasic {
     protected List<String> getDeadDomains() {
         final ArrayList<String> deadDomains = new ArrayList<String>();
         deadDomains.add("tnmr.org");
-        deadDomains.add("luluvdo.com");
+        deadDomains.add("lulust.com");
+        deadDomains.add("luluvdoo.com");
+        deadDomains.add("luluvid.com");
+        deadDomains.add("lulu.st");
         return deadDomains;
     }
 

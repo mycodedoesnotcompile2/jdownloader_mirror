@@ -46,7 +46,7 @@ import org.jdownloader.plugins.components.usenet.UsenetServer;
 import org.jdownloader.plugins.config.AccountConfigInterface;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
-@HostPlugin(revision = "$Revision: 53386 $", interfaceVersion = 2, names = { "usenet" }, urls = { "usenet://.+" })
+@HostPlugin(revision = "$Revision: 54273 $", interfaceVersion = 2, names = { "usenet" }, urls = { "usenet://.+" })
 public class UseNet extends PluginForHost {
     public UseNet(PluginWrapper wrapper) {
         super(wrapper);
@@ -77,7 +77,10 @@ public class UseNet extends PluginForHost {
             @Override
             protected void initAccountConfig(PluginForHost plugin, Account acc, Class<? extends AccountConfigInterface> cf) {
                 super.initAccountConfig(plugin, acc, cf);
-                extend(this, getHost(), getAvailableUsenetServer(), getAccountJsonConfig(acc));
+                final List<UsenetServer> availableServers = getAvailableUsenetServer();
+                if (!availableServers.isEmpty()) {
+                    extend(this, getHost(), availableServers, getAccountJsonConfig(acc));
+                }
             }
         };
     }

@@ -39,7 +39,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.download.DownloadInterface;
 
-@HostPlugin(revision = "$Revision: 54245 $", interfaceVersion = 10, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54262 $", interfaceVersion = 10, names = {}, urls = {})
 public class HearthisAt extends PluginForHost {
     public HearthisAt(PluginWrapper wrapper) {
         super(wrapper);
@@ -66,7 +66,7 @@ public class HearthisAt extends PluginForHost {
     }
 
     /* Group 1: username, group 2: track title/slug */
-    private static final Pattern PATTERN_FILE = Pattern.compile("/(?!(?:categories|_)/)(?!.*(?:^|/)(?:hc|podcast)/)([^/]+)/([A-Za-z0-9.-]+)/?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PATTERN_FILE = Pattern.compile("/(?!(?:categories|_|data:image)/)(?!.*(?:^|/)(?:hc|podcast)/)([^/]+)/(?!(?:live|0)/?$)([A-Za-z0-9.-]+)/?", Pattern.CASE_INSENSITIVE);
 
     public static String[] buildAnnotationUrls(final List<String[]> pluginDomains) {
         final List<String> ret = new ArrayList<String>();
