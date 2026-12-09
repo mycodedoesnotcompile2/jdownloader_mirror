@@ -37,7 +37,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 52960 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54289 $", interfaceVersion = 3, names = {}, urls = {})
 public class FirestreamTo extends PluginForHost {
     public FirestreamTo(final PluginWrapper wrapper) {
         super(wrapper);
@@ -63,7 +63,7 @@ public class FirestreamTo extends PluginForHost {
     private static List<String[]> getPluginDomains() {
         final List<String[]> ret = new ArrayList<String[]>();
         // each entry in List<String[]> will result in one PluginForHost, Plugin.getHost() will return String[0]->main domain
-        ret.add(new String[] { "firestream.to" });
+        ret.add(new String[] { "firestream.to", "frstream.life" });
         return ret;
     }
 

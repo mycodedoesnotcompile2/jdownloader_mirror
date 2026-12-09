@@ -73,7 +73,7 @@ import jd.plugins.components.MediathekHelper;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.hoster.ARDMediathek;
 
-@DecrypterPlugin(revision = "$Revision: 53356 $", interfaceVersion = 3, names = { "ardmediathek.de", "daserste.de", "sandmann.de", "sportschau.de", "wdrmaus.de", "eurovision.de", "sputnik.de", "mdr.de", "ndr.de", "tagesschau.de" }, urls = { "https?://(?:\\w+\\.)?ardmediathek\\.de/.+", "https?://(?:\\w+\\.)?daserste\\.de/.*?\\.html", "https?://(?:www\\.)?sandmann\\.de/.+", "https?://(?:\\w+\\.)?sportschau\\.de/.*?\\.html", "https?://(?:\\w+\\.)?wdrmaus\\.de/.+", "https?://(?:\\w+\\.)?eurovision\\.de/[^<>\"]+\\.html", "https?://(?:\\w+\\.)?sputnik\\.de/[^<>\"]+\\.html", "https?://(?:www\\.)?mdr\\.de/[^<>\"]+\\.html", "https?://(?:\\w+\\.)?ndr\\.de/[^<>\"]+\\.html", "https?://(?:\\w+\\.)?tagesschau\\.de/[^<>\"]+\\.html" })
+@DecrypterPlugin(revision = "$Revision: 54282 $", interfaceVersion = 3, names = { "ardmediathek.de", "daserste.de", "sandmann.de", "sportschau.de", "wdrmaus.de", "eurovision.de", "sputnik.de", "mdr.de", "ndr.de", "tagesschau.de" }, urls = { "https?://(?:\\w+\\.)?ardmediathek\\.de/.+", "https?://(?:\\w+\\.)?daserste\\.de/.*?\\.html", "https?://(?:www\\.)?sandmann\\.de/.+", "https?://(?:\\w+\\.)?sportschau\\.de/.*?\\.html", "https?://(?:\\w+\\.)?wdrmaus\\.de/.+", "https?://(?:\\w+\\.)?eurovision\\.de/[^<>\"]+\\.html", "https?://(?:\\w+\\.)?sputnik\\.de/[^<>\"]+\\.html", "https?://(?:www\\.)?mdr\\.de/[^<>\"]+\\.html", "https?://(?:\\w+\\.)?ndr\\.de/[^<>\"]+\\.html", "https?://(?:\\w+\\.)?tagesschau\\.de/[^<>\"]+\\.html" })
 public class ARDMediathekCrawler extends PluginForDecrypt {
     /* Constants */
     private static final String  type_embedded                          = "(?i)https?://deviceids-[a-z0-9\\-]+\\.wdr\\.de/ondemand/\\d+/\\d+\\.js";
@@ -604,6 +604,17 @@ public class ARDMediathekCrawler extends PluginForDecrypt {
             for (final Map<String, Object> mediaStream : media) {
                 /* list is sorted from best to lowest quality, first one is m3u8 */
                 final String url = mediaStream.get("url").toString();
+                try {
+                    /*
+                     * filter out invalid URLs, like https://cdn-storage.br.denull
+                     */
+                    if (StringUtils.isEmpty(new URL(url).getFile())) {
+                        continue;
+                    }
+                } catch (Exception e) {
+                    logger.log(e);
+                    continue;
+                }
                 final String mimeType = mediaStream.get("mimeType").toString();
                 final Number widthO = (Number) mediaStream.get("maxHResolutionPx");
                 final Number heightO = (Number) mediaStream.get("maxVResolutionPx");
@@ -649,6 +660,7 @@ public class ARDMediathekCrawler extends PluginForDecrypt {
                 results.add(download);
             }
             {
+                final List<DownloadLink> skipped = new ArrayList<DownloadLink>();
                 final Iterator<DownloadLink> it = results.iterator();
                 while (it.hasNext()) {
                     final DownloadLink next = it.next();
@@ -669,7 +681,11 @@ public class ARDMediathekCrawler extends PluginForDecrypt {
                         continue;
                     }
                     logger.info("Skipping stream: " + next.getPluginPatternMatcher() + "|kind=" + kind);
+                    skipped.add(next);
                     it.remove();
+                }
+                if (results.isEmpty()) {
+                    results.addAll(skipped);
                 }
             }
             if (isSignLanguage && this.cfg.isPreferAudioDescription()) {

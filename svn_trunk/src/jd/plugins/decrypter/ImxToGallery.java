@@ -37,7 +37,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 54224 $", interfaceVersion = 3, names = { "imx.to" }, urls = { "https?://(?:www\\.)?imx\\.to/g/([a-z0-9]+)" })
+@DecrypterPlugin(revision = "$Revision: 54282 $", interfaceVersion = 3, names = { "imx.to" }, urls = { "https?://(?:www\\.)?imx\\.to/g/([a-z0-9]+)" })
 public class ImxToGallery extends PluginForDecrypt {
     public ImxToGallery(PluginWrapper wrapper) {
         super(wrapper);
@@ -81,7 +81,7 @@ public class ImxToGallery extends PluginForDecrypt {
         if (galleryFilesizeStr == null) {
             galleryFilesizeStr = br.getRegex("Size\\s*<span [^>]*>([^<]+)</span>").getMatch(0);
         }
-        String galleryNumberofItemsStr = new Regex(galSum, "(\\d+)\\s*<[^>]*>\\s*images").getMatch(0);
+        String galleryNumberofItemsStr = new Regex(galSum, "([0-9,]+)\\s*<[^>]*>\\s*images").getMatch(0);
         if (galleryNumberofItemsStr == null) {
             galleryNumberofItemsStr = br.getRegex("Images\\s*<span[^>]*>([0-9,]+)</span>").getMatch(0);
         }
@@ -147,7 +147,7 @@ public class ImxToGallery extends PluginForDecrypt {
                 numberofNewItemsThisPage++;
             }
             logger.info("Crawled page " + "" + " | Foumd items this page: " + numberofNewItemsThisPage + " | Found items so far: " + ret.size() + "/" + numberofItems);
-            final String nextPageUrl = br.getRegex("href=\"(/g/" + galleryID + "\\?page=" + (page + 1) + ")\"[^<]*class=\"next\"").getMatch(0);
+            final String nextPageUrl = br.getRegex("href=\"(/g/" + galleryID + "\\?page=" + (page + 1) + ")\"[^<]*(?:class|rel)\\s*=\\s*\"next\"").getMatch(0);
             if (nextPageUrl == null) {
                 logger.info("Stopping because: Reached end?");
                 break pagination;

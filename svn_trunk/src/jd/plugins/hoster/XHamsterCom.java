@@ -15,10 +15,13 @@
 //    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 package jd.plugins.hoster;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -29,29 +32,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
-import java.util.regex.Matcher;
+import java.util.function.IntUnaryOperator;
 import java.util.regex.Pattern;
-
-import org.appwork.storage.JSonMapperException;
-import org.appwork.storage.JSonStorage;
-import org.appwork.storage.TypeRef;
-import org.appwork.utils.DebugMode;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.encoding.URLEncode;
-import org.appwork.utils.formatter.HexFormatter;
-import org.appwork.utils.formatter.SizeFormatter;
-import org.appwork.utils.formatter.TimeFormatter;
-import org.appwork.utils.parser.UrlQuery;
-import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.downloader.hls.M3U8Playlist;
-import org.jdownloader.plugins.components.config.XhamsterConfig;
-import org.jdownloader.plugins.components.config.XhamsterConfig.PreferredFormat;
-import org.jdownloader.plugins.components.config.XhamsterConfig.PremiumDownloadMode;
-import org.jdownloader.plugins.components.hls.HlsContainer;
-import org.jdownloader.plugins.config.PluginJsonConfig;
-import org.jdownloader.plugins.controller.LazyPlugin;
-import org.jdownloader.scripting.JavaScriptEngineFactory;
 
 import jd.PluginWrapper;
 import jd.controlling.AccountController;
@@ -78,7 +60,27 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.decrypter.XHamsterGallery;
 
-@HostPlugin(revision = "$Revision: 53996 $", interfaceVersion = 3, names = {}, urls = {})
+import org.appwork.storage.JSonMapperException;
+import org.appwork.storage.JSonStorage;
+import org.appwork.storage.TypeRef;
+import org.appwork.utils.DebugMode;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.encoding.URLEncode;
+import org.appwork.utils.formatter.SizeFormatter;
+import org.appwork.utils.formatter.TimeFormatter;
+import org.appwork.utils.parser.UrlQuery;
+import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
+import org.jdownloader.downloader.hls.HLSDownloader;
+import org.jdownloader.downloader.hls.M3U8Playlist;
+import org.jdownloader.plugins.components.config.XhamsterConfig;
+import org.jdownloader.plugins.components.config.XhamsterConfig.PreferredFormat;
+import org.jdownloader.plugins.components.config.XhamsterConfig.PremiumDownloadMode;
+import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.plugins.config.PluginJsonConfig;
+import org.jdownloader.plugins.controller.LazyPlugin;
+import org.jdownloader.scripting.JavaScriptEngineFactory;
+
+@HostPlugin(revision = "$Revision: 54292 $", interfaceVersion = 3, names = {}, urls = {})
 @PluginDependencies(dependencies = { XHamsterGallery.class })
 public class XHamsterCom extends PluginForHost {
     public XHamsterCom(PluginWrapper wrapper) {
@@ -109,11 +111,9 @@ public class XHamsterCom extends PluginForHost {
             br.setCookie(domain, "translate-video-titles", "0");
         }
         /**
-         * 2022-07-22: Workaround for possible serverside bug: </br>
-         * In some countries, xhamster seems to redirect users to xhamster2.com. </br>
-         * If those users send an Accept-Language header of "de,en-gb;q=0.7,en;q=0.3" they can get stuck in a redirect-loop between
-         * deu.xhamster3.com and deu.xhamster3.com. </br>
-         * See initial report: https://board.jdownloader.org/showthread.php?t=91170
+         * 2022-07-22: Workaround for possible serverside bug: </br> In some countries, xhamster seems to redirect users to xhamster2.com.
+         * </br> If those users send an Accept-Language header of "de,en-gb;q=0.7,en;q=0.3" they can get stuck in a redirect-loop between
+         * deu.xhamster3.com and deu.xhamster3.com. </br> See initial report: https://board.jdownloader.org/showthread.php?t=91170
          */
         final String acceptLanguage = "en-gb;q=0.7,en;q=0.3";
         br.setAcceptLanguage(acceptLanguage);
@@ -880,6 +880,9 @@ public class XHamsterCom extends PluginForHost {
         String url = br.getRegex("class=\"xh-helper-hidden xplayer-fallback-image\" href=\"(https?://[^/]+/videos/[\\w\\-]+)").getMatch(0);
         if (url == null) {
             url = PluginJSonUtils.getJson(br, "video_url");
+            if (url == null && StringUtils.containsIgnoreCase(br.getURL(), "/embed/")) {
+                url = PluginJSonUtils.getJson(br, "shareLink");
+            }
         }
         if (StringUtils.isEmpty(url)) {
             return null;
@@ -1160,9 +1163,9 @@ public class XHamsterCom extends PluginForHost {
                 url = ret.toString();
             }
             url = url.replaceFirst("^encrypted_", "");
-            if (!StringUtils.startsWithCaseInsensitive(url, "http") && cryptedURL.matches("(?i)([a-f0-9]{2})*$")) {
+            if (!StringUtils.startsWithCaseInsensitive(url, "http")) {
                 try {
-                    url = new Decoder().decode(HexFormatter.hexToByteArray(cryptedURL));
+                    url = new Decoder().decode(cryptedURL);
                 } catch (Exception e) {
                     logger.log(e);
                 }
@@ -1173,142 +1176,148 @@ public class XHamsterCom extends PluginForHost {
         } else {
             final String maybeCrypted = new Regex(url, "\\.[a-z]+/([a-f0-9]+)(,(end=)?\\d+(/|,)|/)").getMatch(0);
             if (maybeCrypted != null) {
-                try {
-                    final String decrypted = new Decoder().decode(HexFormatter.hexToByteArray(maybeCrypted));
-                    url = url.replaceFirst(Pattern.quote(maybeCrypted), Matcher.quoteReplacement(decrypted));
-                } catch (Exception e) {
-                    logger.log(e);
-                }
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
         }
         return url;
     }
 
+    /**
+     * https://static.xhmediacdn.com/xh-shared/js/vc63829ebee.xplayer.js
+     *
+     * converted with help of LLM from yt_dlp
+     *
+     */
     private static class Decoder {
-        // 32-bit multiply like JS Math.imul (keine Vorzeichenverlängerung in den oberen Bits)
-        private int nk(int x, int y) {
-            long lx = x & 0xFFFFFFFFL;
-            long ly = y & 0xFFFFFFFFL;
-            return toSigned32(lx * ly);
+        public static final String TABLE = "mK5kEwoGMevnTQcqLdYz-jt394J6xy_10hSIPAROBW8lCUrZiHVDp2gNufsbX7aF";
+        public static final int    KEY   = 1237489019;
+        public static final int[]  ORDER = { 4, 5, 1, 0, 2, 3 };
+
+        private int mathImul(int a, int b) {
+            return a * b;
         }
 
-        private int toSigned32(long value) {
-            return (int) (value & 0xFFFFFFFFL);
+        private int rotateL(int x, int n) {
+            n %= 32;
+            if (n < 0) {
+                n += 32;
+            }
+            return (x << n) | (x >>> (32 - n));
         }
 
-        private interface ByteGenerator {
-            int next();
+        private static int decodeBaseN(String input, int base, String table) {
+            int result = 0;
+            for (int i = 0; i < input.length(); i++) {
+                int idx = table.indexOf(input.charAt(i));
+                if (idx == -1) {
+                    throw new IllegalArgumentException("Invalid character in token: " + input.charAt(i));
+                }
+                result = result * base + idx;
+            }
+            return result;
         }
 
-        private ByteGenerator makeGenerator(int algoId, final int seed) {
-            switch (algoId) {
-            case 1:
-                return new ByteGenerator() {
-                    int i = seed;
+        public class ByteGenerator {
+            private final IntUnaryOperator algorithm;
+            private int                    s;
 
-                    @Override
-                    public int next() {
-                        i = nk(i, 1664525) + 1013904223;
-                        return i & 0xFF;
-                    }
-                };
-            case 2:
-                return new ByteGenerator() {
-                    int i = seed;
+            public ByteGenerator(int algoId, int seed) {
+                switch (algoId) {
+                case 0:
+                    this.algorithm = this::algo0;
+                    break;
+                case 1:
+                    this.algorithm = this::algo1;
+                    break;
+                case 2:
+                    this.algorithm = this::algo2;
+                    break;
+                case 3:
+                    this.algorithm = this::algo3;
+                    break;
+                case 4:
+                    this.algorithm = this::algo4;
+                    break;
+                case 5:
+                    this.algorithm = this::algo5;
+                    break;
+                default:
+                    throw new IllegalArgumentException("Unknown algorithm ID \"" + algoId + "\"");
+                }
+                this.s = seed;
+            }
 
-                    @Override
-                    public int next() {
-                        i |= 0;
-                        i ^= (i << 13);
-                        i ^= (i >>> 17); // unsigned right shift like JS >>>
-                        i ^= (i << 5);
-                        i |= 0;
-                        return i & 0xFF;
-                    }
-                };
-            case 3:
-                return new ByteGenerator() {
-                    int i = seed;
+            private int algo0(int s) {
+                s = this.s = s + 0x8164d35d;
+                int e = mathImul(s ^ (s >>> 15), 0x37c82373);
+                e = mathImul(e ^ (e >>> 13), 0x0a4955d1);
+                return e ^ (e >>> 16);
+            }
 
-                    @Override
-                    public int next() {
-                        // add 2654435769 modulo 2^32: hex 0x9E3779B9 (fits as int literal)
-                        int e = i = i + 0x9E3779B9;
-                        e ^= (e >>> 16);
-                        e = nk(e, 0x85EBCA77); // 2246822519 -> 0x85EBCA77
-                        e ^= (e >>> 13);
-                        e = nk(e, 0xC2B2AE3D); // 3266489917 -> 0xC2B2AE3D
-                        e ^= (e >>> 16);
-                        return e & 0xFF;
-                    }
-                };
-            case 4:
-                return new ByteGenerator() {
-                    int i = seed;
+            private int algo1(int s) {
+                s = this.s = mathImul(s, 0xc2569a5d) + 0x0299b133;
+                return (s ^ (s >>> 17)) >>> (((s >>> 28) + 8) % 32);
+            }
 
-                    @Override
-                    public int next() {
-                        int e = i = toSigned32(i + 0x6d2b79f5l);
-                        e = toSigned32((e << 7) | ((e & 0xFFFFFFFFl) >> 25));
-                        e = toSigned32(e + 0x9e3779b9l);
-                        e = toSigned32(e ^ ((e & 0xFFFFFFFFl) >> 11));
-                        e = toSigned32(e * 0x27d4eb2dl);
-                        return e & 0xFF;
-                    }
-                };
-            case 5:
-                return new ByteGenerator() {
-                    int i = seed;
+            private int algo2(int s) {
+                s = this.s = s + 0x697d0bb7;
+                int e = s ^ (s << 7);
+                return mathImul(e ^ (e >>> 11), 0xfb43a483) >>> 19;
+            }
 
-                    @Override
-                    public int next() {
-                        int e = i;
-                        e = toSigned32(e ^ (e << 7));
-                        e = toSigned32(e ^ ((e & 0xFFFFFFFFl) >> 9));
-                        e = toSigned32(e ^ (e << 8));
-                        e = i = toSigned32(e + 0xa5a5a5a5l);
-                        return e & 0xFF;
-                    }
-                };
-            case 6:
-                return new ByteGenerator() {
-                    int i = seed;
+            private int algo3(int s) {
+                s = this.s = s + 0xe5939839;
+                int e = (rotateL(s, 11) ^ s) + 0x2965c351;
+                return mathImul(e ^ (e >>> 12), 0x0228ce65) >>> 21;
+            }
 
-                    @Override
-                    public int next() {
-                        i = toSigned32(nk(i, 747796405) + 2891336453l);
-                        int t = (i ^ (i >>> 18)) >>> ((i >>> 27) & 31);
-                        return t & 0xFF;
-                    }
-                };
-            case 7:
-                return new ByteGenerator() {
-                    int i = seed;
+            private int algo4(int s) {
+                s = this.s = mathImul(s, 0xaadad1e9) + 0xec5e86a1;
+                return rotateL(s ^ (s >>> 13), 32 - (s >>> 27));
+            }
 
-                    @Override
-                    public int next() {
-                        i = (int) (i + 0x9E3779B9L); // 2654435769 modulo 2^32
-                        int e = i ^ (i << 5);
-                        e = nk(e, 2146121005);
-                        e ^= (e >>> 15);
-                        e = nk(e, (int) 2221713035l);
-                        return e & 0xFF;
-                    }
-                };
-            default:
-                throw new IllegalArgumentException("Unknown algoId: " + algoId);
+            private int algo5(int s) {
+                s = this.s = s + 0xa645b893;
+                int e = mathImul(s, 0x6a077c9d);
+                e = mathImul(e ^ (e >>> 16), 0xd6ea4269);
+                return ((e ^ (e >>> 12)) + (s >>> 7)) >>> 8;
+            }
+
+            public int next() {
+                return this.algorithm.applyAsInt(this.s) & 0xFF;
             }
         }
 
-        private String decode(byte[] data) throws Exception {
-            int algoId = data[0] & 0xFF;
-            int seed = (data[1] & 0xFF) | ((data[2] & 0xFF) << 8) | ((data[3] & 0xFF) << 16) | ((data[4] & 0xFF) << 24);
-            final ByteGenerator gen = makeGenerator(algoId, seed);
-            final byte[] r = new byte[data.length - 5];
-            for (int o = 5, a = 0; o < data.length; o++, a++) {
-                r[a] = (byte) ((data[o] ^ gen.next()) & 0xFF);
+        private String decode(final String input) throws Exception {
+            final ByteArrayOutputStream out = new ByteArrayOutputStream();
+            for (int i = 0; i < input.length(); i += 4) {
+                final String group = input.substring(i, Math.min(i + 4, input.length()));
+                int origLen = group.length();
+                final StringBuilder padded = new StringBuilder(group);
+                while (padded.length() < 4) {
+                    padded.append(TABLE.charAt(0));
+                }
+                final int val = decodeBaseN(padded.toString(), 64, TABLE);
+                final byte[] threeBytes = new byte[] { (byte) ((val >>> 16) & 0xFF), (byte) ((val >>> 8) & 0xFF), (byte) (val & 0xFF) };
+                final int sliceLen = Math.max(0, origLen - 1);
+                out.write(threeBytes, 0, sliceLen);
             }
-            return URLDecoder.decode(toPercentEncoding(r), "UTF-8");
+            final byte[] byteData = out.toByteArray();
+            if (byteData.length <= 4) {
+                throw new IllegalArgumentException("Invalid video URL token");
+            }
+            final int last4Int = ByteBuffer.wrap(byteData, byteData.length - 4, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+            final int seed = last4Int ^ KEY;
+            final int mult = mathImul(seed, 0xe8980ba3);
+            final int shifted = mult >>> 16;
+            final int algoId = ORDER[Integer.remainderUnsigned(shifted, 6)];
+            final ByteGenerator gen = new ByteGenerator(algoId, seed + KEY);
+            final int outputLen = Math.max(0, byteData.length - 5);
+            final byte[] output = new byte[outputLen];
+            for (int i = 0; i < outputLen; i++) {
+                output[i] = (byte) ((byteData[i] & 0xFF) ^ gen.next());
+            }
+            return URLDecoder.decode(toPercentEncoding(output), "UTF-8");
         }
 
         private String toPercentEncoding(byte[] e) {
@@ -1404,6 +1413,16 @@ public class XHamsterCom extends PluginForHost {
             final Map<String, Object> json = restoreFromString(jsonStr, TypeRef.MAP);
             if (Boolean.TRUE.equals(json.get("isVr"))) {
                 logger.info("This is a VR video which most likely only has only one quality available via xplayerSettings2");
+            }
+            String xplayerRev = br.getRegex("\"xplayerRev\"\\s*:\\s*\"(.*?)\"").getMatch(0);
+            Map<String, Object> hostMap = null;
+            if (xplayerRev != null) {
+                try {
+                    xplayerRev = new Decoder().decode(xplayerRev);
+                    hostMap = restoreFromString(xplayerRev, TypeRef.MAP);
+                } catch (Exception e) {
+                    logger.log(e);
+                }
             }
             final Map<String, Object> videoModel = (Map<String, Object>) json.get("videoModel");
             if (videoModel != null) {
@@ -1532,7 +1551,9 @@ public class XHamsterCom extends PluginForHost {
                     return null;
                 }
             }
-            final Map<String, Object> hostMap = (Map<String, Object>) JavaScriptEngineFactory.walkJson(json, "hostMap");
+            if (hostMap == null) {
+                hostMap = (Map<String, Object>) JavaScriptEngineFactory.walkJson(json, "hostMap");
+            }
             final VideoSourcesParser parser = new VideoSourcesParser();
             if (!link.hasProperty(PROPERTY_VIDEOID)) {
                 final Object videoIdRaw = JavaScriptEngineFactory.walkJson(json, "xplayerSettings/videoId");
@@ -2109,10 +2130,9 @@ public class XHamsterCom extends PluginForHost {
             logger.info("Fetching detailed premium account information");
             br.getPage(this.getPremiumAPIBase(account) + "/subscription/get");
             /**
-             * Returns "null" (without quotation mark) if cookies are valid but this is not a premium account. </br>
-             * Redirects to main page if cookies are invalid. </br>
-             * Return json if cookies are valid. </br>
-             * Can also return json along with http response code 400 for valid cookies but user is non-premium.
+             * Returns "null" (without quotation mark) if cookies are valid but this is not a premium account. </br> Redirects to main page
+             * if cookies are invalid. </br> Return json if cookies are valid. </br> Can also return json along with http response code 400
+             * for valid cookies but user is non-premium.
              */
             ai.setUnlimitedTraffic();
             /* Premium domain cookies are valid and we can expect json */

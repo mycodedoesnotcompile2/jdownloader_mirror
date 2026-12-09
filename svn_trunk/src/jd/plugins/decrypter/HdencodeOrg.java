@@ -62,7 +62,7 @@ import jd.plugins.Plugin;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 53711 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54289 $", interfaceVersion = 3, names = {}, urls = {})
 public class HdencodeOrg extends PluginForDecrypt {
     public HdencodeOrg(PluginWrapper wrapper) {
         super(wrapper);
@@ -251,13 +251,30 @@ public class HdencodeOrg extends PluginForDecrypt {
                 /* Thread group gets destroyed automatically once all its threads have finished. */
                 threadGroup.setDaemon(true);
                 final PluginClassLoaderChild classLoaderChild = PluginClassLoader.getThreadPluginClassLoaderChild();
+                final Object lock = new Object();
                 for (final CaptchaSolverThread thread : threads) {
-                    thread.start(threadGroup, classLoaderChild);
+                    thread.start(threadGroup, classLoaderChild, lock);
                 }
-            }
-            for (final CaptchaSolverThread thread : threads) {
-                /* Throws the exception of the thread if solving failed -> Remaining threads get interrupted in finally block. */
-                thread.waitForResult();
+                /*
+                 * Throws the exception of the first thread that failed (even if the others are still running) -> Remaining threads get
+                 * interrupted in finally block.
+                 */
+                synchronized (lock) {
+                    while (true) {
+                        boolean allDone = true;
+                        for (final CaptchaSolverThread thread : threads) {
+                            if (thread.isDone()) {
+                                thread.checkResult();
+                            } else {
+                                allDone = false;
+                            }
+                        }
+                        if (allDone) {
+                            break;
+                        }
+                        lock.wait();
+                    }
+                }
             }
         } finally {
             for (final CaptchaSolverThread thread : threads) {
@@ -298,12 +315,15 @@ public class HdencodeOrg extends PluginForDecrypt {
         return 1;
     }
 
-    /** Solves one captcha in its own thread, result/exception is handed over to the crawler thread via {@link #waitForResult()}. */
+    /* TODO: This class is duplicated in SerienStreamTo -> Move it into a shared class. */
+    /** Solves one captcha in its own thread, result/exception is handed over to the crawler thread via {@link #checkResult()}. */
     private static abstract class CaptchaSolverThread implements Runnable {
         private final String                    name;
         private volatile PluginClassLoaderChild classLoaderChild;
         private volatile String                 result;
         private volatile Throwable              throwable;
+        private volatile boolean                done;
+        private Object                          lock;
         private Thread                          thread;
 
         protected CaptchaSolverThread(final String name) {
@@ -313,8 +333,9 @@ public class HdencodeOrg extends PluginForDecrypt {
         protected abstract String solve() throws Exception;
 
         /** Starts solving within the given thread group using the plugin class loader of the calling (crawler) thread. */
-        private void start(final ThreadGroup threadGroup, final PluginClassLoaderChild classLoaderChild) {
+        private void start(final ThreadGroup threadGroup, final PluginClassLoaderChild classLoaderChild, final Object lock) {
             this.classLoaderChild = classLoaderChild;
+            this.lock = lock;
             thread = new Thread(threadGroup, this, threadGroup.getName() + ":" + name);
             thread.setDaemon(true);
             thread.start();
@@ -330,7 +351,16 @@ public class HdencodeOrg extends PluginForDecrypt {
                 throwable = e;
             } finally {
                 PluginClassLoader.setThreadPluginClassLoaderChild(null, null);
+                done = true;
+                /* Wake up the crawler thread */
+                synchronized (lock) {
+                    lock.notifyAll();
+                }
             }
+        }
+
+        private boolean isDone() {
+            return done;
         }
 
         /** Interrupts solving, e.g. because another captcha failed or the crawler got aborted. */
@@ -341,9 +371,8 @@ public class HdencodeOrg extends PluginForDecrypt {
             }
         }
 
-        /** Waits until the captcha has been solved and throws the exception of the solving thread, if any. */
-        private void waitForResult() throws Exception {
-            thread.join();
+        /** Throws the exception of the solving thread, if any. Only call this after {@link #isDone()} returned true. */
+        private void checkResult() throws Exception {
             final Throwable e = throwable;
             if (e instanceof Exception) {
                 throw (Exception) e;

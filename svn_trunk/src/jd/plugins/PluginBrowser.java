@@ -37,10 +37,19 @@ import jd.http.URLConnectionAdapter;
 import jd.parser.Regex;
 
 public class PluginBrowser<T extends Plugin> extends Browser {
-    private final T plugin;
+    private Plugin       workingPlugin;
+    private final Plugin initPlugin;
 
-    public T getPlugin() {
-        return plugin;
+    protected Plugin getWorkingPlugin() {
+        final Plugin ret = workingPlugin;
+        if (ret != null) {
+            return ret;
+        }
+        return getInitPlugin();
+    }
+
+    protected Plugin getInitPlugin() {
+        return initPlugin;
     }
 
     public PluginBrowser(final T plugin) {
@@ -53,7 +62,7 @@ public class PluginBrowser<T extends Plugin> extends Browser {
 
     public PluginBrowser(final T plugin, final String uaFirefoxVersion) {
         super();
-        this.plugin = plugin;
+        this.initPlugin = plugin;
         if (uaFirefoxVersion != null) {
             getHeaders().put(new DefaultHTTPHeader(HTTPConstants.HEADER_REQUEST_USER_AGENT, Request.getSuggestedUserAgent(uaFirefoxVersion)));
             setSSLSocketStreamOptions(new SSLSocketStreamOptionsModifier() {
@@ -68,16 +77,29 @@ public class PluginBrowser<T extends Plugin> extends Browser {
         }
     }
 
+    protected Browser setPlugin(Plugin plugin) {
+        this.workingPlugin = plugin;
+        return this;
+    }
+
     @Override
     public Browser createNewBrowserInstance() {
-        return getPlugin().createNewBrowserInstance();
+        return createNewBrowserInstance(getWorkingPlugin());
+    }
+
+    public Browser createNewBrowserInstance(Plugin plugin) {
+        final Browser ret = getInitPlugin().createNewBrowserInstance();
+        if (ret instanceof PluginBrowser && plugin != null) {
+            return ((PluginBrowser) ret).setPlugin(plugin);
+        }
+        return ret;
     }
 
     public Map<String, Object> getVideoObject() {
         final String[] ldJSONs = getRegex("<script type\\s*=\\s*\"application/ld\\+json\"[^>]*>\\s*(\\{.*?\\})\\s*</script>").getColumn(0);
         for (final String ldJSON : ldJSONs) {
             try {
-                final Map<String, Object> map = getPlugin().restoreFromString(ldJSON, TypeRef.MAP);
+                final Map<String, Object> map = getWorkingPlugin().restoreFromString(ldJSON, TypeRef.MAP);
                 if (map == null) {
                     continue;
                 }
@@ -86,7 +108,7 @@ public class PluginBrowser<T extends Plugin> extends Browser {
                     return map;
                 }
             } catch (Exception e) {
-                getPlugin().getLogger().log(e);
+                getWorkingPlugin().getLogger().log(e);
             }
         }
         return null;
@@ -94,7 +116,7 @@ public class PluginBrowser<T extends Plugin> extends Browser {
 
     @Override
     public void setCookies(String url, Cookies iCookies) {
-        final Plugin plugin = getPlugin();
+        final Plugin plugin = getWorkingPlugin();
         setCookiesOnSiteSupportedNames: if (plugin.getHost().equals(url) && !plugin.hasFeature(FEATURE.GENERIC)) {
             final String[] siteSupportedNames = plugin.siteSupportedNames();
             if (siteSupportedNames == null || siteSupportedNames.length < 2) {
@@ -112,7 +134,7 @@ public class PluginBrowser<T extends Plugin> extends Browser {
 
     @Override
     public void setCookies(Cookies iCookies) {
-        setCookies(getPlugin().getHost(), iCookies);
+        setCookies(getWorkingPlugin().getHost(), iCookies);
     }
 
     protected final class SecChUaGenerator {
@@ -219,7 +241,7 @@ public class PluginBrowser<T extends Plugin> extends Browser {
             return;
         }
         autoNavigate: if (getBaseRequest() == null && request.getRedirectOrigin() == null && !isRequestHeaderForAutoCompleteSet(request, HTTPConstants.HEADER_REQUEST_SEC_FETCH_MODE)) {
-            final Plugin plugin = getPlugin();
+            final Plugin plugin = getWorkingPlugin();
             String url = null;
             if (plugin instanceof PluginForHost) {
                 final DownloadLink link = ((PluginForHost) plugin).getDownloadLink();
@@ -417,7 +439,7 @@ public class PluginBrowser<T extends Plugin> extends Browser {
     public Regex getRegex(Pattern compile) {
         final Request request = getRequest();
         if (DebugMode.TRUE_IN_IDE_ELSE_FALSE && request != null && RequestMethod.HEAD.equals(request.getRequestMethod())) {
-            getPlugin().getLogger().log(new Exception("FIXME: getRegex on HEAD request"));
+            getWorkingPlugin().getLogger().log(new Exception("FIXME: getRegex on HEAD request"));
         }
         return super.getRegex(compile);
     }
@@ -426,7 +448,7 @@ public class PluginBrowser<T extends Plugin> extends Browser {
     public Regex getRegex(String string) {
         final Request request = getRequest();
         if (DebugMode.TRUE_IN_IDE_ELSE_FALSE && request != null && RequestMethod.HEAD.equals(request.getRequestMethod())) {
-            getPlugin().getLogger().log(new Exception("FIXME: getRegex on HEAD request"));
+            getWorkingPlugin().getLogger().log(new Exception("FIXME: getRegex on HEAD request"));
         }
         return super.getRegex(string);
     }
@@ -435,7 +457,7 @@ public class PluginBrowser<T extends Plugin> extends Browser {
     public boolean containsHTML(String regex) {
         final Request request = getRequest();
         if (DebugMode.TRUE_IN_IDE_ELSE_FALSE && request != null && RequestMethod.HEAD.equals(request.getRequestMethod())) {
-            getPlugin().getLogger().log(new Exception("FIXME: containsHTML on HEAD request"));
+            getWorkingPlugin().getLogger().log(new Exception("FIXME: containsHTML on HEAD request"));
         }
         return super.containsHTML(regex);
     }

@@ -41,7 +41,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 
-@HostPlugin(revision = "$Revision: 52518 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54282 $", interfaceVersion = 3, names = {}, urls = {})
 public class StreamtapeCom extends PluginForHost {
     public StreamtapeCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -60,7 +60,7 @@ public class StreamtapeCom extends PluginForHost {
     private static List<String[]> getPluginDomains() {
         final List<String[]> ret = new ArrayList<String[]>();
         // each entry in List<String[]> will result in one PluginForHost, Plugin.getHost() will return String[0]->main domain
-        ret.add(new String[] { "streamtape.com", "streamtape.cc", "streamtape.net", "streamtape.to", "tapecontent.net", "strtape.tech", "strcloud.in", "strcloud.club", "strcloud.link", "shavetape.cash", "streamta.pe", "strtpe.link", "streamadblocker.xyz", "strtape.cloud", "tapeadvertisement.com", "streamta.site", "streamtape.xyz", "watchadsontape.com" });
+        ret.add(new String[] { "streamtape.com", "streamtape.cc", "streamtape.net", "streamtape.to", "tapecontent.net", "strtape.tech", "strcloud.in", "strcloud.club", "strcloud.link", "shavetape.cash", "streamta.pe", "strtpe.link", "streamadblocker.xyz", "strtape.cloud", "tapeadvertisement.com", "streamta.site", "streamtape.xyz", "watchadsontape.com", "advtpe.com" });
         return ret;
     }
 

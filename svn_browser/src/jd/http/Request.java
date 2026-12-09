@@ -27,6 +27,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import jd.nutils.encoding.Encoding;
+
 import org.appwork.exceptions.ThrowUncheckedException;
 import org.appwork.exceptions.WTFException;
 import org.appwork.net.protocol.http.HTTPConstants;
@@ -53,8 +55,6 @@ import org.appwork.utils.net.httpconnection.trust.AllTrustProvider;
 import org.appwork.utils.os.CrossSystem;
 import org.appwork.utils.os.CrossSystem.OperatingSystem;
 import org.appwork.utils.parser.UrlQuery;
-
-import jd.nutils.encoding.Encoding;
 
 public abstract class Request {
     public static class NoHTMLContentException extends IllegalStateException {
@@ -268,10 +268,10 @@ public abstract class Request {
         this.setAuthentication(cloneRequest.getAuthentication());
         if (cloneRequest.getHeaders() != null) {
             final RequestHeader headers = new RequestHeader(cloneRequest.getHeaders());
-            /**
-             * do not clone following headers
-             */
-            headers.remove(HTTPConstants.HEADER_REQUEST_REFERER);
+            final HTTPHeader referer = headers.getHeader(HTTPConstants.HEADER_REQUEST_REFERER);
+            if (referer != null && referer.isAllowOverwrite()) {
+                headers.remove(referer);
+            }
             this.setHeaders(headers);
         } else {
             this.setHeaders(this.getDefaultRequestHeader(this.getURL()));

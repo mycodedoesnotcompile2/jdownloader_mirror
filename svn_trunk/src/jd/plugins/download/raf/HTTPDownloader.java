@@ -18,33 +18,19 @@ package jd.plugins.download.raf;
 import java.awt.Color;
 import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-
-import org.appwork.exceptions.WTFException;
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.storage.config.JsonConfig;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.formatter.TimeFormatter;
-import org.appwork.utils.logging2.LogInterface;
-import org.appwork.utils.logging2.LogSource;
-import org.appwork.utils.net.HTTPHeader;
-import org.appwork.utils.net.httpconnection.HTTPConnectionUtils;
-import org.appwork.utils.os.CrossSystem;
-import org.jdownloader.plugins.DownloadPluginProgress;
-import org.jdownloader.plugins.SkipReason;
-import org.jdownloader.plugins.SkipReasonException;
-import org.jdownloader.settings.GeneralSettings;
-import org.jdownloader.translate._JDT;
-import org.jdownloader.updatev2.InternetConnectionSettings;
 
 import jd.controlling.downloadcontroller.DiskSpaceReservation;
 import jd.controlling.downloadcontroller.DownloadSession;
@@ -69,6 +55,22 @@ import jd.plugins.download.HashResult;
 import jd.plugins.download.raf.BytesMappedFile.BytesMappedFileCallback;
 import jd.plugins.download.raf.FileBytesMap.FileBytesMapView;
 import jd.plugins.download.raf.HTTPChunk.ERROR;
+
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.storage.config.JsonConfig;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.formatter.TimeFormatter;
+import org.appwork.utils.logging2.LogInterface;
+import org.appwork.utils.logging2.LogSource;
+import org.appwork.utils.net.HTTPHeader;
+import org.appwork.utils.net.httpconnection.HTTPConnectionUtils;
+import org.appwork.utils.os.CrossSystem;
+import org.jdownloader.plugins.DownloadPluginProgress;
+import org.jdownloader.plugins.SkipReason;
+import org.jdownloader.plugins.SkipReasonException;
+import org.jdownloader.settings.GeneralSettings;
+import org.jdownloader.translate._JDT;
+import org.jdownloader.updatev2.InternetConnectionSettings;
 
 public class HTTPDownloader extends DownloadInterface implements FileBytesCacheFlusher, BytesMappedFileCallback {
     public static enum STATEFLAG {
@@ -153,10 +155,13 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
 
     public void setChunkNum(final int chunksNum) {
         if (checkAccess()) {
-            if (getMaxChunks() > 0 && chunksNum > getMaxChunks()) {
-                return;
+            final int maxChunks = getMaxChunks();
+            int newChunksNum = Math.max(1, chunksNum);
+            if (maxChunks > 0 && newChunksNum > maxChunks) {
+                /* clamp to the allowed maximum instead of ignoring the request */
+                newChunksNum = maxChunks;
             }
-            this.chunksNum = (Math.max(1, chunksNum));
+            this.chunksNum = newChunksNum;
             logger.info("setChunkNum: " + this.chunksNum);
             synchronized (activeChunks) {
                 activeChunks.notifyAll();
@@ -194,11 +199,15 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
     }
 
     public int getMaxChunks() {
-        Integer maxChunksSupported = rafHints.getMaxChunksSupported();
-        if (maxChunksSupported != null) {
-            return Math.max(maxChunks, maxChunksSupported);
+        /* 0 means unlimited, the stricter of plugin/strategy limit and server hint wins */
+        final Integer maxChunksSupported = rafHints.getMaxChunksSupported();
+        if (maxChunksSupported == null || maxChunksSupported.intValue() <= 0) {
+            return maxChunks;
+        } else if (maxChunks <= 0) {
+            return maxChunksSupported.intValue();
+        } else {
+            return Math.min(maxChunks, maxChunksSupported.intValue());
         }
-        return maxChunks;
     }
 
     public int getChunkNum() {
@@ -220,8 +229,9 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
         logger = downloadLink.getLogger();
         browser = downloadLink.getContextBrowser();
         InternetConnectionSettings config = JsonConfig.create(InternetConnectionSettings.PATH, InternetConnectionSettings.class);
-        setRequestTimeout(config.getHttpConnectTimeout());
-        setReadTimeout(config.getHttpReadTimeout());
+        /* set the fields directly, the setters need the download instance to be registered which happens later */
+        this.requestTimeout = config.getHttpConnectTimeout();
+        this.readTimeout = config.getHttpReadTimeout();
         setInitialRequest(request);
         /* setDownloadInstance after all variables are set! */
         downloadLink.setDownloadInterface(this);
@@ -231,7 +241,7 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
     }
 
     protected boolean checkAccess() {
-        Thread thread = Thread.currentThread();
+        final Thread thread = Thread.currentThread();
         return thread instanceof SingleDownloadController && ((SingleDownloadController) thread).getDownloadInstance() == this;
     }
 
@@ -444,6 +454,10 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
         return HTTPConnectionUtils.parseRequestRange(bytes);
     }
 
+    protected boolean isInitialConnectFollowingEnabled(Request request) {
+        return true;
+    }
+
     /**
      * our first connection is either the complete file(without range or 0-end) or resume at first unMarkedBegin(x-end) till end of file
      *
@@ -464,15 +478,27 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
         } else {
             rangeRequest = null;
         }
+        if (initialRequest.isRequested()) {
+            final HTTPHeader initialRequestReferer = initialRequest.getHeaders().getHeader(HTTPConstants.HEADER_REQUEST_REFERER);
+            initialRequest = initialRequest.cloneRequest();
+            if (initialRequestReferer != null) {
+                /* overwriteAllowed = false, we want to stick to this referer */
+                initialRequest.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_REFERER, initialRequestReferer.getValue(), false));
+            }
+        }
         /* encoding can cause problems because indices no longer match real file indices */
         initialRequest.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "identity", false));
         if (rangeRequest != null) {
-            if (initialRequest.getHeaders().getHeader(HTTPConstants.HEADER_REQUEST_RANGE) != null) {
-                logger.info("Override Header:" + initialRequest.getHeaders().getHeader(HTTPConstants.HEADER_REQUEST_RANGE));
-                initialRequest.getHeaders().remove(HTTPConstants.HEADER_REQUEST_RANGE);
+            HTTPHeader removed;
+            if ((removed = initialRequest.getHeaders().remove(HTTPConstants.HEADER_REQUEST_RANGE)) != null) {
+                logger.info("Override Header:" + removed);
             }
             initialRequest.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, rangeRequest, false));
-            final URLConnectionAdapter connection = browser.openRequestConnection(initialRequest, false);
+            final boolean followRedirect = isInitialConnectFollowingEnabled(initialRequest);
+            final URLConnectionAdapter connection = browser.openRequestConnection(initialRequest, followRedirect);
+            if (followRedirect) {
+                initialRequest = browser.getRequest();
+            }
             if (connection.getRequest().getLocation() != null) {
                 return connection;
             }
@@ -488,12 +514,16 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
             }
             return connection;
         } else {
-            if (initialRequest.getHeaders().getHeader(HTTPConstants.HEADER_REQUEST_RANGE) != null) {
-                logger.info("Override Header:" + initialRequest.getHeaders().getHeader(HTTPConstants.HEADER_REQUEST_RANGE));
-                initialRequest.getHeaders().remove(HTTPConstants.HEADER_REQUEST_RANGE);
+            HTTPHeader removed;
+            if ((removed = initialRequest.getHeaders().remove(HTTPConstants.HEADER_REQUEST_RANGE)) != null) {
+                logger.info("Override Header:" + removed);
             }
             initialRequest.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, null, false));
-            final URLConnectionAdapter connection = browser.openRequestConnection(initialRequest, false);
+            final boolean followRedirect = isInitialConnectFollowingEnabled(initialRequest);
+            final URLConnectionAdapter connection = browser.openRequestConnection(initialRequest, followRedirect);
+            if (followRedirect) {
+                initialRequest = browser.getRequest();
+            }
             if (connection.getRequest().getLocation() != null) {
                 return connection;
             }
@@ -566,12 +596,19 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
     protected boolean isDownloadComplete() {
         if (isFileComplete()) {
             return true;
-        } else if (externalDownloadStop() == false && !hasErrors()) {
-            logger.info("isDownloadComplete: errorFree=true");
-            return true;
-        } else {
+        } else if (externalDownloadStop() || hasErrors()) {
             logger.info("isDownloadComplete: false");
             return false;
+        } else {
+            final BytesMappedFile lBytesMappedFile = this.bytesMappedFile.get();
+            final boolean sizeKnown = (lBytesMappedFile != null && lBytesMappedFile.getFileBytesMap().getFinalSize() >= 0) || getVerifiedFileSize() >= 0;
+            if (sizeKnown) {
+                /* the size is known but not all bytes have been loaded: no error was reported, but the file is still incomplete */
+                logger.info("isDownloadComplete: false(errorFree but incomplete)");
+                return false;
+            }
+            logger.info("isDownloadComplete: errorFree=true(unknown size)");
+            return true;
         }
     }
 
@@ -766,10 +803,15 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
                 }
             }
             if (connection == null || !connection.isOK()) {
+                final URLConnectionAdapter connection = this.connection;
                 if (connection != null) {
                     logger.finest(connection.toString());
+                    try {
+                        connection.disconnect();
+                    } catch (final Throwable ignore) {
+                    }
                 }
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, TimeUnit.MINUTES.toMillis(10));
             }
             downloadable.setAvailable(AvailableStatus.TRUE);
             downloadable.updateFinalFileName();
@@ -786,14 +828,23 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
                 logger.info("InitialConnection with RangeRequest: " + requestContentRange);
                 if (responseContentRange != null) {
                     if (responseContentRange[0] != requestedRange[0]) {
-                        throw new WTFException("FIXME: RangeError(From)");
+                        /* this connection will not be reused by a chunk (start differs), the chunk then opens its own connection */
+                        logger.warning("RangeWarning(From): requested:" + Arrays.toString(requestedRange) + "|response:" + Arrays.toString(responseContentRange));
                     }
                     if (requestedRange[1] >= 0 && responseContentRange[1] != requestedRange[1]) {
-                        throw new WTFException("FIXME: RangeError(To)");
+                        /*
+                         * A server may answer with a smaller (or larger) range than requested. The chunks are limited to their own range
+                         * and the strategy requests the remaining unmarked areas afterwards, so this is no reason to abort the download.
+                         */
+                        logger.info("RangeWarning(To): requested:" + Arrays.toString(requestedRange) + "|response:" + Arrays.toString(responseContentRange));
                     }
                 } else {
                     if (!"bytes".equalsIgnoreCase(responseAcceptRanges)) {
                         logger.info("It seems RangeRequest is not supported: " + responseAcceptRanges);
+                        setRangeRequestSupported(false);
+                    } else if (requestedRange[0] > 0 && connection.getResponseCode() == 200) {
+                        /* Server announces range support but ignored the range and sent the complete content from the beginning */
+                        logger.info("RangeRequest was ignored(200 instead of 206 for start " + requestedRange[0] + "): " + responseAcceptRanges);
                         setRangeRequestSupported(false);
                     }
                 }
@@ -817,14 +868,14 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
                 setRangeRequestSupported(false);
                 if (responseContentRange != null) {
                     if (responseContentRange[0] > 0) {
-                        throw new WTFException("UNSUPPORTED: resume content-Encoding");
+                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "UNSUPPORTED: resume content-Encoding");
                     }
                     if (contentLength >= 0 && responseContentRange[1] + 1 != contentLength) {
-                        throw new WTFException("UNSUPPORTED: chunked content-Encoding");
+                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "UNSUPPORTED: chunked content-Encoding");
                     }
                 } else {
                     if (requestedRange[0] >= 0 && requestedRange[0] != 0) {
-                        throw new WTFException("UNSUPPORTED: resume content-Encoding");
+                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "UNSUPPORTED: resume content-Encoding");
                     }
                 }
             }
@@ -860,18 +911,27 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
                 final FileBytesMap fileBytesMap = lockedBytesMappedFile.getFileBytesMap();
                 final long verifiedFileSize = downloadable.getVerifiedFileSize();
                 final long compareSize = fileBytesMap.getFinalSize();
+                final long expectedSize = contentLength >= 0 ? contentLength : verifiedFileSize;
+                if (fileBytesMap.getMarkedBytes() > 0 && expectedSize >= 0 && fileBytesMap.getSize() > expectedSize) {
+                    /* The remote file changed (e.g. got replaced by a smaller one): the old partial data is useless, restart from scratch */
+                    logger.warning("sizeMissmatch of BytesMappedFile(" + fileBytesMap.getSize() + ") and expected size(" + expectedSize + "): reset BytesMappedFile");
+                    fileBytesMap.reset();
+                    final RandomAccessFile partFileRaf = new RandomAccessFile(outputPartFile, "rw");
+                    try {
+                        partFileRaf.setLength(0);
+                    } finally {
+                        partFileRaf.close();
+                    }
+                    BytesMappedFileManager.getInstance().write(lockedBytesMappedFile);
+                }
                 if (fileBytesMap.getMarkedBytes() > 0) {
                     if (contentLength >= 0) {
-                        if (fileBytesMap.getSize() > contentLength) {
-                            throw new WTFException("FIXME: sizeMissmatch of BytesMappedFile(" + fileBytesMap.getSize() + ") and Content-Length(" + contentLength + ")");
-                        } else if (fileBytesMap.getFinalSize() < 0) {
+                        if (fileBytesMap.getFinalSize() < 0) {
                             logger.info("Set Content-Length(" + contentLength + ") for BytesMappedFile");
                             fileBytesMap.setFinalSize(contentLength);
                         }
                     } else if (verifiedFileSize >= 0) {
-                        if (fileBytesMap.getSize() > verifiedFileSize) {
-                            throw new WTFException("FIXME: sizeMissmatch of BytesMappedFile(" + fileBytesMap.getSize() + ") and VerifiedFileSize(" + verifiedFileSize + ")");
-                        } else if (fileBytesMap.getFinalSize() < 0) {
+                        if (fileBytesMap.getFinalSize() < 0) {
                             logger.info("Set VerifiedFileSize(" + verifiedFileSize + ") for BytesMappedFile");
                             fileBytesMap.setFinalSize(verifiedFileSize);
                         }
@@ -988,6 +1048,7 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
     }
 
     protected long getVerifiedFileSize() {
+        final URLConnectionAdapter connection = this.connection;
         final long verifiedFileSize = downloadable.getVerifiedFileSize();
         if (verifiedFileSize >= 0) {
             return verifiedFileSize;
@@ -1004,10 +1065,12 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
 
     @Override
     public URLConnectionAdapter getConnection() {
+        final URLConnectionAdapter connection = this.connection;
+        final Request initialRequest = this.initialRequest;
         if (connection == null && initialRequest != null) {
             return initialRequest.getHttpConnection();
         } else {
-            return this.connection;
+            return connection;
         }
     }
 
@@ -1104,19 +1167,21 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
                             finishedChunks.add(chunk);
                             activeChunks.remove(chunk);
                         } else if (getStateFlag().get() != STATEFLAG.RUN) {
+                            /* close the connection but keep the chunk until its thread has really finished */
                             chunk.closeConnections();
-                            activeChunks.remove(chunk);
                         }
                     }
-                    if (getStateFlag().get() == STATEFLAG.RUN && finishedChunks.size() == 0) {
+                    if (finishedChunks.size() == 0 && activeChunks.size() > 0) {
                         try {
-                            if (activeChunks.size() >= getChunkNum()) {
+                            if (getStateFlag().get() == STATEFLAG.RUN && activeChunks.size() >= getChunkNum()) {
                                 activeChunks.wait();
                             } else {
                                 activeChunks.wait(1000);
                             }
                         } catch (InterruptedException e) {
                             LogSource.exception(logger, e);
+                            /* treat an interrupt like an external stop */
+                            stopDownload();
                         }
                     }
                 }
@@ -1256,14 +1321,16 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
 
     public void cleanupDownladInterface() {
         try {
+            final Request initialRequest = this.initialRequest;
             if (initialRequest != null && initialRequest.getHttpConnection() != null) {
                 initialRequest.getHttpConnection().disconnect();
             }
         } catch (final Throwable ignore) {
         }
         try {
+            final URLConnectionAdapter connection = this.connection;
             if (connection != null) {
-                this.connection.disconnect();
+                connection.disconnect();
             }
         } catch (Throwable ignore) {
         }
@@ -1358,13 +1425,15 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
     public void onFlush(BytesMappedFile bytesMappedFile, IOException ioException) {
         if (ioException != null) {
             LogSource.exception(logger, ioException);
-            if (terminate()) {
+            if (stateFlag.get() == STATEFLAG.RUN) {
+                /* register the error before terminating, otherwise download() may finish in between and see an error free state */
                 final String message = ioException.getMessage();
                 if (StringUtils.containsIgnoreCase(message, "There is not enough space on the disk") || StringUtils.containsIgnoreCase(message, "No space left on device") || StringUtils.containsIgnoreCase(message, "Disk quota exceeded")) {
                     addError(HTTPChunk.ERROR.NOT_ENOUGH_SPACE_ON_DISK);
                 } else {
                     addError(HTTPChunk.ERROR.FLUSHING);
                 }
+                terminate();
             }
         }
     }

@@ -54,6 +54,7 @@ import jd.plugins.DecrypterRetryException.RetryReason;
 import jd.plugins.DownloadLink;
 import jd.plugins.FilePackage;
 import jd.plugins.LinkStatus;
+import jd.plugins.PluginBrowser;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.PluginForHost;
@@ -61,7 +62,7 @@ import jd.plugins.components.SiteType.SiteTemplate;
 import jd.plugins.hoster.TakefileLink;
 
 @SuppressWarnings("deprecation")
-@DecrypterPlugin(revision = "$Revision: 54276 $", interfaceVersion = 2, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54283 $", interfaceVersion = 2, names = {}, urls = {})
 public class GenericXFileShareProFolder extends PluginForDecrypt {
     private static final String[] domains        = new String[] { "up-4.net", "up-4ever.com", "up-4ever.net", "subyshare.com", "brupload.net", "powvideo.net", "salefiles.com", "free-uploading.com", "rapidfileshare.net", "fireget.com", "mixshared.com", "novafile.com", "novafile.org", "qtyfiles.com", "free-uploading.com", "free-uploading.com", "downloadani.me", "clicknupload.org", "isra.cloud", "world-files.com", "katfile.vip", "katfile.online", "katfile.cloud", "katfile.com", "filefox.cc", "cosmobox.org", "tstorage.info", "fastfile.cc", "datanodes.to", "filestore.me", "ezvn.net", "filoz.net", "filextras.com", "dropload.io", "datanodes.to", "file-me.top", "rapidx.cloud", "filekeeper.net", "moondl.com" };
     /* This list contains all hosts which need special Patterns (see below) - all other XFS hosts have the same folder patterns! */
@@ -147,7 +148,13 @@ public class GenericXFileShareProFolder extends PluginForDecrypt {
         try {
             hostPlg = this.getNewPluginForHostInstance(this.getHost());
             if (hostPlg instanceof XFileSharingProBasic) {
-                ((XFileSharingProBasic) hostPlg).prepBrowser(br, this.getHost());
+                final Browser br = hostPlg.createNewBrowserInstance();
+                if (br instanceof PluginBrowser) {
+                    this.br = ((PluginBrowser) br).createNewBrowserInstance(this);
+                } else {
+                    this.br = br;
+                }
+                ((XFileSharingProBasic) hostPlg).prepBrowser(this.br, this.getHost());
             }
         } catch (final Exception ignore) {
             /*

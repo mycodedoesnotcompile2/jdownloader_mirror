@@ -38,6 +38,7 @@ import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.JSonMapperException;
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.CompareUtils;
+import org.appwork.utils.CurrencyUtils;
 import org.appwork.utils.DebugMode;
 import org.appwork.utils.Exceptions;
 import org.appwork.utils.Regex;
@@ -105,7 +106,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-@HostPlugin(revision = "$Revision: 54274 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54291 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XFileSharingProBasic extends antiDDoSForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
@@ -1105,6 +1106,14 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         return br.containsHTML(">\\s*This video cannot be watched under this domain");
     }
 
+    /**
+     * Is to be used on "/d/<file_id>" pages. <br>
+     * Returns true if official video download is blocked.
+     */
+    protected boolean isOfficialVideoDownloadBlocked(final Browser br) {
+        return br.containsHTML(">\\s*Video can only be watched in an iframe");
+    }
+
     @Override
     public boolean checkLinks(final DownloadLink[] urls) {
         final String apiKey = this.getAPIKey();
@@ -1570,7 +1579,12 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         }
         if (probeDirectDownload(link, account, br, req, true)) {
             return AvailableStatus.TRUE;
-        } else if (isOffline(link, this.br)) {
+        }
+        if (this.isOfficialVideoDownloadBlocked(br)) {
+            logger.info("Official video download is not allowed");
+            return AvailableStatus.TRUE;
+        }
+        if (isOffline(link, this.br)) {
             if (!CompareUtils.equals(isRefererRequired, isRefererRequired(link))) {
                 return requestFileInformationWebsiteXFSNew(link, account);
             } else if (embedException != null) {
@@ -1644,6 +1658,13 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             }
         }
         this.checkErrors(br, correctBR(br), link, account);
+        final String[] fileInfo = internal_getFileInfoArray();
+        scanInfo(fileInfo);
+        processFileInfo(fileInfo, br, link);
+        if (!StringUtils.isEmpty(fileInfo[0])) {
+            /* Correct- and set filename */
+            setFilename(fileInfo[0], link, br);
+        }
         final String dllink = getDllink(link, account, br, getCorrectBR(br));
         if (!StringUtils.isEmpty(dllink)) {
             this.videoStreamDownloadurl = dllink;
@@ -1789,14 +1810,14 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             return URL_TYPE.OFFICIAL_VIDEO_DOWNLOAD;
         } else if (new Regex(path, PATTERN_FILE).patternFind()) {
             return URL_TYPE.FILE;
-        } else if (new Regex(path, PATTERN_NORMAL).patternFind()) {
-            return URL_TYPE.NORMAL;
         } else if (new Regex(path, PATTERN_EMBED_VIDEO).patternFind()) {
             return URL_TYPE.EMBED_VIDEO;
         } else if (new Regex(path, PATTERN_EMBED_VIDEO_2).patternFind()) {
             return URL_TYPE.EMBED_VIDEO_2;
         } else if (isImagehoster() && new Regex(path, PATTERN_IMAGE).patternFind()) {
             return URL_TYPE.IMAGE;
+        } else if (new Regex(path, PATTERN_NORMAL).patternFind()) {
+            return URL_TYPE.NORMAL;
         } else {
             logger.info("Unknown URL_TYPE: " + url);
             return null;
@@ -7004,9 +7025,9 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     /* **************************************************************************************************** */
     /*
      * XFileSharing Pro 5 renders its website client-side. All actions are XHR calls: A JSON object containing the field "op" is POSTed to
-     * "/" and the answer is a JSON object. Any answer may contain "error" or "redirect". Demo: https://xfilesharing.com/ <br>
-     * All file sizes and traffic values of XFS v5 use 1000 based units (1 MB = 1000 * 1000 bytes) while older XFS versions use 1024 based
-     * units, see parseSize.
+     * "/" and the answer is a JSON object. Any answer may contain "error" or "redirect". Demo: https://xfilesharing.com/ <br> All file
+     * sizes and traffic values of XFS v5 use 1000 based units (1 MB = 1000 * 1000 bytes) while older XFS versions use 1024 based units, see
+     * parseSize.
      */
 
     /**
@@ -7380,60 +7401,6 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         return true;
     }
 
-    /** Returns the currency for the given "currency_symbol" of XFS v5. Fallback is USD. */
-    protected Currency getCurrencyXFS5(final String currencySymbol) {
-        if (!StringUtils.isEmpty(currencySymbol)) {
-            switch (Encoding.htmlDecode(currencySymbol).trim()) {
-            case "€":
-                /* Euro sign */
-                return Currency.getInstance("EUR");
-            case "£":
-                /* Pound sign */
-                return Currency.getInstance("GBP");
-            case "¥":
-                /* Yen sign */
-                return Currency.getInstance("JPY");
-            case "₹":
-                /* Indian rupee sign */
-                return Currency.getInstance("INR");
-            case "₽":
-                /* Ruble sign */
-                return Currency.getInstance("RUB");
-            case "₺":
-                /* Turkish lira sign */
-                return Currency.getInstance("TRY");
-            case "₴":
-                /* Hryvnia sign */
-                return Currency.getInstance("UAH");
-            case "₩":
-                /* Won sign */
-                return Currency.getInstance("KRW");
-            case "₫":
-                /* Dong sign */
-                return Currency.getInstance("VND");
-            case "฿":
-                /* Baht sign */
-                return Currency.getInstance("THB");
-            case "₱":
-                /* Philippine peso sign */
-                return Currency.getInstance("PHP");
-            case "zł":
-                /* Zloty */
-                return Currency.getInstance("PLN");
-            case "R$":
-                return Currency.getInstance("BRL");
-            case "CHF":
-                return Currency.getInstance("CHF");
-            case "$":
-                break;
-            default:
-                logger.info("Unknown currency symbol: " + currencySymbol);
-                break;
-            }
-        }
-        return Currency.getInstance("USD");
-    }
-
     protected AccountInfo fetchAccountInfoWebsiteXFS5(final Account account) throws Exception {
         final Map<String, Object> boot = getBootXFS5(br);
         final Map<String, Object> user = getMapXFS5(boot, "user");
@@ -7453,10 +7420,10 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             final String accountTrafficLeftMBStr = StringUtils.valueOfOrNull(user.get("traffic_left_mb"));
             final double accountTrafficLeftMB = StringUtils.isEmpty(accountTrafficLeftMBStr) ? 0 : Double.parseDouble(accountTrafficLeftMBStr);
             final double trafficLeftMB = Math.max(accountTrafficLeftMB, Double.parseDouble(user.get("premium_traffic_mb").toString()));
-            ai.setTrafficLeft((long) (Math.max(trafficLeftMB, 0) * SizeFormatter.Unit.MB.getBytes1000()));
+            ai.setTrafficLeft(parseSize(Size.TRAFFIC, String.valueOf(Math.max(trafficLeftMB, 0)) + " MB"));
             /* Never smaller than the traffic left as bought traffic packages are not included in "bw_limit". */
             final double trafficMaxMB = Math.max(bw_limit, trafficLeftMB);
-            ai.setTrafficMax((long) (trafficMaxMB * SizeFormatter.Unit.MB.getBytes1000()));
+            ai.setTrafficMax(parseSize(Size.TRAFFIC, String.valueOf(trafficMaxMB) + " MB"));
         } else {
             ai.setUnlimitedTraffic();
         }
@@ -7473,7 +7440,9 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         if (!StringUtils.isEmpty(money)) {
             final Map<String, Object> site = (Map<String, Object>) boot.get("site");
             final String currencySymbol = site != null ? (String) site.get("currency_symbol") : null;
-            ai.setAccountBalance(Double.parseDouble(money), getCurrencyXFS5(currencySymbol));
+            /* Fallback is USD */
+            final Currency resolvedCurrency = CurrencyUtils.resolvePrimary(Encoding.htmlDecode(currencySymbol));
+            ai.setAccountBalance(Double.parseDouble(money), resolvedCurrency != null ? resolvedCurrency : CurrencyUtils.resolvePrimary("USD"));
         }
         /* Store API key so that the existing API handling can be used. */
         final String apikey = (String) callWebsiteXFS5(br, "my_account", null).get("usr_api_key");

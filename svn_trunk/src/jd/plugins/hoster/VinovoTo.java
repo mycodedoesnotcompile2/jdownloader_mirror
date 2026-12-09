@@ -37,18 +37,17 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 
-@HostPlugin(revision = "$Revision: 52355 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54291 $", interfaceVersion = 3, names = {}, urls = {})
 public class VinovoTo extends XFileSharingProBasic {
     public VinovoTo(final PluginWrapper wrapper) {
         super(wrapper);
-        // this.enablePremium(super.getPurchasePremiumURL());
     }
 
     /**
      * DEV NOTES XfileSharingProBasic Version SEE SUPER-CLASS<br />
      * mods: See overridden functions<br />
      * limit-info:<br />
-     * captchatype-info: null 4dignum solvemedia reCaptchaV2, hcaptcha<br />
+     * captchatype-info: null<br />
      * other:<br />
      */
     public static List<String[]> getPluginDomains() {
@@ -127,7 +126,10 @@ public class VinovoTo extends XFileSharingProBasic {
     @Override
     public String[] scanInfo(final String html, final String[] fileInfo) {
         super.scanInfo(html, fileInfo);
-        final String betterFilename = new Regex(html, "<h3>([^<]+)</h3>").getMatch(0);
+        String betterFilename = new Regex(html, "<h3>([^<]+)</h3>").getMatch(0);
+        if (betterFilename == null) {
+            betterFilename = new Regex(html, "<title>([^<]+) - VINOVO</title>").getMatch(0);
+        }
         if (betterFilename != null) {
             fileInfo[0] = betterFilename;
         }
@@ -204,6 +206,14 @@ public class VinovoTo extends XFileSharingProBasic {
             if (cdn_server == null) {
                 /* When video streaming is in use, we need to access the video embed page to obtain the cdn server value. */
                 br.getPage("/e/" + fuid);
+                /* Ensure to set filename if it hasn't been set already */
+                final String[] fileInfo = internal_getFileInfoArray();
+                scanInfo(this.getCorrectBR(br), fileInfo);
+                processFileInfo(fileInfo, br, link);
+                if (!StringUtils.isEmpty(fileInfo[0])) {
+                    /* Correct- and set filename */
+                    setFilename(fileInfo[0], link, br);
+                }
                 cdn_server = regex_cdn_server(br);
                 if (cdn_server == null) {
                     throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);

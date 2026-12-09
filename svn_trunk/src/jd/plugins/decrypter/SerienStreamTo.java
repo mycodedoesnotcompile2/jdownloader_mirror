@@ -23,6 +23,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -30,8 +31,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.appwork.storage.JSonStorage;
+import org.appwork.storage.TypeRef;
 import org.appwork.utils.Regex;
 import org.appwork.utils.StringUtils;
+import org.appwork.utils.encoding.Base64;
+import org.jdownloader.captcha.v2.challenge.altcha.CaptchaHelperCrawlerPluginAltcha;
 import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.AbstractCloudflareTurnstileCaptcha;
 import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.CaptchaHelperCrawlerPluginCloudflareTurnstile;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.AbstractRecaptchaV2;
@@ -39,6 +44,8 @@ import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperCrawlerPlu
 import org.jdownloader.plugins.components.config.SerienStreamToConfig;
 import org.jdownloader.plugins.components.config.SerienStreamToConfig.SeasonCrawlMode;
 import org.jdownloader.plugins.config.PluginConfigInterface;
+import org.jdownloader.plugins.controller.PluginClassLoader;
+import org.jdownloader.plugins.controller.PluginClassLoader.PluginClassLoaderChild;
 
 import jd.PluginWrapper;
 import jd.controlling.ProgressController;
@@ -46,6 +53,7 @@ import jd.gui.UserIO;
 import jd.http.Browser;
 import jd.nutils.encoding.Encoding;
 import jd.parser.html.Form;
+import jd.parser.html.Form.MethodType;
 import jd.plugins.CryptedLink;
 import jd.plugins.DecrypterException;
 import jd.plugins.DecrypterPlugin;
@@ -57,7 +65,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 54253 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54289 $", interfaceVersion = 3, names = {}, urls = {})
 public class SerienStreamTo extends PluginForDecrypt {
     @SuppressWarnings("deprecation")
     public SerienStreamTo(final PluginWrapper wrapper) {
@@ -151,15 +159,21 @@ public class SerienStreamTo extends PluginForDecrypt {
         }
     }
 
-    private DownloadLink crawlSingleRedirect(final Browser br, String url) throws PluginException, InterruptedException, DecrypterException, IOException, DecrypterRetryException {
+    private DownloadLink crawlSingleRedirect(final Browser br, String url) throws PluginException, InterruptedException, DecrypterException, IOException, DecrypterRetryException, Exception {
         /* Enforce https */
         url = url.replaceFirst("^(?i)http://", "https://");
         br.setFollowRedirects(false);
         final String initialHost = Browser.getHost(url, true);
+        /* Remember the page we came from (episode page): It contains the data of the "redirect gate" (captcha types, sitekey, ...). */
+        final String gateHtml = br.getRequest() != null ? br.getRequest().getHtmlCode() : null;
+        final String gateUrl = br.getRequest() != null ? br.getURL() : null;
         String redirectPage = br.getPage(url);
         String finallink = null;
         if (br.getRedirectLocation() != null) {
             finallink = br.getRedirectLocation();
+        } else if (br.containsHTML("var t = \"") && gateHtml != null && gateHtml.contains("episode-redirect-gate-root")) {
+            /* 2026-12-09: Cloudflare Turnstile + ALTCHA required at the same time */
+            finallink = this.crawlRedirectGate(br, gateHtml, gateUrl);
         } else if (AbstractRecaptchaV2.containsRecaptchaV2Class(br) || br.containsHTML("grecaptcha")) {
             br.setFollowRedirects(true);
             final Form captcha = br.getForm(0);
@@ -195,13 +209,9 @@ public class SerienStreamTo extends PluginForDecrypt {
         if (finallink == null) {
             if (br.containsHTML("var t = \"")) {
                 /**
-                 * 2026-04-01: Cloudflare Turnstile + Altcaptcha required (we do not support Altcaptcha) <br>
-                 * See: https://board.jdownloader.org/showthread.php?p=556817#post556817 * <br>
-                 * Screenshot: https://snipboard.io/Bk79ul.jpg/ <br>
-                 * TODO: 2026-10-22: ALTCHA is now supported via CaptchaHelperCrawlerPluginAltcha (solved by external captcha solvers, see
-                 * CAPTCHA_TYPE.ALTCHA). Implement it here once a test link is available: Analyze the page (challenge URL/JSON, form field
-                 * name, order of Turnstile + ALTCHA), then submit the token returned by "new CaptchaHelperCrawlerPluginAltcha(this,
-                 * br).getToken()" (default form field: AbstractAltchaCaptcha.FORM_FIELD_NAME).
+                 * Bridge page of a "/r?t=..." url without the episode page the captcha data (sitekey, ALTCHA url, csrf token) is taken
+                 * from, e.g. url added directly by the user. See: https://board.jdownloader.org/showthread.php?p=556817#post556817 <br>
+                 * Screenshot: https://snipboard.io/Bk79ul.jpg/
                  */
                 throw new DecrypterRetryException(RetryReason.HOST_RATE_LIMIT, "BLOCKIERT_DURCH_NICHT_UNTERSTÜTZTEN_CAPTCHA_TYP_ALTCAPTCHA", "Bitte lesen: https://board.jdownloader.org/showthread.php?p=556817#post556817");
             }
@@ -213,6 +223,210 @@ public class SerienStreamTo extends PluginForDecrypt {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
         return createDownloadlink(finallink);
+    }
+
+    /**
+     * Handles the "redirect gate": Cloudflare Turnstile and ALTCHA are required at the same time and both answers are sent in one POST
+     * request to "/r". Both captchas are solved at the same time in separate threads. If one of them fails, an exception is thrown.
+     *
+     * @param br
+     *            Browser containing the "bridge page" (/r?t=...) which contains the token "t".
+     * @param gateHtml
+     *            Html code of the episode page.
+     * @return Redirect location (final link)
+     */
+    @SuppressWarnings("unchecked")
+    private String crawlRedirectGate(final Browser br, final String gateHtml, final String gateUrl) throws Exception {
+        final String t = br.getRegex("var t = \"([^\"]+)\"").getMatch(0);
+        final String csrfToken = new Regex(gateHtml, "name=\"_token\" value=\"([^\"]+)\"").getMatch(0);
+        final String tier = new Regex(gateHtml, "data-redirect-gate-tier=\"([^\"]*)\"").getMatch(0);
+        final String turnstileSitekey = new Regex(gateHtml, "data-turnstile-sitekey=\"([^\"]+)\"").getMatch(0);
+        final String altchaChallengeUrl = new Regex(gateHtml, "data-altcha-challenge-url=\"([^\"]+)\"").getMatch(0);
+        if (t == null || csrfToken == null) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find token or csrf token");
+        }
+        final boolean requiresAltcha = "turnstile_altcha".equals(tier) && altchaChallengeUrl != null;
+        final boolean requiresTurnstile = turnstileSitekey != null && !"none".equals(tier);
+        logger.info("Redirect gate: tier=" + tier + "|altcha=" + requiresAltcha + "|turnstile=" + requiresTurnstile);
+        if (!requiresAltcha && !requiresTurnstile) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Unsupported redirect gate tier: " + tier);
+        }
+        /* Solvers only get the base URL of the current browser instance as site URL. */
+        final String siteUrl = br.getBaseURL();
+        final List<CaptchaSolverThread> threads = new ArrayList<CaptchaSolverThread>();
+        CaptchaSolverThread altchaThread = null;
+        String altchaChallengeJson = null;
+        if (requiresAltcha) {
+            final Browser brc = br.cloneBrowser();
+            brc.getHeaders().put("Accept", "application/json");
+            brc.getPage(altchaChallengeUrl);
+            final String challengeJson = brc.getRequest().getHtmlCode();
+            altchaChallengeJson = challengeJson;
+            altchaThread = new CaptchaSolverThread("ALTCHA") {
+                @Override
+                protected String solve() throws Exception {
+                    return new CaptchaHelperCrawlerPluginAltcha(SerienStreamTo.this, br, altchaChallengeUrl, challengeJson) {
+                        @Override
+                        protected String getSiteUrl() {
+                            return siteUrl;
+                        }
+                    }.getToken();
+                }
+            };
+            threads.add(altchaThread);
+        }
+        CaptchaSolverThread turnstileThread = null;
+        if (requiresTurnstile) {
+            turnstileThread = new CaptchaSolverThread("Turnstile") {
+                @Override
+                protected String solve() throws Exception {
+                    return new CaptchaHelperCrawlerPluginCloudflareTurnstile(SerienStreamTo.this, br, turnstileSitekey) {
+                        @Override
+                        protected String getSiteUrl() {
+                            return siteUrl;
+                        }
+                    }.getToken();
+                }
+            };
+            threads.add(turnstileThread);
+        }
+        /* Solve all captchas at the same time */
+        try {
+            final ThreadGroup threadGroup = new ThreadGroup(Thread.currentThread().getThreadGroup(), getHost() + ":captchas");
+            /* Thread group gets destroyed automatically once all its threads have finished. */
+            threadGroup.setDaemon(true);
+            final PluginClassLoaderChild classLoaderChild = PluginClassLoader.getThreadPluginClassLoaderChild();
+            final Object lock = new Object();
+            for (final CaptchaSolverThread thread : threads) {
+                thread.start(threadGroup, classLoaderChild, lock);
+            }
+            /*
+             * Throws the exception of the first thread that failed (even if the others are still running) -> Remaining threads get
+             * interrupted in finally block.
+             */
+            synchronized (lock) {
+                while (true) {
+                    boolean allDone = true;
+                    for (final CaptchaSolverThread thread : threads) {
+                        if (thread.isDone()) {
+                            thread.checkResult();
+                        } else {
+                            allDone = false;
+                        }
+                    }
+                    if (allDone) {
+                        break;
+                    }
+                    lock.wait();
+                }
+            }
+        } finally {
+            for (final CaptchaSolverThread thread : threads) {
+                thread.interrupt();
+            }
+        }
+        final Form form = new Form();
+        form.setMethod(MethodType.POST);
+        form.setAction(br.getURL("/r").toString());
+        form.put("_token", Encoding.urlEncode(csrfToken));
+        form.put("t", Encoding.urlEncode(t));
+        if (turnstileThread != null) {
+            form.put("cf-turnstile-response", Encoding.urlEncode(turnstileThread.getResult()));
+        }
+        if (altchaThread != null) {
+            String altchaPayload = altchaThread.getResult();
+            final Map<String, Object> payload = JSonStorage.restoreFromString(Base64.decodeToString(altchaPayload), TypeRef.MAP, null);
+            if (payload != null && payload.get("solution") instanceof Map) {
+                /* The website expects the flat format {...challenge, ...solution} (base64 encoded). */
+                final Map<String, Object> flat = new LinkedHashMap<String, Object>(JSonStorage.restoreFromString(altchaChallengeJson, TypeRef.MAP));
+                flat.putAll((Map<String, Object>) payload.get("solution"));
+                altchaPayload = Base64.encodeToString(JSonStorage.serializeToJson(flat).getBytes("UTF-8"), false);
+            }
+            form.put("altcha", Encoding.urlEncode(altchaPayload));
+        }
+        if (gateUrl != null) {
+            br.getHeaders().put("Referer", gateUrl);
+        }
+        br.submitForm(form);
+        final String finallink = br.getRedirectLocation();
+        if (finallink == null) {
+            /* Captcha answers have been rejected */
+            throw new PluginException(LinkStatus.ERROR_CAPTCHA);
+        }
+        return finallink;
+    }
+
+    /* TODO: This class is duplicated in HdencodeOrg -> Move it into a shared class. */
+    /** Solves one captcha in its own thread, result/exception is handed over to the crawler thread via {@link #checkResult()}. */
+    private static abstract class CaptchaSolverThread implements Runnable {
+        private final String                    name;
+        private volatile PluginClassLoaderChild classLoaderChild;
+        private volatile String                 result;
+        private volatile Throwable              throwable;
+        private volatile boolean                done;
+        private Object                          lock;
+        private Thread                          thread;
+
+        protected CaptchaSolverThread(final String name) {
+            this.name = name;
+        }
+
+        protected abstract String solve() throws Exception;
+
+        /** Starts solving within the given thread group using the plugin class loader of the calling (crawler) thread. */
+        private void start(final ThreadGroup threadGroup, final PluginClassLoaderChild classLoaderChild, final Object lock) {
+            this.classLoaderChild = classLoaderChild;
+            this.lock = lock;
+            thread = new Thread(threadGroup, this, threadGroup.getName() + ":" + name);
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        @Override
+        public void run() {
+            /* Own thread group -> removing the group mapping (null) does not affect other threads. */
+            PluginClassLoader.setThreadPluginClassLoaderChild(classLoaderChild, null);
+            try {
+                result = solve();
+            } catch (final Throwable e) {
+                throwable = e;
+            } finally {
+                PluginClassLoader.setThreadPluginClassLoaderChild(null, null);
+                done = true;
+                /* Wake up the crawler thread */
+                synchronized (lock) {
+                    lock.notifyAll();
+                }
+            }
+        }
+
+        private boolean isDone() {
+            return done;
+        }
+
+        /** Interrupts solving, e.g. because another captcha failed or the crawler got aborted. */
+        private void interrupt() {
+            final Thread thread = this.thread;
+            if (thread != null && thread.isAlive()) {
+                thread.interrupt();
+            }
+        }
+
+        /** Throws the exception of the solving thread, if any. Only call this after {@link #isDone()} returned true. */
+        private void checkResult() throws Exception {
+            final Throwable e = throwable;
+            if (e instanceof Exception) {
+                throw (Exception) e;
+            } else if (e instanceof Error) {
+                throw (Error) e;
+            } else if (result == null) {
+                throw new PluginException(LinkStatus.ERROR_CAPTCHA, name + " not solved");
+            }
+        }
+
+        private String getResult() {
+            return result;
+        }
     }
 
     private final Pattern NON_WORD_PATTERN = Pattern.compile("[^\\p{L}\\p{N}]+");
@@ -235,7 +449,7 @@ public class SerienStreamTo extends PluginForDecrypt {
         return words;
     }
 
-    private ArrayList<DownloadLink> crawlMirrors(final CryptedLink param, final String contenturl) throws PluginException, InterruptedException, DecrypterException, IOException, DecrypterRetryException {
+    private ArrayList<DownloadLink> crawlMirrors(final CryptedLink param, final String contenturl) throws PluginException, InterruptedException, DecrypterException, IOException, DecrypterRetryException, Exception {
         br.setFollowRedirects(true);
         br.getPage(contenturl);
         if (br.getHttpConnection().getResponseCode() == 404) {

@@ -6,11 +6,10 @@ import java.io.IOException;
 import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.util.Arrays;
-import java.util.Map;
-import java.util.Map.Entry;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.appwork.exceptions.WTFException;
+import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.config.JsonConfig;
 import org.appwork.utils.Exceptions;
 import org.appwork.utils.ReusableByteArrayOutputStream;
@@ -18,7 +17,7 @@ import org.appwork.utils.StringUtils;
 import org.appwork.utils.Time;
 import org.appwork.utils.logging2.LogInterface;
 import org.appwork.utils.logging2.LogSource;
-import org.appwork.utils.net.httpconnection.HTTPConnection.RequestMethod;
+import org.appwork.utils.net.HTTPHeader;
 import org.appwork.utils.net.throttledconnection.MeteredThrottledInputStream;
 import org.appwork.utils.os.CrossSystem;
 import org.appwork.utils.speedmeter.AverageSpeedMeter;
@@ -26,6 +25,7 @@ import org.jdownloader.settings.GeneralSettings;
 import org.jdownloader.translate._JDT;
 
 import jd.http.Browser;
+import jd.http.Request;
 import jd.http.URLConnectionAdapter;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
@@ -127,7 +127,13 @@ public class RAFChunk extends Thread {
      */
     private URLConnectionAdapter copyConnection(final URLConnectionAdapter connection) {
         final long start = startByte;
-        final String end = (endByte > 0 ? endByte + 1 : "") + "";
+        /*
+         * Known quirk: HTTP ranges are inclusive and endByte already is the last index of this chunk, so endByte + 1 also requests the first
+         * byte of the next chunk (overlap by 1, same as in OldRAFDownload.connectResumable). The chunk then loads and writes this byte too,
+         * at the same position and with the same data as the next chunk. This is harmless and possibly intended as protection against
+         * servers that handle the range end differently.
+         */
+        final String end = (endByte >= 0 ? endByte + 1 : "") + "";
         final long[] connectionRange = connection.getRange();
         if (connectionRange == null && start == 0) {
             // TODO: check if it is possible to reach endByte with connection
@@ -148,42 +154,29 @@ public class RAFChunk extends Thread {
         try {
             /* only forward referer if referer already has been sent! */
             final Browser br = downloadable.getContextBrowser();
-            boolean forwardReferer = br.getHeaders().contains("Referer");
             br.setReadTimeout(dl.getReadTimeout());
             br.setConnectTimeout(dl.getRequestTimeout());
-            /* set requested range */
-            final Map<String, String> request = connection.getRequestProperties();
-            if (request != null) {
-                String value;
-                for (Entry<String, String> next : request.entrySet()) {
-                    if (next.getValue() == null) {
-                        continue;
-                    }
-                    value = next.getValue().toString();
-                    br.getHeaders().put(next.getKey(), value);
-                }
+            final Request initialRequest = connection.getRequest();
+            Request request = initialRequest.cloneRequest();
+            final HTTPHeader initialRequestReferer = initialRequest.getHeaders().getHeader(HTTPConstants.HEADER_REQUEST_REFERER);
+            if (initialRequestReferer != null) {
+                /* overwriteAllowed = false, we want to stick to this referer */
+                request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_REFERER, initialRequestReferer.getValue(), false));
             }
-            if (!forwardReferer) {
-                /* only forward referer if referer already has been sent! */
-                br.setCurrentURL(null);
+            /* encoding would make the indices no longer match the real file indices */
+            request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "identity", false));
+            if (StringUtils.isEmpty(end)) {
+                request.getHeaders().put(HTTPConstants.HEADER_REQUEST_RANGE, "bytes=" + start + "-");
+            } else {
+                request.getHeaders().put(HTTPConstants.HEADER_REQUEST_RANGE, "bytes=" + start + "-" + end);
             }
             URLConnectionAdapter con = null;
             boolean returnConnection = false;
             try {
-                if (connection.getRequestMethod() == RequestMethod.POST) {
-                    if (StringUtils.isEmpty(end)) {
-                        connection.getRequest().getHeaders().put("Range", "bytes=" + start + "-");
-                    } else {
-                        connection.getRequest().getHeaders().put("Range", "bytes=" + start + "-" + end);
-                    }
-                    con = br.openRequestConnection(connection.getRequest());
-                } else {
-                    if (StringUtils.isEmpty(end)) {
-                        br.getHeaders().put("Range", "bytes=" + start + "-");
-                    } else {
-                        br.getHeaders().put("Range", "bytes=" + start + "-" + end);
-                    }
-                    con = br.openGetConnection(connection.getURL() + "");
+                final boolean followRedirect = dl.isInitialConnectFollowingEnabled(request);
+                con = br.openRequestConnection(request, followRedirect);
+                if (followRedirect) {
+                    request = br.getRequest();
                 }
                 if (!con.isOK()) {
                     if (con.getResponseCode() != 416) {
@@ -194,6 +187,7 @@ public class RAFChunk extends Thread {
                     return null;
                 }
                 if (con.getRequest().getLocation() != null) {
+                    br.followConnection();
                     dl.error(new PluginException(LinkStatus.ERROR_DOWNLOAD_INCOMPLETE, "Server: Redirect"));
                     return null;
                 }
@@ -233,7 +227,7 @@ public class RAFChunk extends Thread {
             return;
         }
         /* +1 because of startByte also gets loaded (startbyte till endbyte) */
-        if (endByte > 0) {
+        if (endByte >= 0) {
             bytes2Do = (endByte - startByte) + 1;
         }
         boolean remoteIO = false;
@@ -266,7 +260,7 @@ public class RAFChunk extends Thread {
                             /* we reached our flush level or full buffer */
                             break readLoop;
                         }
-                        if (endByte > 0) {
+                        if (endByte >= 0) {
                             /* read only as much as needed */
                             remoteIO = true;
                             int readMaxNext = (int) Math.min(bytes2Do, bufLeft);
@@ -376,10 +370,10 @@ public class RAFChunk extends Thread {
                     }
                 }
                 /* enough bytes loaded */
-                if (bytes2Do == 0 && endByte > 0) {
+                if (bytes2Do == 0 && endByte >= 0) {
                     break;
                 }
-                if (getCurrentBytesPosition() > endByte && endByte > 0) {
+                if (getCurrentBytesPosition() > endByte && endByte >= 0) {
                     break;
                 }
             }
@@ -395,8 +389,11 @@ public class RAFChunk extends Thread {
                 logger.warning("flushed(final):eof:" + reachedEOF + "|exClosed:" + isExternalyAborted() + "|conClosed:" + connectionclosed + "|read:" + bytesRead + "|toWrite:" + buffer.size() + "|written:" + bytesWritten);
             }
             logger.info("ExternalAbort: " + isExternalyAborted());
-            long endPosition = endByte;
-            if (endPosition < 0) {
+            /* endByte is the last index (inclusive), the position is the next byte to load -> exclusive end is endByte+1 */
+            final long endPosition;
+            if (endByte >= 0) {
+                endPosition = endByte + 1;
+            } else {
                 endPosition = downloadable.getVerifiedFileSize();
             }
             if (endPosition >= 0 && getCurrentBytesPosition() < endPosition) {
@@ -614,7 +611,16 @@ public class RAFChunk extends Thread {
                     return;
                 }
             } else {
-                connection = copyConnection(originalConnection);
+                connection = copyConnection(getOriginalConnection());
+                if (connection == null) {
+                    if (this.isExternalyAborted()) {
+                        logger.severe("ExternalyAborted: no copyConnection for " + getID());
+                        return;
+                    }
+                    dl.error(new PluginException(LinkStatus.ERROR_DOWNLOAD_INCOMPLETE, COULD_NOT_CLONE_CONNECTION).localizedMessage(_JDT.T.download_error_message_connectioncopyerror()));
+                    logger.severe("ERROR Chunk (connection copy failed) " + getID());
+                    return;
+                }
             }
             final long[] ContentRange = connection.getRange();
             final long contentLength = connection.getLongContentLength();
@@ -664,7 +670,7 @@ public class RAFChunk extends Thread {
                  * we did not request a range but got a content-range response,WTF?!
                  */
                 logger.severe("No Range Request -> Content-Range Response?!");
-                if (endByte > 0 && endByte != ContentRange[1]) {
+                if (endByte >= 0 && endByte != ContentRange[1]) {
                     logger.info("EndByte missmatch! " + endByte + "!=" + ContentRange[1]);
                 }
                 endByte = ContentRange[1];
@@ -678,7 +684,7 @@ public class RAFChunk extends Thread {
                     dl.error(new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "unsupported resume with content-encoding:" + encoding));
                     return;
                 }
-            } else if (endByte <= 0) {
+            } else if (endByte < 0) {
                 /* endByte not yet set!, use Content-Length */
                 if (contentLength > 0) {
                     final long end = contentLength - 1;
@@ -728,7 +734,7 @@ public class RAFChunk extends Thread {
 
     public void closeConnections() {
         connectionclosed.set(true);
-        if (Thread.currentThread().isAlive() == false) {
+        if (this.isAlive() == false) {
             running.set(false);
         }
         super.interrupt();
@@ -736,17 +742,20 @@ public class RAFChunk extends Thread {
             inputStream.close();
         } catch (Throwable e) {
         }
+        /* do not null the connection fields here, the chunk thread may still use them */
         try {
-            getCurrentConnection().disconnect();
+            final URLConnectionAdapter lCurrentConnection = getCurrentConnection();
+            if (lCurrentConnection != null) {
+                lCurrentConnection.disconnect();
+            }
         } catch (Throwable e) {
-        } finally {
-            originalConnection = null;
         }
         try {
-            getOriginalConnection().disconnect();
+            final URLConnectionAdapter lOriginalConnection = getOriginalConnection();
+            if (lOriginalConnection != null) {
+                lOriginalConnection.disconnect();
+            }
         } catch (Throwable e) {
-        } finally {
-            connection = null;
         }
     }
 

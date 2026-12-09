@@ -159,14 +159,16 @@ public class HTTPChunk extends Thread {
         try {
             Browser br = downloadable.getContextBrowser();
             br.setLogger(logger);
-            Request request = dl.getRequest().cloneRequest();
+            final Request initialRequest = dl.getRequest();
+            Request request = initialRequest.cloneRequest();
+            final HTTPHeader initialRequestReferer = initialRequest.getHeaders().getHeader(HTTPConstants.HEADER_REQUEST_REFERER);
+            if (initialRequestReferer != null) {
+                /* overwriteAllowed = false, we want to stick to this referer */
+                request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_REFERER, initialRequestReferer.getValue(), false));
+            }
             request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "identity", false));
             request.setConnectTimeout(dl.getRequestTimeout());
             request.setReadTimeout(dl.getReadTimeout());
-            if (!br.getHeaders().contains(HTTPConstants.HEADER_REQUEST_REFERER)) {
-                /* only forward referer if referer already has been sent! */
-                br.setCurrentURL(null);
-            }
             boolean returnConnection = false;
             try {
                 final String requestedRange;
@@ -176,20 +178,26 @@ public class HTTPChunk extends Thread {
                     requestedRange = null;
                 }
                 request.getHeaders().remove(HTTPConstants.HEADER_REQUEST_RANGE);
-                request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, requestedRange, false));
+                if (requestedRange != null) {
+                    request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, requestedRange, false));
+                }
                 try {
                     downloadable.waitForNextConnectionAllowed();
                 } catch (InterruptedException e1) {
-                    if (downloadable.isInterrupted()) {
-                        setError(ERROR.ABORT, e1);
-                    }
+                    /* never end silently without error, otherwise the strategy would just request the same chunk again */
+                    setError(downloadable.isInterrupted() ? ERROR.ABORT : ERROR.CONNECTING, e1);
                     return null;
                 }
                 if (isExternalyAborted()) {
                     setError(ERROR.ABORT, null);
                     return null;
                 }
-                con = br.openRequestConnection(request, false);
+                final boolean followRedirect = dl.isInitialConnectFollowingEnabled(request);
+                /* publish the connection early so closeConnections() can already disconnect it */
+                currentConnection = con = br.openRequestConnection(request, followRedirect);
+                if (followRedirect) {
+                    request = br.getRequest();
+                }
                 int maxRedirects = 10;
                 while (con.getRequest().getLocation() != null && maxRedirects-- > 0) {
                     con.disconnect();
@@ -197,16 +205,14 @@ public class HTTPChunk extends Thread {
                     try {
                         downloadable.waitForNextConnectionAllowed();
                     } catch (InterruptedException e1) {
-                        if (downloadable.isInterrupted()) {
-                            setError(ERROR.ABORT, e1);
-                        }
+                        setError(downloadable.isInterrupted() ? ERROR.ABORT : ERROR.CONNECTING, e1);
                         return null;
                     }
                     if (isExternalyAborted()) {
                         setError(ERROR.ABORT, null);
                         return null;
                     }
-                    con = br.openRequestConnection(request, false);
+                    currentConnection = con = br.openRequestConnection(request, false);
                 }
                 if (con.getRequest().getLocation() != null) {
                     setError(ERROR.REDIRECT, null);
@@ -255,12 +261,13 @@ public class HTTPChunk extends Thread {
                                     }
                                 }
                             }
-                        } else {
-                            // this part of code can only be reached for non first/initial connection
-                            new IOException("FIXME");
                         }
                         returnConnection = true;
                         return con;
+                    } else {
+                        /* validation passed (e.g. IIS workaround) but the status is neither 200 nor 206: must not end silently */
+                        setError(ERROR.INVALID_RESPONSE, new IOException("Invalid response code:" + con.getResponseCode()));
+                        return null;
                     }
                 } else {
                     if (con.getResponseCode() == 200 || con.getResponseCode() == 206) {
@@ -317,7 +324,13 @@ public class HTTPChunk extends Thread {
                     if (chunkRange.getLoaded() == 0) {
                         throw new IOException("No bytes read!");
                     } else {
-                        chunkRange.setValidLoaded(true);
+                        final long expectedLength = getExpectedLength(connection);
+                        if (expectedLength < 0 || chunkRange.getLoaded() >= expectedLength) {
+                            chunkRange.setValidLoaded(true);
+                        } else {
+                            /* premature EOF: not a valid end of content, the strategy requests the remaining area */
+                            logger.info("Premature EOF: " + chunkRange + "|expected:" + expectedLength);
+                        }
                         break;
                     }
                 }
@@ -336,6 +349,26 @@ public class HTTPChunk extends Thread {
             } catch (final Throwable ignore) {
             }
         }
+    }
+
+    /**
+     * returns the number of bytes this chunk should receive on the given connection or -1 if unknown
+     */
+    private long getExpectedLength(final URLConnectionAdapter connection) {
+        long expected = chunkRange.getLength();
+        final long[] responseRange = connection.getRange();
+        long available = -1;
+        if (responseRange != null) {
+            if (responseRange[1] >= responseRange[0]) {
+                available = responseRange[1] - responseRange[0] + 1;
+            }
+        } else if (!connection.isContentDecoded()) {
+            available = connection.getLongContentLength();
+        }
+        if (available >= 0 && (expected < 0 || available < expected)) {
+            expected = available;
+        }
+        return expected;
     }
 
     private boolean isExternalyAborted() {
@@ -388,7 +421,8 @@ public class HTTPChunk extends Thread {
             if (isAlive() == false) {
                 runningFlag.set(false);
             } else {
-                setError(ERROR.ABORT, null);
+                /* set directly: setError() ignores errors once connectionClosedFlag is set */
+                this.error.compareAndSet(ERROR.NONE, ERROR.ABORT);
             }
             try {
                 URLConnectionAdapter lCurrentConnection = currentConnection;

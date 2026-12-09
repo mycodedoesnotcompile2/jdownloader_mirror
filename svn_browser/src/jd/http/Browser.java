@@ -146,7 +146,6 @@ public class Browser implements HTTPConnectionFactoryInterface {
         STRICT_ORIGIN,
         STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
         UNSAFE_URL;
-
         public static boolean isDowngrade(final Request current, final Request next) {
             return StringUtils.equalsIgnoreCase("https", current.getURL().getProtocol()) && !StringUtils.equalsIgnoreCase("https", next.getURL().getProtocol());
         }
@@ -738,7 +737,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
     private String                              acceptLanguage        = "de, en-gb;q=0.9, en;q=0.8";
     /*
      * -1 means use default Timeouts
-     * 
+     *
      * 0 means infinite (DO NOT USE if not needed)
      */
     private int                                 connectTimeout        = -1;
@@ -1072,14 +1071,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
      * Creates a new postrequest based an an requestVariable ArrayList
      *
      * @deprecated use {@link #createPostRequest(String, UrlQuery, String)
-     *
-     *
-     *
-     *
-     *
-     *
-     *
-     *
+     * 
      */
     @Deprecated
     public PostRequest createPostRequest(String url, final List<KeyValueStringEntry> post, final String encoding) throws IOException {
@@ -2016,8 +2008,8 @@ public class Browser implements HTTPConnectionFactoryInterface {
     }
 
     /**
-     * https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Sec-Fetch-Site </br>
-     * auto completes Sec-Fetch-Site, some websites(eg facebook) check it
+     * https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Sec-Fetch-Site </br> auto completes Sec-Fetch-Site, some websites(eg
+     * facebook) check it
      */
     protected void autoCompleteHeaders(final Request request) throws IOException {
         if (request == null) {
@@ -2140,6 +2132,11 @@ public class Browser implements HTTPConnectionFactoryInterface {
      * itself. On the first request of a fresh browser there is no current page, then the referrer value is compared with nextRequest (see
      * getReferrerPolicyCurrentRequest): a referrer of another website is cross-origin and shortened to its origin by the default policy,
      * use UNSAFE_URL to send it in full.
+     *
+     * Note: if the Referer header of nextRequest is not overwritable (HTTPHeader.isAllowOverwrite() == false), the put() calls below
+     * (ORIGIN, UNSAFE_URL) are ignored by the HeaderCollection and the header keeps its full value, although the returned value is the
+     * shortened one. NO_REFERRER removes the header anyway (remove() ignores allowOverwrite). So the result for such a header depends on
+     * the policy.
      *
      * @param referrerPolicy
      * @param nextRequest
@@ -2806,8 +2803,11 @@ public class Browser implements HTTPConnectionFactoryInterface {
      * 1.) Referer header of the browser headers (br.getHeaders()). It is removed (get and clear), so it is only used for the next request.
      *
      * 2.) Referer header of the given request itself (e.g. set via request.getHeaders() before br.getPage(request)), only if it is the
-     * first request (no redirect origin). An explicitly set request referrer has priority over the current page. For the following requests
-     * of a redirect chain it is not used, there the current page / last request is more relevant.
+     * first request (no redirect origin) or if the header is not overwritable (HTTPHeader.isAllowOverwrite() == false). An explicitly set
+     * request referrer has priority over the current page. For the following requests of a redirect chain an overwritable Referer is not
+     * used, there the current page / last request is more relevant (the Request copy constructor removes it). A not overwritable Referer
+     * is kept by the copy constructor, so it stays on every request of the redirect chain (until NO_REFERRER removes it, e.g. on a
+     * downgrade) and is not shortened by the referrer policy, even for cross-origin redirects.
      *
      * 3.) currentURL (see {@link #setCurrentURL(String)})
      *
@@ -2820,7 +2820,8 @@ public class Browser implements HTTPConnectionFactoryInterface {
      * - for the next request: br.getHeaders().put(HTTPConstants.HEADER_REQUEST_REFERER, value)
      *
      * - for one specific request object: request.getHeaders().put(HTTPConstants.HEADER_REQUEST_REFERER, value), only used for this first
-     * request, not for the requests that follow a redirect
+     * request, not for the requests that follow a redirect (unless the Referer header is not overwritable, then it stays for the whole
+     * redirect chain)
      *
      * - in both cases the referrer policy may still shorten (origin only) or remove the value, e.g. the default
      * STRICT_ORIGIN_WHEN_CROSS_ORIGIN sends only the origin for cross-origin requests (compared with the current page, on the first request
@@ -2838,14 +2839,10 @@ public class Browser implements HTTPConnectionFactoryInterface {
         if (refererURLHeader != null) {
             return refererURLHeader;
         }
-        if (nextRequest != null && nextRequest.getRedirectOrigin() == null) {
-            /*
-             * explicitly set referrer of the first request must not be overwritten by currentURL/base request. Not used for requests that
-             * follow a redirect
-             */
-            final String nextRequestReferer = nextRequest.getHeaders().getValue(HTTPConstants.HEADER_REQUEST_REFERER);
-            if (nextRequestReferer != null) {
-                return nextRequestReferer;
+        if (nextRequest != null) {
+            final HTTPHeader nextRequestReferer = nextRequest.getHeaders().getHeader(HTTPConstants.HEADER_REQUEST_REFERER);
+            if (nextRequestReferer != null && (nextRequest.getRedirectOrigin() == null || !nextRequestReferer.isAllowOverwrite())) {
+                return nextRequestReferer.getValue();
             }
         }
         final Object lCurrentURL = this.currentURL;
@@ -2861,6 +2858,12 @@ public class Browser implements HTTPConnectionFactoryInterface {
         if (nextRequest != null) {
             final Request redirectOrigin = nextRequest.getRedirectOrigin();
             if (redirectOrigin != null) {
+                /*
+                 * Only reached without base request (e.g. the first request was an XHR). Uses the Referer header of the origin request,
+                 * which was already processed by the referrer policy (may be shortened to its origin). A real browser would apply the
+                 * policy to the original referrer again for every hop, so e.g. a redirect back to the referrer's origin sends only the
+                 * origin here instead of the full URL.
+                 */
                 return this.getRefererURL(redirectOrigin);
             }
         }
@@ -2897,8 +2900,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
     }
 
     /**
-     * Sets Browser upper page load limit Byte value. </br>
-     * Use Integer.MAX_VALUE for "unlimited" (do not use "-1"!).
+     * Sets Browser upper page load limit Byte value. </br> Use Integer.MAX_VALUE for "unlimited" (do not use "-1"!).
      *
      * @since JD2
      * @param i
@@ -3049,8 +3051,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
     }
 
     /**
-     * Checks for block by firewalls and similar. </br>
-     * To be called after a sent request.
+     * Checks for block by firewalls and similar. </br> To be called after a sent request.
      */
     public void checkForBlockedByAfterLoadConnection(Request request) throws IOException {
         if (!this.getThrowExceptionOnBlockedBy(request)) {
@@ -3082,8 +3083,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
         /* 520: Web server is returning an unknown error | 526: Invalid SSL certificate */
         /**
          * TODO: 2023-12-21: Maybe remove reliance on http status-code as it looks like literally any status code can be returned when a
-         * Cloudflare block happens. </br>
-         * I've just added code 502 to the list of "Cloudflare response-codes".
+         * Cloudflare block happens. </br> I've just added code 502 to the list of "Cloudflare response-codes".
          */
         /*
          * It is really important to also check for Cloudflare html else stuff will fail/break e.g. icerbox.com wrong login -> Cloudflare
@@ -3533,8 +3533,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
                         return this;
                     }
                     /**
-                     * <title>Sito Illegale - AGCOM</title>
-                     * <h1>ATTENZIONE SITO ILLEGALE</h1>
+                     * <title>Sito Illegale - AGCOM</title> <h1>ATTENZIONE SITO ILLEGALE</h1>
                      *
                      * <p class="warning-text">
                      * L'accesso al presente sito è stato disabilitato in esecuzione di un provvedimento Agcom per violazione del diritto
@@ -3553,9 +3552,9 @@ public class Browser implements HTTPConnectionFactoryInterface {
                      * </p>
                      *
                      * <p>
-                     * Per maggiori informazioni visita la
-                     * <a href="https://www.agcom.it/competenze/piattaforme-online/antipirateria-e-piracy-shield">pagina dedicata</a> sul
-                     * sito Agcom.it
+                     * Per maggiori informazioni visita la <a
+                     * href="https://www.agcom.it/competenze/piattaforme-online/antipirateria-e-piracy-shield">pagina dedicata</a> sul sito
+                     * Agcom.it
                      * </p>
                      */
                     if (request.containsHTML("<h1>\\s*ATTENZIONE SITO ILLEGALE\\s*</h1>") && request.containsHTML("per violazione del diritto") && request.containsHTML("www\\.agcom\\.it")) {
@@ -4021,8 +4020,8 @@ public class Browser implements HTTPConnectionFactoryInterface {
                     return null;
                 }
                 if (true) { /*
-                             * TODO: Add header based detection too -> At least check "server" header so we do not only rely on html code.
-                             */
+                 * TODO: Add header based detection too -> At least check "server" header so we do not only rely on html code.
+                 */
                     /* See new ESET NOD32 html code 2023: https://board.jdownloader.org/showthread.php?t=91433 */
                     return null;
                 }
@@ -4246,8 +4245,8 @@ public class Browser implements HTTPConnectionFactoryInterface {
     }
 
     /**
-     * Returns true if any antiddos provider/other sort of blocking is blocking at this moment. </br>
-     * See also: https://svn.jdownloader.org/issues/89834
+     * Returns true if any antiddos provider/other sort of blocking is blocking at this moment. </br> See also:
+     * https://svn.jdownloader.org/issues/89834
      */
     public boolean isBlocked() {
         final Request request = this.getRequest();

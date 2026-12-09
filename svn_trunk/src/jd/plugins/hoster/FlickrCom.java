@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import org.appwork.storage.TypeRef;
@@ -68,7 +69,7 @@ import jd.plugins.download.HashInfo;
 import jd.plugins.download.raf.HTTPDownloader;
 import jd.utils.JDUtilities;
 
-@HostPlugin(revision = "$Revision: 54262 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
+@HostPlugin(revision = "$Revision: 54297 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
 public class FlickrCom extends PluginForHost {
     public FlickrCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -242,25 +243,80 @@ public class FlickrCom extends PluginForHost {
         }
     }
 
-    protected boolean tryOriginalDownload(final DownloadLink link, String storedDirecturl) {
-        final String qualityStr = getPreferredQualityStr(link);
-        if (!isVideo(link) && "o".equalsIgnoreCase(qualityStr) && StringUtils.containsIgnoreCase(storedDirecturl, "live.staticflickr.com") && !Boolean.FALSE.equals(link.getProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD))) {
-            /* _o does not always return original, try download button! */
-            final String imageID = new Regex(storedDirecturl, "/\\d+/(\\d+)").getMatch(0);
-            final String imageSecret = new Regex(storedDirecturl, "/\\d+/\\d+_([^_]+)").getMatch(0);
-            final String downloadURL = "https://flickr.com/photo_download.gne?id=" + imageID + "&secret=" + imageSecret + "&size=o";
-            try {
-                if (checkDirecturl(link, downloadURL)) {
-                    final String directURLProperty = getDirecturlProperty(link);
-                    link.setProperty(directURLProperty, downloadURL);
-                    link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.TRUE);
-                    return true;
-                }
-            } catch (Exception e) {
-                logger.log(e);
-            }
-            link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.FALSE);
+    /**
+     * Returns the URL of the "download original" button for the given item if it should be tried, else null. </br>
+     * "_o" directurls do not always return the original file, the download button does.
+     */
+    private String getOriginalDownloadURL(final DownloadLink link, final String storedDirecturl) {
+        if (isVideo(link)) {
+            return null;
+        } else if (!"o".equalsIgnoreCase(getPreferredQualityStr(link))) {
+            return null;
+        } else if (!StringUtils.containsIgnoreCase(storedDirecturl, "live.staticflickr.com")) {
+            return null;
+        } else if (Boolean.FALSE.equals(link.getProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD))) {
+            /* We already tried this and it did not work. */
+            return null;
         }
+        final String imageID = new Regex(storedDirecturl, "/\\d+/(\\d+)").getMatch(0);
+        final String imageSecret = new Regex(storedDirecturl, "/\\d+/\\d+_([^_]+)").getMatch(0);
+        if (imageID == null || imageSecret == null) {
+            return null;
+        }
+        return "https://flickr.com/photo_download.gne?id=" + imageID + "&secret=" + imageSecret + "&size=o";
+    }
+
+    /** Linkcheck: Checks if the "download original" button can be used and if so, stores its URL as directurl. */
+    protected boolean tryOriginalDownload(final DownloadLink link, final String storedDirecturl) throws Exception {
+        final String downloadURL = getOriginalDownloadURL(link, storedDirecturl);
+        if (downloadURL == null) {
+            return false;
+        }
+        try {
+            if (checkDirecturl(link, downloadURL)) {
+                link.setProperty(getDirecturlProperty(link), downloadURL);
+                link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.TRUE);
+                return true;
+            }
+        } catch (final PluginException e) {
+            if (e.getLinkStatus() == LinkStatus.ERROR_IP_BLOCKED) {
+                /* Temporary problem which has nothing to do with the original download: Don't remember it as not working. */
+                throw e;
+            }
+            logger.log(e);
+        }
+        /*
+         * Other exceptions (e.g. IOException like timeouts) are temporary problems too and are thrown on purpose: Only remember the
+         * original download as not working if the server really refused it.
+         */
+        link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.FALSE);
+        return false;
+    }
+
+    /**
+     * Download: Tries to open the download connection via the "download original" button. This is the one and only request to that URL,
+     * there is no separate check beforehand. </br>
+     * On success, "dl" is set with an open connection and true is returned. On failure the connection is closed, the original download is
+     * remembered as not working and false is returned so the caller can use the normal directurl.
+     */
+    private boolean openOriginalDownload(final DownloadLink link, final Account account, final String downloadURL) throws Exception {
+        try {
+            dl = jd.plugins.BrowserAdapter.openDownload(br, link, downloadURL, isResumeable(link, account), getMaxChunks(link));
+            this.handleConnectionErrors(br, dl.getConnection());
+            link.setProperty(getDirecturlProperty(link), downloadURL);
+            link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.TRUE);
+            return true;
+        } catch (final PluginException e) {
+            if (e.getLinkStatus() == LinkStatus.ERROR_IP_BLOCKED) {
+                /* Not a problem of the original download: Don't remember it as not working. */
+                throw e;
+            }
+            logger.log(e);
+        }
+        /*
+         * Other exceptions (e.g. IOException like timeouts) are temporary problems too and are thrown on purpose, see tryOriginalDownload.
+         */
+        link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.FALSE);
         return false;
     }
 
@@ -291,16 +347,22 @@ public class FlickrCom extends PluginForHost {
         /* Picture direct-URLs are static --> Rely on them. */
         final String storedDirecturl = getStoredDirecturl(link);
         if (storedDirecturl != null) {
+            if (PluginEnvironment.DOWNLOAD.isCurrentPluginEnvironment() && !isVideo(link)) {
+                /* Photo directurls are static and handleDownload opens the connection right after this anyway -> No extra check needed. */
+                setFilename(this, link);
+                return AvailableStatus.TRUE;
+            }
             if (tryOriginalDownload(link, storedDirecturl)) {
+                setFilename(this, link);
                 return AvailableStatus.TRUE;
             }
             logger.info("Doing linkcheck via directurl");
             if (checkDirecturl(link, storedDirecturl)) {
                 logger.info("Linkcheck via directurl successful");
+                setFilename(this, link);
                 return AvailableStatus.TRUE;
-            } else {
-                logger.info("Linkcheck via directurl failed --> Full linkcheck needed to get fresh directurl");
             }
+            logger.info("Linkcheck via directurl failed because the directurl is outdated (it was removed from the link) --> Full linkcheck needed to get fresh directurl");
         }
         if (account != null) {
             login(account, false);
@@ -343,7 +405,11 @@ public class FlickrCom extends PluginForHost {
         link.setFinalFileName(getFormattedFilename(plugin, link));
     }
 
-    /** Checks single video/photo via website and sets required DownloadLink properties. */
+    /**
+     * Checks single video/photo via website and sets required DownloadLink properties. </br>
+     * NOT REMOVED: This method is dead code, it is never used because "useAPI" in requestFileInformation is always true. Left in place on
+     * purpose until it is decided whether the website fallback is still wanted.
+     */
     @Deprecated
     private void availablecheckWebsite(final DownloadLink link, final Account account) throws Exception {
         /* 2021-09-13: Don't do this anymore as it may not always work for videos! */
@@ -622,6 +688,10 @@ public class FlickrCom extends PluginForHost {
         query.add("nojsoncallback", "1");
         apibr.getPage(FlickrComCrawler.API_BASE + "services/rest?" + query.toString());
         Map<String, Object> entries = restoreFromString(apibr.getRequest().getHtmlCode(), TypeRef.MAP);
+        if (StringUtils.equalsIgnoreCase(entries.get("stat").toString(), "fail")) {
+            /* E.g. video is private/deleted. Same handling as in availablecheckAPI. */
+            throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+        }
         /*
          * 2021-09-09: Found 2 video types so far: "700" and "iphone_wifi" --> Both are equal in filesize. If more are available,
          * implementing a quality selection for videos could make sense.
@@ -859,6 +929,12 @@ public class FlickrCom extends PluginForHost {
         return decodedValue.trim();
     }
 
+    /**
+     * Opens a connection to the given directurl and sets filesize/hash information. </br>
+     * Returns true if the directurl is valid. </br>
+     * Returns false only if the link has no stored directurl (anymore): handleConnectionErrors removes the stored directurl if it detects
+     * that it is outdated (expired signature) -> The caller needs to get a fresh one. In all other error cases an Exception is thrown.
+     */
     private boolean checkDirecturl(final DownloadLink link, final String directurl) throws Exception {
         URLConnectionAdapter con = null;
         try {
@@ -883,13 +959,19 @@ public class FlickrCom extends PluginForHost {
             }
             throw e;
         } finally {
-            try {
+            /* con is null if openGetConnection threw an Exception. */
+            if (con != null) {
                 con.disconnect();
-            } catch (Throwable e) {
             }
         }
     }
 
+    /**
+     * Checks if the given signature token is still valid for at least 5 more minutes. </br>
+     * NOT FIXED / unverified: The token is decoded as standard Base64. If it is a real JWT it is URL-safe Base64 ("-" and "_" instead of
+     * "+" and "/") and consists of multiple parts separated by ".". Decoding can then fail and the token is wrongly treated as expired.
+     * Needs a real example token to verify which format is used.
+     */
     private boolean isTokenValid(final String token) {
         try {
             String jwtContent = token;
@@ -910,7 +992,7 @@ public class FlickrCom extends PluginForHost {
             final String jwt = Base64.decodeToString(jwtContent);
             final String exp = new Regex(jwt, "\"e(?:xp)?\"\\s*:\\s*(\\d+)").getMatch(0);
             final long expireOn = Long.parseLong(exp) * 1000;
-            if (System.currentTimeMillis() + (5 * 60 * 1000) < expireOn) {
+            if (System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(5) < expireOn) {
                 return true;
             } else {
                 return false;
@@ -930,29 +1012,31 @@ public class FlickrCom extends PluginForHost {
             /* This code should never be reached */
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
-        if (!this.looksLikeDownloadableContent(con)) {
-            br.followConnection(true);
-            final UrlQuery query = UrlQuery.parse(con.getURL().toExternalForm());
-            if (con.getResponseCode() == 429) {
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Error 429 too many requests", 5 * 60 * 1000l);
-            } else if (con.getResponseCode() == 403 && br.containsHTML(">\\s*Request forbidden by administrative rules")) {
-                // might be head request and no body available
-                final int minutesWait = this.getPluginConfig().getIntegerProperty(SETTING_WAIT_MINUTES_ON_ERROR_IP_BLOCKED, default_SETTING_WAIT_MINUTES_ON_ERROR_IP_BLOCKED);
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Error 403: Your IP was banned by flickr.com", minutesWait * 60 * 1000l);
-            } else if (con.getResponseCode() == 403 && br.containsHTML(">\\s*Invalid signature")) {
-                // might be head request and no body available
-                // expired signature via body response
-                link.removeProperty(getDirecturlProperty(link));
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Error 403: Invalid signature: outdated direct-link?", 15 * 60 * 1000l);
-            } else if (con.getResponseCode() == 403 && query.containsKey("s") && !isTokenValid(query.getDecoded("s"))) {
-                // expired signature via signature expire check
-                link.removeProperty(getDirecturlProperty(link));
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Error 403: Invalid signature: outdated direct-link?", 15 * 60 * 1000l);
-            }
-            errorBrokenFile(link);
-            /* This code should never be reached */
-            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+        if (this.looksLikeDownloadableContent(con)) {
+            /* All good -> Early return */
+            return;
         }
+        br.followConnection(true);
+        final UrlQuery query = UrlQuery.parse(con.getURL().toExternalForm());
+        if (con.getResponseCode() == 429) {
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Error 429 too many requests", TimeUnit.MINUTES.toMillis(5));
+        } else if (con.getResponseCode() == 403 && br.containsHTML(">\\s*Request forbidden by administrative rules")) {
+            // might be head request and no body available
+            final int minutesWait = this.getPluginConfig().getIntegerProperty(SETTING_WAIT_MINUTES_ON_ERROR_IP_BLOCKED, default_SETTING_WAIT_MINUTES_ON_ERROR_IP_BLOCKED);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Error 403: Your IP was banned by flickr.com", TimeUnit.MINUTES.toMillis(minutesWait));
+        } else if (con.getResponseCode() == 403 && br.containsHTML(">\\s*Invalid signature")) {
+            // might be head request and no body available
+            // expired signature via body response
+            link.removeProperty(getDirecturlProperty(link));
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Error 403: Invalid signature: outdated direct-link?", TimeUnit.MINUTES.toMillis(15));
+        } else if (con.getResponseCode() == 403 && query.containsKey("s") && !isTokenValid(query.getDecoded("s"))) {
+            // expired signature via signature expire check
+            link.removeProperty(getDirecturlProperty(link));
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Error 403: Invalid signature: outdated direct-link?", TimeUnit.MINUTES.toMillis(15));
+        }
+        errorBrokenFile(link);
+        /* This code should never be reached */
+        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
     }
 
     public static boolean isVideo(final DownloadLink link) {
@@ -988,12 +1072,14 @@ public class FlickrCom extends PluginForHost {
 
     public void handleDownload(final DownloadLink link, final Account account) throws Exception {
         requestFileInformation(link, account);
-        String directurl = getStoredDirecturl(link);
-        if (directurl != null && tryOriginalDownload(link, directurl)) {
-            directurl = getStoredDirecturl(link);
-        }
+        final String directurl = getStoredDirecturl(link);
         if (StringUtils.isEmpty(directurl)) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+        }
+        final String originalDownloadURL = getOriginalDownloadURL(link, directurl);
+        if (originalDownloadURL != null && openOriginalDownload(link, account, originalDownloadURL)) {
+            dl.startDownload();
+            return;
         }
         dl = jd.plugins.BrowserAdapter.openDownload(br, link, directurl, isResumeable(link, account), getMaxChunks(link));
         this.handleConnectionErrors(br, dl.getConnection());
@@ -1103,11 +1189,9 @@ public class FlickrCom extends PluginForHost {
         String formattedFilename = cfg.getStringProperty(CUSTOM_FILENAME, defaultCustomFilename);
         if (StringUtils.isEmpty(formattedFilename)) {
             formattedFilename = defaultCustomFilename;
-        } else {
-            if (!formattedFilename.endsWith("*extension*")) {
-                /* Fallback: Ensure that the user entered a somewhat 'valid' custom filename pattern - if not, use the default name */
-                formattedFilename = defaultCustomFilename;
-            }
+        } else if (!formattedFilename.endsWith("*extension*")) {
+            /* Fallback: Ensure that the user entered a somewhat 'valid' custom filename pattern - if not, use the default name */
+            formattedFilename = defaultCustomFilename;
         }
         formattedFilename = formattedFilename.replace("*content_id*", link.getStringProperty(PROPERTY_CONTENT_ID, customStringForEmptyTags));
         formattedFilename = formattedFilename.replace("*set_id*", link.getStringProperty(PROPERTY_SET_ID, customStringForEmptyTags));
@@ -1118,7 +1202,8 @@ public class FlickrCom extends PluginForHost {
         formattedFilename = formattedFilename.replace("*date_taken*", formattedDateTaken);
         formattedFilename = formattedFilename.replace("*media*", link.getStringProperty(PROPERTY_MEDIA_TYPE, customStringForEmptyTags));
         final String url = getStoredDirecturl(link);
-        String extension = url != null ? getFileNameExtensionFromURL(url) : null;
+        /* Important: Check for /photo_download.gne otherwise getFileNameExtensionFromURL will return .gne as extension */
+        String extension = (url != null && !StringUtils.containsIgnoreCase(url, "/photo_download.gne")) ? getFileNameExtensionFromURL(url) : null;
         if (StringUtils.isEmpty(extension)) {
             extension = link.getStringProperty(PROPERTY_EXT, defaultPhotoExt);
         }

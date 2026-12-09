@@ -29,26 +29,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.appwork.exceptions.WTFException;
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.storage.config.JsonConfig;
-import org.appwork.utils.Application;
-import org.appwork.utils.Exceptions;
-import org.appwork.utils.IO;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.formatter.TimeFormatter;
-import org.appwork.utils.logging2.LogInterface;
-import org.appwork.utils.logging2.LogSource;
-import org.appwork.utils.os.CrossSystem;
-import org.appwork.utils.os.CrossSystem.OSFamily;
-import org.appwork.utils.os.CrossSystem.OperatingSystem;
-import org.jdownloader.plugins.DownloadPluginProgress;
-import org.jdownloader.plugins.SkipReason;
-import org.jdownloader.plugins.SkipReasonException;
-import org.jdownloader.settings.GeneralSettings;
-import org.jdownloader.translate._JDT;
-import org.jdownloader.updatev2.InternetConnectionSettings;
-
 import jd.controlling.downloadcontroller.DiskSpaceReservation;
 import jd.controlling.downloadcontroller.DownloadController;
 import jd.controlling.downloadcontroller.ExceptionRunnable;
@@ -68,6 +48,26 @@ import jd.plugins.download.Downloadable;
 import jd.plugins.download.HashInfo;
 import jd.plugins.download.HashResult;
 import jd.plugins.download.SparseFile;
+
+import org.appwork.exceptions.WTFException;
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.storage.config.JsonConfig;
+import org.appwork.utils.Application;
+import org.appwork.utils.Exceptions;
+import org.appwork.utils.IO;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.formatter.TimeFormatter;
+import org.appwork.utils.logging2.LogInterface;
+import org.appwork.utils.logging2.LogSource;
+import org.appwork.utils.os.CrossSystem;
+import org.appwork.utils.os.CrossSystem.OSFamily;
+import org.appwork.utils.os.CrossSystem.OperatingSystem;
+import org.jdownloader.plugins.DownloadPluginProgress;
+import org.jdownloader.plugins.SkipReason;
+import org.jdownloader.plugins.SkipReasonException;
+import org.jdownloader.settings.GeneralSettings;
+import org.jdownloader.translate._JDT;
+import org.jdownloader.updatev2.InternetConnectionSettings;
 
 public class OldRAFDownload extends DownloadInterface {
     private final AtomicReference<RandomAccessFile> outputPartFileRaf        = new AtomicReference<RandomAccessFile>(null);
@@ -96,8 +96,7 @@ public class OldRAFDownload extends DownloadInterface {
     private boolean                                 resumedDownload;
 
     /**
-     * Returns how many chunks can be used to download this file. </br>
-     * Chunks can only be set prior to start of the download.
+     * Returns how many chunks can be used to download this file. </br> Chunks can only be set prior to start of the download.
      */
     public void setChunkNum(int num) {
         if (num <= 0) {
@@ -181,6 +180,7 @@ public class OldRAFDownload extends DownloadInterface {
 
     public URLConnectionAdapter connect() throws Exception {
         if (connected.getAndSet(true) == true) {
+            /* already connected, require to use a new (not connected) instance */
             throw new IllegalStateException("Already connected");
         }
         logger.finer("Connect...");
@@ -209,7 +209,7 @@ public class OldRAFDownload extends DownloadInterface {
             } else {
                 logger.finer(".....connectRangeless");
                 /* our connection happens rangeless */
-                request.getHeaders().remove("Range");
+                request.getHeaders().remove(HTTPConstants.HEADER_REQUEST_RANGE);
                 final boolean followRedirect = isInitialConnectFollowingEnabled(request);
                 browser.openRequestConnection(request, followRedirect);
                 if (followRedirect) {
@@ -274,6 +274,11 @@ public class OldRAFDownload extends DownloadInterface {
      * Validiert das Chunk Progress array
      */
     protected boolean checkResumabled() {
+        /*
+         * TODO: (1) If the file size is unknown (<= 0), 'part' is 0 or negative and every chunk progress is treated as "finished", so the
+         * stored progress is reset to 0. (2) This method has side effects (setChunkNum, setChunksProgress) although it is called like a
+         * simple check from setResume, connect and setupChunks.
+         */
         long[] chunksP = downloadable.getChunksProgress();
         if (chunksP == null || chunksP.length == 0 || (chunksP.length == 1 && chunksP[0] == 0)) {
             return false;
@@ -323,6 +328,10 @@ public class OldRAFDownload extends DownloadInterface {
     }
 
     protected void connectFirstRange() throws IOException {
+        /*
+         * TODO: range problems (416, wrong start, unexpected range) are reported as IllegalStateException. They are not translated into a
+         * PluginException, so startDownload only logs them and rethrows a generic exception without a proper link status.
+         */
         long fileSize = getFileSize();
         long part = fileSize;
         boolean verifiedSize = downloadable.getVerifiedFileSize() > 0;
@@ -428,6 +437,10 @@ public class OldRAFDownload extends DownloadInterface {
             throw new PluginException(LinkStatus.ERROR_DOWNLOAD_INCOMPLETE, _JDT.T.download_error_message_incomplete());
         }
         if (fileSize >= 0) {
+            /*
+             * TODO: without a verified file size, every run without external stop and without exception counts as success, even if fewer
+             * bytes than 'fileSize' have been loaded (e.g. a truncated response without error).
+             */
             if (totalLinkBytesLoaded >= fileSize || isExternalStop == false && caughtPluginException == null) {
                 logger.severe("Filesize: " + fileSize + " Loaded: " + totalLinkBytesLoaded);
                 downloadable.setLinkStatus(LinkStatus.FINISHED);
@@ -816,12 +829,11 @@ public class OldRAFDownload extends DownloadInterface {
     public static final ArrayList<AtomicBoolean> HASHCHECK_QEUEU = new ArrayList<AtomicBoolean>();
 
     protected HashResult onChunksReady() throws Exception {
-        HashResult result = null;
         try {
             final long timeStamp = System.currentTimeMillis();
             try {
-                for (final RAFChunk c : chunks) {
-                    c.closeConnections();
+                for (final RAFChunk chunk : chunks) {
+                    chunk.closeConnections();
                 }
             } finally {
                 logger.info("All connections closed:" + TimeFormatter.formatMilliSeconds(System.currentTimeMillis() - timeStamp, 0));
@@ -830,7 +842,7 @@ public class OldRAFDownload extends DownloadInterface {
             cleanupDownladInterface();
         }
         if (!handleErrors()) {
-            return result;
+            return null;
         }
         final HashResult hashResult = getHashResult(downloadable, outputPartFile);
         downloadable.setHashResult(hashResult);
@@ -865,9 +877,10 @@ public class OldRAFDownload extends DownloadInterface {
                 logger.log(e);
             }
         } else {
-            error(new PluginException(LinkStatus.ERROR_DOWNLOAD_FAILED, _JDT.T.system_download_errors_couldnotrename(), LinkStatus.VALUE_LOCAL_IO_ERROR));
+            /* throw directly: handleErrors() would otherwise report FINISHED because all bytes are loaded */
+            throw new PluginException(LinkStatus.ERROR_DOWNLOAD_FAILED, _JDT.T.system_download_errors_couldnotrename(), LinkStatus.VALUE_LOCAL_IO_ERROR);
         }
-        return result;
+        return hashResult;
     }
 
     protected boolean checkResumeConnection() {
@@ -1152,7 +1165,7 @@ public class OldRAFDownload extends DownloadInterface {
             } catch (Throwable e) {
                 logger.log(e);
             }
-            if (allocationUnitSize == null || allocationUnitSize.intValue() < 0) {
+            if (allocationUnitSize == null || allocationUnitSize.intValue() <= 0) {
                 allocationUnitSize = 4096;
             }
             logger.info("AllocationUnitSize:" + allocationUnitSize + "|" + outputPartFile);

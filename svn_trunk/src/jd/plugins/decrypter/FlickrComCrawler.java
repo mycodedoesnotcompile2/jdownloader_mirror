@@ -58,7 +58,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.hoster.FlickrCom;
 
-@DecrypterPlugin(revision = "$Revision: 54034 $", interfaceVersion = 3, names = { "flickr.com" }, urls = { "https?://(?:secure\\.|www\\.)?flickr\\.com/(?:photos|groups|gp)/.+" })
+@DecrypterPlugin(revision = "$Revision: 54297 $", interfaceVersion = 3, names = { "flickr.com" }, urls = { "https?://(?:secure\\.|www\\.)?flickr\\.com/(?:photos|groups|gp)/.+" })
 public class FlickrComCrawler extends PluginForDecrypt {
     public FlickrComCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -142,9 +142,9 @@ public class FlickrComCrawler extends PluginForDecrypt {
                     /*
                      * Guest pass link ("/gp/<nsid>/<passkey>"): Gives anonymous access to non-public albums. Flickr redirects to the normal
                      * album URL and sets a cookie that grants access. Without that cookie the API answers with {"stat":"fail","code":1,
-                     * "message":"Photoset not found"}. Because of this we must continue crawling in this instance instead of returning
-                     * the redirected URL as a new link (a new crawler instance would have a fresh Browser without the guest pass cookie).
-                     * The cookie stays in our Browser instance and is sent along with the API requests. Tested/confirmed working.
+                     * "message":"Photoset not found"}. Because of this we must continue crawling in this instance instead of returning the
+                     * redirected URL as a new link (a new crawler instance would have a fresh Browser without the guest pass cookie). The
+                     * cookie stays in our Browser instance and is sent along with the API requests. Tested/confirmed working.
                      */
                     if (redirectedurl.matches(TYPE_SETS_OF_USER_ALL)) {
                         return apiCrawlSetsOfUser(param, redirectedurl, account);
@@ -208,7 +208,9 @@ public class FlickrComCrawler extends PluginForDecrypt {
         query.add("api_key", apikey);
         query.add("extras", FlickrCom.getApiParamExtras());
         query.add("format", "json");
-        query.add("per_page", Integer.toString(api_max_entries_per_page));
+        /* Max items per page: Can be lowered below for API methods which don't accept the default. */
+        int maxEntriesPerPage = api_max_entries_per_page;
+        query.add("per_page", Integer.toString(maxEntriesPerPage));
         query.add("hermes", "1");
         query.add("hermesClient", "1");
         query.add("nojsoncallback", "1");
@@ -294,7 +296,19 @@ public class FlickrComCrawler extends PluginForDecrypt {
             usernameFromURL = new Regex(contenturl, TYPE_USER).getMatch(0);
             usernameInternal = this.lookupUser(usernameFromURL, account);
             query.add("user_id", usernameInternal);
-            query.add("method", "flickr.people.getPublicPhotos"); // Alternative: flickr.people.getPhotos
+            /*
+             * 2026-12-09: flickr.people.getPublicPhotos only accepts per_page <= 100 now. Higher values (e.g. 500) fail with
+             * {"stat":"fail","code":2,"message":"Excessive photo offset"} already on page 1. The other methods used here still accept 500.
+             * flickr.people.getPhotos still accepts 500 and returns only public items without login. Because it would also return items
+             * which are only visible for the logged in user, it is only used when no account is available.
+             */
+            if (account == null) {
+                query.add("method", "flickr.people.getPhotos");
+            } else {
+                query.add("method", "flickr.people.getPublicPhotos");
+                maxEntriesPerPage = 100;
+                query.addAndReplace("per_page", Integer.toString(maxEntriesPerPage));
+            }
             nameOfMainMap = "photos";
             alreadyAccessedFirstPage = false;
             givenUsernameDataIsValidForAllMediaItems = true;
@@ -316,7 +330,7 @@ public class FlickrComCrawler extends PluginForDecrypt {
         int imagePosition = 0;
         DecimalFormat df = null;
         int page = 1;
-        do {
+        pagination: do {
             if (page > 1 || !alreadyAccessedFirstPage) {
                 query.addAndReplace("page", Integer.toString(page));
                 apiGetPage(API_BASE + "services/rest?" + query.toString());
@@ -342,9 +356,9 @@ public class FlickrComCrawler extends PluginForDecrypt {
             }
             logger.info("Crawling page " + page + " / " + totalpages);
             final List<Map<String, Object>> photoList = (List<Map<String, Object>>) photoInfo.get("photo");
-            final boolean looksLikeSomeItemsAreMissing = page < totalpages && photoList.size() < api_max_entries_per_page;
+            final boolean looksLikeSomeItemsAreMissing = page < totalpages && photoList.size() < maxEntriesPerPage;
             if (looksLikeSomeItemsAreMissing) {
-                logger.info("There is probably hidden mature content present? Found only " + photoList.size() + " of max " + api_max_entries_per_page + " items on page " + page + " although we're not yet on the last page");
+                logger.info("There is probably hidden mature content present? Found only " + photoList.size() + " of max " + maxEntriesPerPage + " items on page " + page + " although we're not yet on the last page");
             }
             for (final Map<String, Object> photo : photoList) {
                 imagePosition += 1;
@@ -401,10 +415,10 @@ public class FlickrComCrawler extends PluginForDecrypt {
                 return ret;
             } else if (page >= totalpages) {
                 logger.info("Stopping because: Reached last page number " + page);
-                break;
+                break pagination;
             } else {
                 page += 1;
-                /* continue */
+                /* continue pagination; */
             }
         } while (true);
         if (ret.size() != totalNumberofItems) {
