@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Currency;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -52,6 +53,7 @@ public class AccountInfo extends Property implements AccountTrafficView {
     private volatile long       account_LastValidUntil     = -1;
     private volatile Long       account_trafficLeft        = null;
     private volatile long       account_trafficMax         = -1;
+    private volatile long       account_trafficResetTime   = -1;
     private long                account_filesNum           = -1;
     private long                account_premiumPoints      = -1;
     private double              account_balance            = -1;
@@ -361,6 +363,39 @@ public class AccountInfo extends Property implements AccountTrafficView {
      */
     public void setValidUntil(final long validUntil) {
         this.account_validUntil = validUntil;
+    }
+
+    /**
+     * Timestamp at which the traffic of this account gets refilled, -1 = unknown. It is a real date, so it is based on
+     * System.currentTimeMillis(). </br>
+     * If the account has no traffic left, it is temporarily disabled until this time.
+     */
+    public void setTrafficResetTime(final long timestamp) {
+        if (timestamp != -1 && timestamp < System.currentTimeMillis()) {
+            /* Allowed but unexpected: The website/API is expected to return the next reset. */
+            final Plugin plugin = Plugin.getCurrentActivePlugin();
+            final LogInterface logger = (plugin != null && plugin.getLogger() != null) ? plugin.getLogger() : LogController.CL();
+            logger.info("Traffic reset time is in the past: " + new Date(timestamp));
+        }
+        this.account_trafficResetTime = timestamp;
+    }
+
+    /**
+     * Same as {@link #setTrafficResetTime(long)} for a timestamp given in server time: it gets corrected by the difference between the
+     * users clock and the server time of the last response of the given browser.
+     */
+    public void setTrafficResetTime(final long timestamp, final Browser br) {
+        final long serverTime = br.getCurrentServerTime(-1);
+        if (timestamp == -1 || serverTime <= 0) {
+            setTrafficResetTime(timestamp);
+        } else {
+            setTrafficResetTime(timestamp + (System.currentTimeMillis() - serverTime));
+        }
+    }
+
+    /** See {@link #setTrafficResetTime(long)}. */
+    public long getTrafficResetTime() {
+        return account_trafficResetTime;
     }
 
     public void setLastValidUntil(final long validUntil) {

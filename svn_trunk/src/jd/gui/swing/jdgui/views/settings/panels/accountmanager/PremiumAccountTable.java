@@ -43,7 +43,8 @@ public class PremiumAccountTable extends BasicJDTable<AccountEntry> {
 
             @Override
             public boolean accept(ExtColumn<AccountEntry> column, AccountEntry value, boolean selected, boolean focus, int row) {
-                return value.getAccount().isTempDisabled();
+                /* A temporary disable is kept while the account is being checked, do not show it meanwhile. */
+                return !value.getAccount().isChecking() && value.getAccount().isTempDisabled();
             }
         });
         this.getModel().addExtComponentRowHighlighter(new ExtComponentRowHighlighter<AccountEntry>(LAFOptions.getInstance().getColorForTableAccountErrorRowForeground(), LAFOptions.getInstance().getColorForTableAccountErrorRowBackground(), null) {

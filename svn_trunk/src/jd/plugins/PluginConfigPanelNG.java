@@ -320,7 +320,7 @@ public abstract class PluginConfigPanelNG extends AbstractConfigPanel implements
                 if (acc != null) {
                     if (!acc.isValid()) {
                         g.setColor(LAFOptions.getInstance().getColorForTableAccountErrorRowBackground());
-                    } else if (acc.isTempDisabled()) {
+                    } else if (!acc.isChecking() && acc.isTempDisabled()) {
                         g.setColor(LAFOptions.getInstance().getColorForTableAccountTempErrorRowBackground());
                     } else {
                         g.setColor(LAFOptions.getInstance().getColorForPanelHeaderBackground());
@@ -377,7 +377,7 @@ public abstract class PluginConfigPanelNG extends AbstractConfigPanel implements
         final AccountTrafficView trafficView = acc.getAccountTrafficView();
         if (!acc.isValid()) {
             return null;
-        } else if (acc.isEnabled() && acc.isTempDisabled() && ((acc.getTmpDisabledTimeout() - System.currentTimeMillis()) > 0)) {
+        } else if (acc.isEnabled() && !acc.isChecking() && acc.isTempDisabled() && ((acc.getTmpDisabledTimeout() - System.currentTimeMillis()) > 0)) {
             return null;
         } else if (trafficView == null) {
             return "";

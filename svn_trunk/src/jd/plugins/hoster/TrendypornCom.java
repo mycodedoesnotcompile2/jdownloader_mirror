@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.appwork.utils.StringUtils;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
@@ -33,9 +32,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 47771 $", interfaceVersion = 3, names = {}, urls = {})
-public class TrendypornCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = {}, urls = {})
+public class TrendypornCom extends PluginForHost {
     public TrendypornCom(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -133,9 +133,9 @@ public class TrendypornCom extends antiDDoSForHost {
         br.setFollowRedirects(true);
         if (link.getPluginPatternMatcher().matches(TYPE_EMBED)) {
             /* Access dummy-URL so we're able to find a meaningful filename inside HTML code */
-            getPage("https://www." + this.getHost() + "/video/-" + this.getFID(link) + ".html");
+            br.getPage("https://www." + this.getHost() + "/video/-" + this.getFID(link) + ".html");
         } else {
-            getPage(link.getPluginPatternMatcher());
+            br.getPage(link.getPluginPatternMatcher());
         }
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
@@ -214,7 +214,7 @@ public class TrendypornCom extends antiDDoSForHost {
         if (!StringUtils.isEmpty(dllink)) {
             URLConnectionAdapter con = null;
             try {
-                con = openAntiDDoSRequestConnection(br, br.createHeadRequest(dllink));
+                con = br.openRequestConnection(br.createHeadRequest(dllink));
                 if (!this.looksLikeDownloadableContent(con)) {
                     server_issues = true;
                 } else {

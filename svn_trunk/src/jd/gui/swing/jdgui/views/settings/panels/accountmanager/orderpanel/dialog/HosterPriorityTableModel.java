@@ -155,7 +155,7 @@ public class HosterPriorityTableModel extends ExtTreeTableModel<AccountInterface
                     if (checkRunning) {
                         return AccountChecker.getInstance().contains(aw.getAccount().getAccount());
                     }
-                    if (aw.isValid() && aw.getAccount().isEnabled() && aw.isTempDisabled()) {
+                    if (aw.isValid() && aw.getAccount().isEnabled() && aw.isTempDisabled() && !aw.getAccount().getAccount().isChecking()) {
                         return true;
                     }
                 }
@@ -179,7 +179,7 @@ public class HosterPriorityTableModel extends ExtTreeTableModel<AccountInterface
                         return "";
                     }
                     long timeout = -1;
-                    if (accountWrapper.getAccount().isEnabled() && accountWrapper.isTempDisabled() && ((timeout = accountWrapper.getTmpDisabledTimeout() - System.currentTimeMillis()) > 0)) {
+                    if (accountWrapper.getAccount().isEnabled() && accountWrapper.isTempDisabled() && !accountWrapper.getAccount().getAccount().isChecking() && ((timeout = accountWrapper.getTmpDisabledTimeout() - System.currentTimeMillis()) > 0)) {
                         return _GUI.T.premiumaccounttablemodel_column_trafficleft_tempdisabled(TimeFormatter.formatMilliSeconds(timeout, 0));
                     }
                     final AccountTrafficView accountTrafficView = accountWrapper.getAccount().getAccountTrafficView();

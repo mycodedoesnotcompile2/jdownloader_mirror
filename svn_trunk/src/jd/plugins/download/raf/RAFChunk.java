@@ -564,10 +564,8 @@ public class RAFChunk extends Thread {
     public void run0() {
         try {
             logger.finer("Start Chunk " + getID() + " : " + startByte + " - " + endByte);
-            long endCheck = endByte;
-            if (endCheck < 0) {
-                endCheck = downloadable.getVerifiedFileSize();
-            }
+            /* exclusive end: endByte is the last index (inclusive) of this chunk, the file size is already exclusive */
+            final long endCheck = endByte >= 0 ? endByte + 1 : downloadable.getVerifiedFileSize();
             if (startByte >= endCheck && endCheck >= 0) {
                 return;
             }

@@ -30,7 +30,6 @@ import org.appwork.utils.formatter.SizeFormatter;
 import org.appwork.utils.formatter.TimeFormatter;
 import org.appwork.utils.parser.UrlQuery;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
 import jd.PluginWrapper;
 import jd.http.Browser;
@@ -48,10 +47,11 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 
-@HostPlugin(revision = "$Revision: 51050 $", interfaceVersion = 2, names = { "data.hu" }, urls = { "https?://(?:www\\.)?data.hu/get/(\\d+)/([^<>\"/%]+)" })
-public class DataHu extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 2, names = { "data.hu" }, urls = { "https?://(?:www\\.)?data.hu/get/(\\d+)/([^<>\"/%]+)" })
+public class DataHu extends PluginForHost {
     private int statuscode = 0;
 
     public DataHu(PluginWrapper wrapper) {
@@ -239,7 +239,7 @@ public class DataHu extends antiDDoSForHost {
             if (isPremiumOnly(link)) {
                 throw new AccountRequiredException();
             }
-            getPage(this.getContentURL(link));
+            br.getPage(this.getContentURL(link));
             handleErrorsWebsite(br);
             if (br.containsHTML("class='slow_dl_error_text'")) {
                 link.setProperty(PROPERTY_PREMIUMONLY, true);
@@ -256,7 +256,7 @@ public class DataHu extends antiDDoSForHost {
                 final Browser ajax = br.cloneBrowser();
                 ajax.getHeaders().put("Accept", "*/*");
                 ajax.getHeaders().put("X-Requested-With", " XMLHttpRequest");
-                submitForm(ajax, captcha);
+                ajax.submitForm(captcha);
                 final Map<String, Object> entries = restoreFromString(ajax.getRequest().getHtmlCode(), TypeRef.MAP);
                 dllink = (String) entries.get("redirect");
             } else {
@@ -379,7 +379,7 @@ public class DataHu extends antiDDoSForHost {
     }
 
     private Object getAPISafe(final String accesslink, final DownloadLink link, final Account account) throws Exception {
-        getPage(accesslink);
+        br.getPage(accesslink);
         return this.checkErrors(account, link);
     }
 

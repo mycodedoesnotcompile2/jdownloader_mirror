@@ -18,7 +18,6 @@ package jd.plugins.hoster;
 import java.net.MalformedURLException;
 
 import org.appwork.utils.parser.UrlQuery;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -29,9 +28,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 52796 $", interfaceVersion = 2, names = { "hentai.animestigma.com" }, urls = { "https?://(?:www\\.)?.*#hentai\\.animestigma\\.com-direct" })
-public class HentaiAnimestigmaCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 2, names = { "hentai.animestigma.com" }, urls = { "https?://(?:www\\.)?.*#hentai\\.animestigma\\.com-direct" })
+public class HentaiAnimestigmaCom extends PluginForHost {
     public HentaiAnimestigmaCom(PluginWrapper wrapper) {
         super(wrapper);
     }

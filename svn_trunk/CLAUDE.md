@@ -16,6 +16,13 @@
 
 Java 1.8 language features (diamond operator, try-with-resources, multi-catch, switch on Strings, lambdas, streams, binary literals, underscores in literals) are allowed. Do not use features or APIs introduced after Java 1.8 (e.g. `var`, `List.of(...)`, `String.isBlank()`, records, text blocks).
 
+## Nested Loops
+
+**In nested loops every loop gets a label, and every `break` / `continue` that targets a loop names that label.** The reader then sees which loop is left or continued without counting braces, and a loop or `switch` added later cannot silently change the target.
+
+- Name the label after what the loop works on, with the suffix `Loop` (e.g. `batchLoop`, `itemLoop`).
+- A `break` that only leaves a `switch` stays without a label.
+
 ## Enum Evaluation
 
 **Always evaluate `enum` values with a `switch` statement, never with `if` / `else if` chains.**

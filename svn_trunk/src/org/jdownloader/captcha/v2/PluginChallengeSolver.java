@@ -290,7 +290,7 @@ public class PluginChallengeSolver<T> extends ChallengeSolver<T> {
     public void solve(SolverJob<T> job) throws InterruptedException, SolverException, SkipException {
         final CESSolverJob<T> cesJob = new CESSolverJob<T>(job, this);
         try {
-            cesJob.showBubble();
+            cesJob.attachBubble();
             plugin.setCurrentCaptchaChallenge(job.getChallenge());
             plugin.solve(cesJob, account);
         } catch (final PluginException e) {

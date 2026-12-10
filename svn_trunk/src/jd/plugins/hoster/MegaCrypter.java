@@ -17,17 +17,18 @@ import javax.crypto.spec.SecretKeySpec;
 
 import org.appwork.storage.simplejson.JSonUtils;
 import org.appwork.utils.Regex;
+import org.appwork.utils.StringUtils;
 import org.appwork.utils.encoding.Base64;
 import org.appwork.utils.formatter.SizeFormatter;
 import org.jdownloader.gui.IconKey;
 import org.jdownloader.images.AbstractIcon;
 import org.jdownloader.plugins.PluginTaskID;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
 import jd.PluginWrapper;
 import jd.config.ConfigContainer;
 import jd.config.ConfigEntry;
 import jd.http.Browser;
+import jd.http.requests.PostRequest;
 import jd.nutils.encoding.Encoding;
 import jd.plugins.Account;
 import jd.plugins.DownloadLink;
@@ -35,12 +36,13 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.PluginProgress;
 import jd.plugins.components.PluginJSonUtils;
 import jd.utils.locale.JDL;
 
-@HostPlugin(revision = "$Revision: 54227 $", interfaceVersion = 3, names = { "megacrypter.noestasinvitado.com" }, urls = { "https?://(?:www\\.)?(megacrypter\\.noestasinvitado\\.com)/(!|%21)[A-Za-z0-9\\-_\\!%]+" })
-public class MegaCrypter extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 3, names = { "megacrypter.noestasinvitado.com" }, urls = { "https?://(?:www\\.)?(megacrypter\\.noestasinvitado\\.com)/(!|%21)[A-Za-z0-9\\-_\\!%]+" })
+public class MegaCrypter extends PluginForHost {
     @Override
     public String[] siteSupportedNames() {
         return new String[] { "megacrypter.noestasinvitado.com", "noestasinvitado.com" };
@@ -146,7 +148,7 @@ public class MegaCrypter extends antiDDoSForHost {
 
     private void checkError(final Browser br) throws PluginException {
         final String code = PluginJSonUtils.getJsonValue(br, "error");
-        if (!inValidate(code)) {
+        if (!StringUtils.isEmpty(code)) {
             int codeInt = Integer.parseInt(code);
             for (final MegaCrypterComApiErrorCodes v : MegaCrypterComApiErrorCodes.values()) {
                 if (v.code == codeInt) {
@@ -221,7 +223,7 @@ public class MegaCrypter extends antiDDoSForHost {
         linkPart = new Regex(link.getDownloadURL(), "/(\\!.+)").getMatch(0);
         noExpire = link.getStringProperty("expire", null);
         // youpaste.co actually verifies if content-type application/json has been set
-        postPageRaw(mcUrl, "{\"m\": \"info\", \"link\":\"" + PluginJSonUtils.escape(linkPart) + "\"}", true);
+        postJson(mcUrl, "{\"m\": \"info\", \"link\":\"" + PluginJSonUtils.escape(linkPart) + "\"}");
         try {
             checkError(br);
         } catch (final PluginException e) {
@@ -250,14 +252,14 @@ public class MegaCrypter extends antiDDoSForHost {
         }
         // we need key!
         link.setProperty("key", key);
-        if (inValidate(filename)) {
+        if (StringUtils.isEmpty(filename)) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
         link.setFinalFileName(Encoding.htmlDecode(filename.trim()));
-        if (!inValidate(filesize)) {
+        if (!StringUtils.isEmpty(filesize)) {
             link.setDownloadSize(SizeFormatter.getSize(filesize));
         }
-        if (!inValidate(expire)) {
+        if (!StringUtils.isEmpty(expire)) {
             link.setProperty("expire", expire);
         }
         return AvailableStatus.TRUE;
@@ -268,13 +270,13 @@ public class MegaCrypter extends antiDDoSForHost {
         dl_start = true;
         requestFileInformation(downloadLink);
         key = PluginJSonUtils.getJsonValue(br, "key");
-        if (inValidate(key)) {
+        if (StringUtils.isEmpty(key)) {
             key = downloadLink.getStringProperty("key", null);
-            if (inValidate(key)) {
+            if (StringUtils.isEmpty(key)) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
         }
-        postPageRaw(mcUrl, "{\"m\": \"dl\", \"link\":\"" + PluginJSonUtils.escape(linkPart) + "\"" + (inValidate(noExpire) || noExpire.split("#").length != 2 ? "" : ", \"noexpire\":\"" + JSonUtils.escape(noExpire.split("#")[1]) + "\"") + "}", true);
+        postJson(mcUrl, "{\"m\": \"dl\", \"link\":\"" + PluginJSonUtils.escape(linkPart) + "\"" + (StringUtils.isEmpty(noExpire) || noExpire.split("#").length != 2 ? "" : ", \"noexpire\":\"" + JSonUtils.escape(noExpire.split("#")[1]) + "\"") + "}");
         checkError(br);
         String dllink = PluginJSonUtils.getJsonValue(br, "url");
         if (dllink == null) {
@@ -472,5 +474,12 @@ public class MegaCrypter extends antiDDoSForHost {
 
     @Override
     public void resetDownloadlink(final DownloadLink link) {
+    }
+
+    /* The server checks that the content type is exactly application/json. */
+    private void postJson(final String url, final String json) throws IOException {
+        final PostRequest request = br.createJSonPostRequest(url, json);
+        request.setContentType("application/json");
+        br.getPage(request);
     }
 }

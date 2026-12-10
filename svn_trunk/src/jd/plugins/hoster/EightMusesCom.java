@@ -19,7 +19,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.appwork.utils.net.URLHelper;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.components.config.EightMusesComConfig;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
@@ -40,9 +39,10 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.Plugin;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 49212 $", interfaceVersion = 2, names = { "8muses.com" }, urls = { "https?://(?:www\\.|comics\\.)?8muses\\.com/(?:(comics/)?picture/([^/]+/){1,}\\d+|forum/(?:data/)?attachments/.+)" })
-public class EightMusesCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 2, names = { "8muses.com" }, urls = { "https?://(?:www\\.|comics\\.)?8muses\\.com/(?:(comics/)?picture/([^/]+/){1,}\\d+|forum/(?:data/)?attachments/.+)" })
+public class EightMusesCom extends PluginForHost {
     public EightMusesCom(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("https://comics.8muses.com/forum/register/");
@@ -120,7 +120,7 @@ public class EightMusesCom extends antiDDoSForHost {
         if (link.getPluginPatternMatcher().matches(PATTERN_DIRECT)) {
             dllink = link.getPluginPatternMatcher();
         } else {
-            getPage(link.getPluginPatternMatcher());
+            br.getPage(link.getPluginPatternMatcher());
             if (br.getHttpConnection().getResponseCode() == 404 || br.containsHTML("<b>Notice</b>:")) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             }

@@ -48,6 +48,7 @@ import org.jdownloader.translate._JDT;
 
 import jd.config.Property;
 import jd.controlling.AccountController;
+import jd.controlling.accountchecker.AccountChecker;
 import jd.http.Browser;
 import jd.http.Cookie;
 import jd.http.Cookies;
@@ -777,6 +778,13 @@ public class Account extends Property {
             return;
         }
         this.enabled = enabled;
+        if (!enabled && getAccountController() != null) {
+            /*
+             * Stop waiting and running checks of the account, this also ends a pending login captcha. Done here because the
+             * AccountController is not notified about changes made while the account is being checked.
+             */
+            AccountChecker.getInstance().abort(this);
+        }
         if (allowAccountCheckOnChange) {
             notifyUpdate(AccountProperty.Property.ENABLED, enabled);
         }

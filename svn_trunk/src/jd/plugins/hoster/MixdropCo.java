@@ -29,8 +29,8 @@ import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.SizeFormatter;
 import org.appwork.utils.parser.UrlQuery;
 import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.CaptchaHelperHostPluginCloudflareTurnstile;
+import org.jdownloader.captcha.v2.challenge.recaptcha.v2.AbstractRecaptchaV2;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
 import jd.PluginWrapper;
 import jd.config.Property;
@@ -45,8 +45,8 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54214 $", interfaceVersion = 3, names = {}, urls = {})
-public class MixdropCo extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 3, names = {}, urls = {})
+public class MixdropCo extends PluginForHost {
     public MixdropCo(PluginWrapper wrapper) {
         super(wrapper);
         /* 2019-09-30: They do not have/sell premium accounts */
@@ -162,7 +162,7 @@ public class MixdropCo extends antiDDoSForHost {
         }
         for (int i = 0; i < 5; i++) {
             // not every domain supports /f/, retry max 5 times to find a working one
-            getPage(br, getNormalFileURL(avoidDomains, link));
+            br.getPage(getNormalFileURL(avoidDomains, link));
             if (br.getHttpConnection().getResponseCode() == 404) {
                 avoidDomains.add(br.getHost());
                 continue;
@@ -202,7 +202,7 @@ public class MixdropCo extends antiDDoSForHost {
              * only a small filehost, we're only using this to check single fileIDs.
              */
             final Browser brc = br.cloneBrowser();
-            getPage(brc, API_BASE + "/fileinfo?email=" + Encoding.urlEncode(getAPIMail()) + "&key=" + getAPIKey() + "&ref[]=" + this.getFID(link));
+            brc.getPage(API_BASE + "/fileinfo?email=" + Encoding.urlEncode(getAPIMail()) + "&key=" + getAPIKey() + "&ref[]=" + this.getFID(link));
             final Map<String, Object> json = restoreFromString(brc.getRequest().getHtmlCode(), TypeRef.MAP);
             final Boolean success = (Boolean) json.get("success");
             if (brc.getHttpConnection().getResponseCode() == 404 || success == Boolean.FALSE) {
@@ -262,7 +262,7 @@ public class MixdropCo extends antiDDoSForHost {
             final String continueURL = br.getRegex("((?://[^/]+/f/[a-z0-9]+)?\\?download)").getMatch(0);
             if (continueURL != null) {
                 logger.info("Found continueURL: " + continueURL);
-                getPage(continueURL);
+                br.getPage(continueURL);
             } else {
                 logger.info("Failed to find continueURL");
             }
@@ -298,7 +298,7 @@ public class MixdropCo extends antiDDoSForHost {
                 }
             }
             br.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-            postPage(br.getURL(), query.toString());
+            br.postPage(br.getURL(), query.toString());
             final Map<String, Object> json = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
             dllink = (String) json.get("url");
             if (StringUtils.isEmpty(dllink)) {

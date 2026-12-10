@@ -158,15 +158,16 @@ public class AccountController implements AccountControllerListener, AccountProp
         broadcaster.addListener(this);
         delayedSaver.getService().scheduleWithFixedDelay(new Runnable() {
             public void run() {
-                if (JsonConfig.create(AccountSettings.class).isAutoAccountRefreshEnabled()) {
-                    /*
-                     * this scheduleritem checks all enabled accounts every 5 mins
-                     */
-                    try {
-                        refreshAccountStats();
-                    } catch (Throwable e) {
-                        LogController.CL().log(e);
-                    }
+                if (!JsonConfig.create(AccountSettings.class).isAutoAccountRefreshEnabled()) {
+                    return;
+                }
+                /*
+                 * this scheduleritem checks all enabled accounts every 5 mins
+                 */
+                try {
+                    refreshAccountStats();
+                } catch (Throwable e) {
+                    LogController.CL().log(e);
                 }
             }
         }, 1, 5, TimeUnit.MINUTES);
@@ -320,7 +321,8 @@ public class AccountController implements AccountControllerListener, AccountProp
                         account.setError(AccountError.EXPIRED, -1, null);
                         /* account is expired, no need to update */
                         return ai;
-                    } else if (!account.isValid()) {
+                    }
+                    if (!account.isValid()) {
                         account.setError(AccountError.INVALID, -1, null);
                         /* account is invalid, no need to update */
                         return ai;
@@ -365,14 +367,20 @@ public class AccountController implements AccountControllerListener, AccountProp
                 oldLogger = bThread.getLogger();
                 bThread.setLogger(logger);
             }
+            long tempDisabledCounterBefore = -1;
             try {
                 final Browser br = plugin.createNewBrowserInstance();
                 br.setLogger(logger);
                 plugin.setBrowser(br);
                 plugin.setDownloadLink(plugin.buildAccountCheckDownloadLink(account));
                 plugin.init();
-                /* not every plugin sets this info correctly */
-                account.setError(null, -1, null);
+                /*
+                 * Not every plugin sets this info correctly, so reset the error. A temporary disable is kept until the check is done, else
+                 * the account could be used for downloads meanwhile.
+                 */
+                if (!AccountError.TEMP_DISABLED.equals(account.getError())) {
+                    account.setError(null, -1, null);
+                }
                 /* get previous account info and resets info for new update */
                 ai = account.getAccountInfo();
                 if (ai != null) {
@@ -380,7 +388,7 @@ public class AccountController implements AccountControllerListener, AccountProp
                     ai.setLastValidUntil(ai.getValidUntil());
                     ai.setExpired(false);
                 }
-                long tempDisabledCounterBefore = account.getTmpDisabledTimeout();
+                tempDisabledCounterBefore = account.getTmpDisabledTimeout();
                 boolean pluginSetStatus = false;
                 try {
                     plugin.validateLogins(account);
@@ -412,9 +420,12 @@ public class AccountController implements AccountControllerListener, AccountProp
                     logger.info("Account:" + whoAmI + "|Expired!");
                     account.setError(AccountError.EXPIRED, -1, null);
                     return ai;
-                } else if (ai != null && !ai.isUnlimitedTraffic() && !ai.isSpecialTraffic() && ai.getTrafficLeft() <= 0) {
+                }
+                if (ai != null && !ai.isUnlimitedTraffic() && !ai.isSpecialTraffic() && ai.getTrafficLeft() <= 0) {
                     /* Out of traffic. trafficLeft can be negative, so treat any value <= 0 as "no traffic left". */
-                    throw new AccountUnavailableException(_GUI.T.account_error_no_traffic_left(), 5 * 60 * 1000);
+                    /* Wait until the traffic gets refilled. If that time is unknown (-1) or already passed, check again soon. */
+                    final long waitUntilReset = ai.getTrafficResetTime() - System.currentTimeMillis();
+                    throw new AccountUnavailableException(_GUI.T.account_error_no_traffic_left(), waitUntilReset > 0 ? waitUntilReset : TimeUnit.MINUTES.toMillis(5));
                 }
                 if (tempDisabledCounterBefore > 0 && account.getTmpDisabledTimeout() == tempDisabledCounterBefore) {
                     /* Reset temp disabled information */
@@ -425,6 +436,15 @@ public class AccountController implements AccountControllerListener, AccountProp
                 }
                 logger.clear();
             } catch (final Throwable e) {
+                /*
+                 * Remove the previous temporary disable first: Account#setError ignores a new timeout if error and message are unchanged.
+                 *
+                 * TODO: Better solve this in Account#setError: for TEMP_DISABLED apply the new timeout even if error and message are
+                 * unchanged. Then this block can be removed. Check all callers of setError before, their behaviour changes.
+                 */
+                if (tempDisabledCounterBefore > 0 && account.getTmpDisabledTimeout() == tempDisabledCounterBefore) {
+                    account.setError(null, -1, null);
+                }
                 return plugin.handleAccountException(account, logger, e);
             } finally {
                 try {
@@ -635,40 +655,35 @@ public class AccountController implements AccountControllerListener, AccountProp
         }
         final PluginFinder pluginFinder = new PluginFinder();
         final HashMap<String, List<Account>> ret = new HashMap<String, List<Account>>();
-        for (Iterator<Entry<String, ArrayList<AccountData>>> it = dat.entrySet().iterator(); it.hasNext();) {
-            final Entry<String, ArrayList<AccountData>> next = it.next();
-            if (next.getValue().size() > 0) {
-                final String nextHost = next.getKey().toLowerCase(Locale.ENGLISH);
-                for (final AccountData ad : next.getValue()) {
-                    final Account acc = ad.toAccount();
-                    acc.setHoster(nextHost);
-                    final PluginForHost plugin = pluginFinder.assignPlugin(acc, true);
-                    final String accountHost;
-                    if (plugin != null) {
-                        accountHost = plugin.getHost();
-                        acc.setPlugin(plugin);
-                    } else {
-                        accountHost = nextHost;
-                        acc.setPlugin(null);
-                    }
-                    final AccountInfo ai = acc.getAccountInfo();
-                    if (ai != null) {
-                        if (plugin != null) {
-                            try {
-                                ai.setMultiHostSupportV2(plugin, ai.getMultiHostSupportV2(), pluginFinder);
-                            } catch (final Throwable e) {
-                                LogController.CL().log(e);
-                            }
-                        } else {
-                            ai.setMultiHostSupportV2(null, null, null);
-                        }
-                    }
-                    List<Account> accs = ret.get(accountHost);
-                    if (accs == null) {
-                        accs = new ArrayList<Account>();
-                        ret.put(accountHost, accs);
-                    }
-                    accs.add(acc);
+        hostLoop: for (final Entry<String, ArrayList<AccountData>> next : dat.entrySet()) {
+            if (next.getValue().size() == 0) {
+                continue hostLoop;
+            }
+            final String nextHost = next.getKey().toLowerCase(Locale.ENGLISH);
+            accountLoop: for (final AccountData ad : next.getValue()) {
+                final Account acc = ad.toAccount();
+                acc.setHoster(nextHost);
+                final PluginForHost plugin = pluginFinder.assignPlugin(acc, true);
+                acc.setPlugin(plugin);
+                final String accountHost = plugin != null ? plugin.getHost() : nextHost;
+                List<Account> accs = ret.get(accountHost);
+                if (accs == null) {
+                    accs = new ArrayList<Account>();
+                    ret.put(accountHost, accs);
+                }
+                accs.add(acc);
+                final AccountInfo ai = acc.getAccountInfo();
+                if (ai == null) {
+                    continue accountLoop;
+                }
+                if (plugin == null) {
+                    ai.setMultiHostSupportV2(null, null, null);
+                    continue accountLoop;
+                }
+                try {
+                    ai.setMultiHostSupportV2(plugin, ai.getMultiHostSupportV2(), pluginFinder);
+                } catch (final Throwable e) {
+                    LogController.CL().log(e);
                 }
             }
         }
@@ -877,20 +892,39 @@ public class AccountController implements AccountControllerListener, AccountProp
         if (account == null) {
             return false;
         }
-        /* remove reference to AccountController */
-        account.setAccountController(null);
+        /* The instance which is stored in the list, it can differ from the given one, see Account#equals. */
+        final Account removed;
         synchronized (AccountController.this) {
             final String host = account.getHoster().toLowerCase(Locale.ENGLISH);
             final List<Account> accs = ACCOUNTS.get(host);
-            if (accs == null || !accs.remove(account)) {
+            if (accs == null) {
                 return false;
             }
+            /* Prefer the given instance over another one which is only equal to it. */
+            int index = -1;
+            for (int i = 0; i < accs.size(); i++) {
+                if (accs.get(i) == account) {
+                    index = i;
+                    break;
+                }
+            }
+            if (index == -1) {
+                index = accs.indexOf(account);
+            }
+            if (index == -1) {
+                return false;
+            }
+            removed = accs.remove(index);
+            /* remove reference to AccountController */
+            removed.setAccountController(null);
             if (accs.size() == 0) {
                 ACCOUNTS.remove(host);
             }
         }
-        notifyPluginAccountRemove(account);
-        this.broadcaster.fireEvent(new AccountControllerEvent(this, AccountControllerEvent.Types.REMOVED, account));
+        /* Stop waiting and running checks of the account, this also ends a pending login captcha */
+        AccountChecker.getInstance().abort(removed);
+        notifyPluginAccountRemove(removed);
+        this.broadcaster.fireEvent(new AccountControllerEvent(this, AccountControllerEvent.Types.REMOVED, removed));
         return true;
     }
 
@@ -991,7 +1025,7 @@ public class AccountController implements AccountControllerListener, AccountProp
             updateInternalMultiHosterMap(acc, null);
             return;
         }
-        if (acc == null || acc.isEnabled() == false) {
+        if (acc.isEnabled() == false) {
             return;
         } else if (PluginEnvironment.ACCOUNT_CHECK.equals(pluginEnvironment)) {
             return;

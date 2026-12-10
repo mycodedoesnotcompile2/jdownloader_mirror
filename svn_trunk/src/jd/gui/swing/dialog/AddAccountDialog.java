@@ -47,6 +47,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
 import org.appwork.scheduler.DelayedRunnable;
+import org.appwork.swing.MigPanel;
 import org.appwork.swing.components.ExtTextField;
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.swing.EDTRunner;
@@ -85,6 +86,7 @@ import jd.gui.swing.jdgui.views.settings.panels.accountmanager.RefreshAction;
 import jd.plugins.Account;
 import jd.plugins.Account.AccountError;
 import jd.plugins.AccountInfo;
+import jd.plugins.CaptchaType.CAPTCHA_TYPE;
 import jd.plugins.PluginForHost;
 import net.miginfocom.swing.MigLayout;
 
@@ -201,6 +203,10 @@ public class AddAccountDialog extends AbstractDialog<Integer> implements InputCh
                 }
                 AccountCheckJob job = AccountChecker.getInstance().check(ac, true);
                 job.waitChecked();
+                if (!job.isChecked()) {
+                    /* The dialog has been cancelled: Stop the check, this also ends a pending login captcha */
+                    AccountChecker.getInstance().abort(ac);
+                }
             }
 
             public String getString() {
@@ -215,7 +221,38 @@ public class AddAccountDialog extends AbstractDialog<Integer> implements InputCh
             public String getLabelString() {
                 return null;
             }
-        }, 0, _GUI.T.accountdialog_check(), _GUI.T.accountdialog_check_msg(), ac.getDomainInfo().getFavIcon());
+        }, 0, _GUI.T.accountdialog_check(), _GUI.T.accountdialog_check_msg(), ac.getDomainInfo().getFavIcon()) {
+            private JLabel       captchaLabel;
+            private CAPTCHA_TYPE shownCaptchaType;
+
+            @Override
+            protected void addMessageComponent(final MigPanel p) {
+                super.addMessageComponent(p);
+                /* Takes no space as long as it is hidden. */
+                captchaLabel = new JLabel();
+                captchaLabel.setVisible(false);
+                p.add(captchaLabel, "spanx,hidemode 3");
+            }
+
+            /* Called periodically in the EDT while the dialog is shown. */
+            @Override
+            protected void updateLabel() {
+                super.updateLabel();
+                /* Say which captcha the check waits for, like the status column of the account manager. */
+                final CAPTCHA_TYPE solvingCaptchaType = ac.getSolvingCaptchaType();
+                if (solvingCaptchaType == shownCaptchaType) {
+                    return;
+                }
+                shownCaptchaType = solvingCaptchaType;
+                if (solvingCaptchaType != null) {
+                    captchaLabel.setText(_JDT.T.gui_downloadview_statustext_solving(solvingCaptchaType.getDisplayName()));
+                    captchaLabel.setIcon(solvingCaptchaType.getIcon());
+                }
+                captchaLabel.setVisible(solvingCaptchaType != null);
+                /* Resize the dialog to the new content. */
+                getDialog().pack();
+            }
+        };
         try {
             Dialog.getInstance().showDialog(pd);
         } catch (DialogCanceledException e) {

@@ -255,11 +255,13 @@ public class AccountListTableModel extends ExtTableModel<AccountEntry> implement
             // }
             @Override
             public String getStringValue(AccountEntry value) {
-                if (value.getAccount().getError() == null) {
+                /* A temporary disable is kept while the account is being checked, do not show it meanwhile. */
+                final boolean checking = value.getAccount().isChecking();
+                if (value.getAccount().getError() == null || (checking && value.getAccount().isTempDisabled())) {
                     AccountInfo ai = value.getAccount().getAccountInfo();
                     String ret = ai == null ? null : ai.getStatus();
                     if (StringUtils.isEmpty(ret)) {
-                        if (value.getAccount().isTempDisabled()) {
+                        if (!checking && value.getAccount().isTempDisabled()) {
                             if (StringUtils.isNotEmpty(value.getAccount().getErrorString())) {
                                 return value.getAccount().getErrorString();
                             }
@@ -270,7 +272,7 @@ public class AccountListTableModel extends ExtTableModel<AccountEntry> implement
                     } else {
                         ret = _GUI.T.PremiumAccountTableModel_getStringValue_account_ok_2(ret);
                     }
-                    if (!value.getAccount().isTempDisabled()) {
+                    if (checking || !value.getAccount().isTempDisabled()) {
                         /* Captcha solver account with low balance: empty String if not applicable. */
                         ret += value.getAccount().getLowBalanceStatusSuffix();
                     }
@@ -443,7 +445,7 @@ public class AccountListTableModel extends ExtTableModel<AccountEntry> implement
                 if (checkRunning) {
                     return AccountChecker.getInstance().contains(value.getAccount());
                 }
-                if (value.getAccount().isValid() && value.getAccount().isEnabled() && value.getAccount().isTempDisabled()) {
+                if (value.getAccount().isValid() && value.getAccount().isEnabled() && !value.getAccount().isChecking() && value.getAccount().isTempDisabled()) {
                     return true;
                 }
                 return false;
@@ -458,7 +460,7 @@ public class AccountListTableModel extends ExtTableModel<AccountEntry> implement
                 }
                 final long tmpDisabledTimeout = acc.getTmpDisabledTimeout();
                 final long timeout = tmpDisabledTimeout - System.currentTimeMillis();
-                if (acc.isEnabled() && acc.isTempDisabled() && timeout > 0) {
+                if (acc.isEnabled() && !acc.isChecking() && acc.isTempDisabled() && timeout > 0) {
                     return _GUI.T.premiumaccounttablemodel_column_trafficleft_tempdisabled(TimeFormatter.formatMilliSeconds(timeout, 0));
                 }
                 if (plg != null && plg.hasFeature(FEATURE.CAPTCHA_SOLVER)) {

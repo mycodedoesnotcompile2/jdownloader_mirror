@@ -22,7 +22,6 @@ import java.util.regex.Pattern;
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.HexFormatter;
 import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.components.hls.HlsContainer;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
@@ -35,9 +34,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 53020 $", interfaceVersion = 3, names = {}, urls = {})
-public class MediadeliveryNet extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = {}, urls = {})
+public class MediadeliveryNet extends PluginForHost {
     public MediadeliveryNet(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -113,7 +113,7 @@ public class MediadeliveryNet extends antiDDoSForHost {
             br.getHeaders().put("Referer", refererURL);
         }
         br.setFollowRedirects(true);
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (br.getHttpConnection().getResponseCode() == 403 || br.containsHTML("<h1>\\s*403\\s*</h1>")) {
             // Wrong referer
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);

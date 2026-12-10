@@ -23,13 +23,13 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
 import org.appwork.utils.StringUtils;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
-@HostPlugin(revision = "$Revision: 47474 $", interfaceVersion = 3, names = { "dirtyship.com" }, urls = { "https?://(?:www\\.)?dirtyship\\.com/([a-z0-9\\-]+)/" })
-public class DirtyshipCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = { "dirtyship.com" }, urls = { "https?://(?:www\\.)?dirtyship\\.com/([a-z0-9\\-]+)/" })
+public class DirtyshipCom extends PluginForHost {
     public DirtyshipCom(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -82,7 +82,7 @@ public class DirtyshipCom extends antiDDoSForHost {
         server_issues = false;
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -95,7 +95,7 @@ public class DirtyshipCom extends antiDDoSForHost {
         if (!StringUtils.isEmpty(dllink) && !isDownload) {
             URLConnectionAdapter con = null;
             try {
-                con = openAntiDDoSRequestConnection(br, br.createHeadRequest(dllink));
+                con = br.openRequestConnection(br.createHeadRequest(dllink));
                 if (con.getResponseCode() == 404) {
                     throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
                 }

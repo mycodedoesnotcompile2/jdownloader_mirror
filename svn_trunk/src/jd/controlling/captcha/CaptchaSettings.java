@@ -109,6 +109,13 @@ public interface CaptchaSettings extends ConfigInterface {
     void setOnCrawlerCaptchaTimeoutAction(CAPTCHA_TIMEOUT_ACTION b);
 
     @AboutConfig
+    @DefaultBooleanValue(true)
+    @DescriptionForConfigEntry("Close the open captcha dialogs when you send the captcha to an external solver via the notification of the external captcha solver.")
+    boolean isCloseManualCaptchaDialogsOnExternalSolverUse();
+
+    void setCloseManualCaptchaDialogsOnExternalSolverUse(boolean b);
+
+    @AboutConfig
     @DefaultEnumValue("SKIP_SINGLE")
     @DescriptionForConfigEntry("The skip action that is behind the visible button of the HOSTER (download) captcha dialogs, all other skip actions are available in the dropdown of the button. It only applies to the button, closing the dialog (ESC, close button) just skips the single captcha. Login captchas can only be skipped one by one.")
     HosterCaptchaDialogDefaultAction getHosterCaptchaDialogDefaultAction();
@@ -150,13 +157,6 @@ public interface CaptchaSettings extends ConfigInterface {
     int getDefaultMaxSolverChallengePollingTimeoutMillis();
 
     void setDefaultMaxSolverChallengePollingTimeoutMillis(int ms);
-
-    @AboutConfig
-    @DefaultIntValue(10000)
-    @DescriptionForConfigEntry("Timeout in milliseconds during which the user can abort the upload of a captcha to an external captcha solver. The chance to abort is offered via a notification, so this only has an effect if the external captcha solver notifications are enabled and external solver accounts are used")
-    int getExternalCaptchaSolverChanceToAbortExternalCaptchaSolver();
-
-    void setExternalCaptchaSolverChanceToAbortExternalCaptchaSolver(int ms);
 
     @AboutConfig
     @DefaultBooleanValue(true)

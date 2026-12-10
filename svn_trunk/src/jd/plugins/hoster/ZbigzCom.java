@@ -23,7 +23,6 @@ import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.TimeFormatter;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
 import org.jdownloader.gui.translate._GUI;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -42,10 +41,11 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 
-@HostPlugin(revision = "$Revision: 50224 $", interfaceVersion = 2, names = { "zbigz.com" }, urls = { "https?://(?:www\\.)?zbigz\\.com/file/[a-z0-9]+/\\d+|https?://api\\.zbigz\\.com/v1/storage/get/[a-f0-9]+" })
-public class ZbigzCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 2, names = { "zbigz.com" }, urls = { "https?://(?:www\\.)?zbigz\\.com/file/[a-z0-9]+/\\d+|https?://api\\.zbigz\\.com/v1/storage/get/[a-f0-9]+" })
+public class ZbigzCom extends PluginForHost {
     public ZbigzCom(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("https://zbigz.com/page-premium-overview");
@@ -77,13 +77,7 @@ public class ZbigzCom extends antiDDoSForHost {
         }
         login(aa, false);
         br.setFollowRedirects(false);
-        /* 2020-03-16: false */
-        final boolean enable_antiddos_workaround = false;
-        if (enable_antiddos_workaround) {
-            br.getPage(link.getPluginPatternMatcher());
-        } else {
-            super.getPage(link.getPluginPatternMatcher());
-        }
+        br.getPage(link.getPluginPatternMatcher());
         /* 2020-03-16: E.g. {"error":404,"error_msg":"Torrent not found"} */
         final String error = PluginJSonUtils.getJson(br, "error");
         if (br.getHttpConnection().getResponseCode() == 404 || br.containsHTML("Page not found") || "404".equals(error)) {
@@ -165,15 +159,15 @@ public class ZbigzCom extends antiDDoSForHost {
                     }
                 }
                 logger.info("Performing full login");
-                getPage("https://" + this.getHost() + "/login");
+                br.getPage("https://" + this.getHost() + "/login");
                 br.getHeaders().put("X-Requested-With", "XMLHttpRequest");
                 br.getHeaders().put("Accept", "application/json, application/xml, text/plain, text/html, *.*");
-                postPage(WEBSITE_API_BASE + "/account/info", "undefined=undefined");
+                br.postPage(WEBSITE_API_BASE + "/account/info", "undefined=undefined");
                 /* Important header!! */
                 br.getHeaders().put("Origin", "https://" + this.getHost());
                 final PostFormDataRequest authReq = br.createPostFormDataRequest(WEBSITE_API_BASE + "/account/auth/token");
                 authReq.addFormData(new FormData("undefined", "undefined"));
-                super.sendRequest(authReq);
+                br.getPage(authReq);
                 final String auth_token_name = PluginJSonUtils.getJson(br, "auth_token_name");
                 final String auth_token_value = PluginJSonUtils.getJson(br, "auth_token_value");
                 if (StringUtils.isEmpty(auth_token_name) || StringUtils.isEmpty(auth_token_value)) {
@@ -189,7 +183,7 @@ public class ZbigzCom extends antiDDoSForHost {
                 loginReq.addFormData(new FormData("password", account.getPass()));
                 loginReq.addFormData(new FormData("csrf_name", auth_token_name));
                 loginReq.addFormData(new FormData("csrf_value", auth_token_value));
-                super.sendRequest(loginReq);
+                br.getPage(loginReq);
                 /* 2019-11-04: This will also be set as cookie with key "session". */
                 final String sessiontoken = PluginJSonUtils.getJson(br, "session");
                 if (StringUtils.isEmpty(sessiontoken)) {
@@ -209,7 +203,7 @@ public class ZbigzCom extends antiDDoSForHost {
         final PostFormDataRequest accountInfoReq = br.createPostFormDataRequest(WEBSITE_API_BASE + "/account/info");
         accountInfoReq.addFormData(new FormData("undefined", "undefined"));
         // br.clearCookies("zbigz.com");
-        super.sendRequest(accountInfoReq);
+        br.getPage(accountInfoReq);
         final String email = PluginJSonUtils.getJson(br, "email");
         if (!StringUtils.isEmpty(email)) {
             logger.info("Cookie login successful");
@@ -229,7 +223,7 @@ public class ZbigzCom extends antiDDoSForHost {
         if (br.getURL() == null || !br.getURL().contains("/account/info")) {
             final PostFormDataRequest accountInfoReq = br.createPostFormDataRequest(WEBSITE_API_BASE + "/account/info");
             accountInfoReq.addFormData(new FormData("undefined", "undefined"));
-            super.sendRequest(accountInfoReq);
+            br.getPage(accountInfoReq);
         }
         final Map<String, Object> entries = restoreFromString(br.toString(), TypeRef.MAP);
         final String premium_valid_date = (String) entries.get("premium_valid_date");

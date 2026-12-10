@@ -41,15 +41,15 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
 import org.jdownloader.gui.translate._GUI;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
-@HostPlugin(revision = "$Revision: 50418 $", interfaceVersion = 3, names = { "newgrounds.com" }, urls = { "https?://(?:www\\.)?newgrounds\\.com/(?:portal/view/|audio/listen/)(\\d+)" })
-public class NewgroundsCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = { "newgrounds.com" }, urls = { "https?://(?:www\\.)?newgrounds\\.com/(?:portal/view/|audio/listen/)(\\d+)" })
+public class NewgroundsCom extends PluginForHost {
     public NewgroundsCom(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("https://www.newgrounds.com/passport/signup/new");
@@ -119,7 +119,8 @@ public class NewgroundsCom extends antiDDoSForHost {
             this.login(account, false);
         }
         br.setFollowRedirects(true);
-        getPage(link.getDownloadURL());
+        br.setAllowedResponseCodes(429);
+        br.getPage(link.getDownloadURL());
         if (br.getHttpConnection().getResponseCode() == 429) {
             errorRateLimited();
         }

@@ -37,14 +37,13 @@ import org.appwork.storage.JSonStorage;
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
 import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.components.config.JoinPeerTubeOrgConfig;
 import org.jdownloader.plugins.components.hls.HlsContainer;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
-@HostPlugin(revision = "$Revision: 52486 $", interfaceVersion = 3, names = {}, urls = {})
-public class JoinPeerTubeOrg extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = {}, urls = {})
+public class JoinPeerTubeOrg extends PluginForHost {
     public JoinPeerTubeOrg(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -2235,7 +2234,7 @@ public class JoinPeerTubeOrg extends antiDDoSForHost {
         br.setAllowedResponseCodes(400);
         final String host = Browser.getHost(link.getPluginPatternMatcher(), true);
         final Browser brc = br.cloneBrowser();
-        getPage(brc, "https://" + host + "/api/v1/videos/" + this.getFID(link));
+        brc.getPage("https://" + host + "/api/v1/videos/" + this.getFID(link));
         if (brc.getHttpConnection().getResponseCode() == 400) {
             /* Can e.g. happen when bad video parameter is used e.g. https://alttube.fr/w/p */
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);

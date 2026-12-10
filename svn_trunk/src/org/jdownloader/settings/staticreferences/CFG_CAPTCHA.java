@@ -26,11 +26,6 @@ public class CFG_CAPTCHA {
      **/
     public static final IntegerKeyHandler               DEFAULT_CHALLENGE_TIMEOUT                      = SH.getKeyHandler("DefaultChallengeTimeout", IntegerKeyHandler.class);
     /**
-     * If the notifications for external captcha solvers are enabled, the notification gives the user a chance to cancel the usage of the external captcha solver. This is the timeout for this skip
-     * option
-     **/
-    public static final IntegerKeyHandler               EXTERNAL_CAPTCHA_SOLVER_CHANCE_TO_ABORT_EXTERNAL_CAPTCHA_SOLVER = SH.getKeyHandler("ExternalCaptchaSolverChanceToAbortExternalCaptchaSolver", IntegerKeyHandler.class);
-    /**
      * Enable the CES & Remote Captcha Bubbles
      **/
     public static final BooleanKeyHandler               REMOTE_CAPTCHA_BUBBLE_ENABLED                  = SH.getKeyHandler("RemoteCaptchaBubbleEnabled", BooleanKeyHandler.class);

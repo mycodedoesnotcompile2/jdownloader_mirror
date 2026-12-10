@@ -31,7 +31,6 @@ import org.appwork.utils.parser.UrlQuery;
 import org.jdownloader.captcha.blacklist.BlockDownloadCaptchasByHost;
 import org.jdownloader.captcha.blacklist.CaptchaBlackList;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.plugins.components.config.Keep2shareConfig;
 import org.jdownloader.plugins.components.config.Keep2shareConfig.CaptchaTimeoutBehavior;
 import org.jdownloader.plugins.components.config.Keep2shareConfig.LinkcheckMode;
@@ -73,7 +72,7 @@ import jd.plugins.download.DownloadInterface;
  * @author raztoki
  *
  */
-@HostPlugin(revision = "$Revision: 54262 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54301 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class K2SApi extends PluginForHost {
     private final String        lng                                                    = getLanguage();
     private final String        PROPERTY_ACCOUNT_AUTHTOKEN                             = "auth_token";
@@ -296,7 +295,7 @@ public abstract class K2SApi extends PluginForHost {
      * @author Jiaz
      */
     protected long getAPIRevision() {
-        return Math.max(0, Formatter.getRevision("$Revision: 54262 $"));
+        return Math.max(0, Formatter.getRevision("$Revision: 54301 $"));
     }
 
     /**
@@ -737,10 +736,8 @@ public abstract class K2SApi extends PluginForHost {
                 account.setProperty(PROPERTY_ACCOUNT_QUOTA_RESET_AT_TIMESTAMP, quota_reset_at_ts);
                 final long quota_reset_in = quota_reset_at_ts - System.currentTimeMillis();
                 ai.setStatus(ai.getStatus() + " | Quota reset in: " + TimeFormatter.formatMilliSeconds(quota_reset_in, TimeFormatter.HIDE_SECONDS));
-                if (available_traffic != null && available_traffic.longValue() <= 0) {
-                    /* Zero traffic left -> Wait until quota gets reset */
-                    throw new AccountUnavailableException(_GUI.T.account_error_no_traffic_left(), quota_reset_in);
-                }
+                /* If there is no traffic left, the account is unavailable until the quota gets reset. */
+                ai.setTrafficResetTime(quota_reset_at_ts, br);
             } catch (final ParseException e) {
                 logger.log(e);
             }

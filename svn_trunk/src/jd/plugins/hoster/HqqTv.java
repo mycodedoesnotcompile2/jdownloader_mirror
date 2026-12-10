@@ -27,17 +27,17 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 
 import org.appwork.utils.Regex;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
 import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
 import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
-@HostPlugin(revision = "$Revision: 53954 $", interfaceVersion = 3, names = { "hqq.tv" }, urls = { "https?://(?:www\\.)?hqq\\.(?:tv|watch)/.+|https?://waaw\\.tv/watch_video\\.php\\?v=[A-Za-z0-9]+" })
-public class HqqTv extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 3, names = { "hqq.tv" }, urls = { "https?://(?:www\\.)?hqq\\.(?:tv|watch)/.+|https?://waaw\\.tv/watch_video\\.php\\?v=[A-Za-z0-9]+" })
+public class HqqTv extends PluginForHost {
     public HqqTv(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -62,7 +62,7 @@ public class HqqTv extends antiDDoSForHost {
         } else {
             videoURL = link.getPluginPatternMatcher();
         }
-        getPage(videoURL);
+        br.getPage(videoURL);
         final String url_name = new Regex(videoURL, "https?://[^/]+/(.+)").getMatch(0);
         link.setMimeHint(CompiledFiletypeFilter.VideoExtensions.MP4);
         /* Set this temporary name so that offline URLs have 'ok'-names. */
@@ -81,7 +81,7 @@ public class HqqTv extends antiDDoSForHost {
         }
         Browser ajax = br.cloneBrowser();
         // ip
-        getPage(ajax, "//hqq.watch/player/ip.php?type=json&rand=" + System.currentTimeMillis() / 1000L);
+        ajax.getPage("//hqq.watch/player/ip.php?type=json&rand=" + System.currentTimeMillis() / 1000L);
         final String ip = PluginJSonUtils.getJsonValue(ajax, "ip");
         final String needCaptcha = PluginJSonUtils.getJsonValue(ajax, "need_captcha");
         final String sitekey = new Regex(decode, "grecaptcha.execute\\('([^']+)'").getMatch(0);
@@ -123,12 +123,12 @@ public class HqqTv extends antiDDoSForHost {
         sb.append("&secured=0&gtoken=");
         sb.append(recaptchaV2Response);
         // html
-        getPage(sb.toString());
+        br.getPage(sb.toString());
         final Form myForm = br.getFormbyProperty("id", "my_form");
         if (myForm == null) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
-        submitForm(myForm); // duplicate URL parameters.
+        br.submitForm(myForm); // duplicate URL parameters.
         //
         final String filename = br.getRegex("title\":\\s*\"([^\"]+)").getMatch(0);
         if (filename != null) {
@@ -164,7 +164,7 @@ public class HqqTv extends antiDDoSForHost {
         br.getHeaders().put("Accept", "*/*");
         br.getHeaders().put("X-Requested-With", "XMLHttpRequest");
         // json
-        getPage(sb.toString());
+        br.getPage(sb.toString());
         String obfLink = PluginJSonUtils.getJsonValue(br, "obf_link");
         if (obfLink == null) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);

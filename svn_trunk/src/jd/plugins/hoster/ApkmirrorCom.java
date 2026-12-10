@@ -22,7 +22,6 @@ import java.util.Random;
 
 import org.appwork.utils.Regex;
 import org.appwork.utils.StringUtils;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
 import jd.PluginWrapper;
 import jd.http.Browser;
@@ -32,10 +31,11 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.download.HashInfo;
 
-@HostPlugin(revision = "$Revision: 53147 $", interfaceVersion = 3, names = { "apkmirror.com" }, urls = { "https?://(?:www\\.)?apkmirror\\.com/apk/(([^/]+)/([^/]+)/([^/]+)/([^/]+))\\-download/" })
-public class ApkmirrorCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = { "apkmirror.com" }, urls = { "https?://(?:www\\.)?apkmirror\\.com/apk/(([^/]+)/([^/]+)/([^/]+)/([^/]+))\\-download/" })
+public class ApkmirrorCom extends PluginForHost {
     public ApkmirrorCom(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -78,7 +78,7 @@ public class ApkmirrorCom extends antiDDoSForHost {
             link.setName(weakTitle + ".apk");
         }
         this.setBrowserExclusive();
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -126,7 +126,7 @@ public class ApkmirrorCom extends antiDDoSForHost {
             final int waitSeconds = Math.min(2, randomSeconds);
             /* 2025-04-22: Looks like a random delay is required otherwise the download cannot be started. */
             this.sleep(waitSeconds * 1000l, link);
-            getPage(step1);
+            br.getPage(step1);
             final String dllink = br.getRegex("\"([^\"]+download\\.php\\?id=[^\"]+)\"").getMatch(0);
             if (dllink == null) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);

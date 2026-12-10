@@ -20,7 +20,6 @@ import java.util.Locale;
 
 import org.appwork.utils.formatter.SizeFormatter;
 import org.appwork.utils.formatter.TimeFormatter;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
 import jd.PluginWrapper;
 import jd.http.Browser;
@@ -37,9 +36,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 50033 $", interfaceVersion = 3, names = { "file4go.net" }, urls = { "https?://(?:www\\.)?file4go\\.(?:net|com)/[^/]+/([a-zA-Z0-9_=]+)" })
-public class File4GoCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 3, names = { "file4go.net" }, urls = { "https?://(?:www\\.)?file4go\\.(?:net|com)/[^/]+/([a-zA-Z0-9_=]+)" })
+public class File4GoCom extends PluginForHost {
     public File4GoCom(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium();
@@ -97,7 +97,7 @@ public class File4GoCom extends antiDDoSForHost {
         br.setCookie(getHost(), "noadvtday", "0");
         br.setCookie(getHost(), "hellpopab", "1");
         // do not follow redirects, as they can lead to 404 which is faked based on country of origin ?
-        getPage(getContentURL(link));
+        br.getPage(getContentURL(link));
         redirectControl(br);
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
@@ -143,7 +143,7 @@ public class File4GoCom extends antiDDoSForHost {
             if (form == null) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
-            submitForm(form);
+            br.submitForm(form);
             if (br.containsHTML("REMOVED DMCA\\!")) {
                 /* 2023-01-24 */
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
@@ -216,9 +216,9 @@ public class File4GoCom extends antiDDoSForHost {
                 }
             }
             logger.info("Performing full login");
-            getPage("http://www." + getHost());
+            br.getPage("http://www." + getHost());
             redirectControl(br);
-            postPage("/login.html", "acao=logar&login=" + Encoding.urlEncode(account.getUser()) + "&senha=" + Encoding.urlEncode(account.getPass()));
+            br.postPage("/login.html", "acao=logar&login=" + Encoding.urlEncode(account.getUser()) + "&senha=" + Encoding.urlEncode(account.getPass()));
             redirectControl(br);
             final String lang = System.getProperty("user.language");
             if (br.getHttpConnection().getResponseCode() == 404) {
@@ -258,7 +258,7 @@ public class File4GoCom extends antiDDoSForHost {
         String redirect = null;
         int redirectNum = 0;
         while ((redirect = br.getRedirectLocation()) != null && !redirect.endsWith("/error.php") && redirectNum < 10) {
-            getPage(redirect);
+            br.getPage(redirect);
             redirectNum++;
         }
     }
@@ -287,7 +287,7 @@ public class File4GoCom extends antiDDoSForHost {
     public void handlePremium(final DownloadLink link, final Account account) throws Exception {
         requestFileInformation(link);
         login(account, false);
-        getPage(getContentURL(link));
+        br.getPage(getContentURL(link));
         final String dllink = getDllink(br);
         if (dllink == null) {
             logger.warning("Final downloadlink (String is \"dllink\") regex didn't match!");

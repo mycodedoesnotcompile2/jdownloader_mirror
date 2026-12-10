@@ -23,8 +23,9 @@ import java.util.WeakHashMap;
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.SizeFormatter;
 import org.appwork.utils.formatter.TimeFormatter;
+import org.jdownloader.captcha.v2.challenge.hcaptcha.AbstractHCaptcha;
+import org.jdownloader.captcha.v2.challenge.recaptcha.v2.AbstractRecaptchaV2;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -45,10 +46,11 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 
-@HostPlugin(revision = "$Revision: 50350 $", interfaceVersion = 3, names = {}, urls = {})
-public class UfileIo extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 3, names = {}, urls = {})
+public class UfileIo extends PluginForHost {
     public UfileIo(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("https://" + getHost() + "/pricing");
@@ -126,7 +128,7 @@ public class UfileIo extends antiDDoSForHost {
 
     protected String replaceCorrectBR(Browser br, String pattern, String target) {
         /* Do not e.g. remove captcha forms from html! */
-        if (StringUtils.containsIgnoreCase(pattern, "none") && (containsHCaptcha(target) || containsRecaptchaV2Class(target))) {
+        if (StringUtils.containsIgnoreCase(pattern, "none") && (AbstractHCaptcha.containsHCaptcha(target) || AbstractRecaptchaV2.containsRecaptchaV2Class(target))) {
             return null;
         } else {
             return "";
@@ -195,7 +197,7 @@ public class UfileIo extends antiDDoSForHost {
         }
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (br.getHttpConnection().getResponseCode() == 404 || br.containsHTML(">\\s*File no longer available|>\\s*That file has now been permanently removed")) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -244,7 +246,7 @@ public class UfileIo extends antiDDoSForHost {
             final String recaptchaV2Response = new CaptchaHelperHostPluginRecaptchaV2(this, br).getToken();
             String postData = "csrf_test_name=" + csrftest + "&slug=" + fileID + "&token=" + Encoding.urlEncode(recaptchaV2Response);
             br.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-            postPage("/ajax/generate_download/", postData);
+            br.postPage("/ajax/generate_download/", postData);
             if (!br.toString().startsWith("\"http")) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
@@ -276,7 +278,7 @@ public class UfileIo extends antiDDoSForHost {
             try {
                 final Browser br2 = br.cloneBrowser();
                 br2.setFollowRedirects(true);
-                con = openAntiDDoSRequestConnection(br2, br2.createHeadRequest(dllink));
+                con = br2.openRequestConnection(br2.createHeadRequest(dllink));
                 if (!looksLikeDownloadableContent(con)) {
                     link.setProperty(property, Property.NULL);
                 } else {
@@ -311,7 +313,7 @@ public class UfileIo extends antiDDoSForHost {
                     if (!force && System.currentTimeMillis() - account.getCookiesTimeStamp("") <= 5 * 60 * 1000l) {
                         logger.info("Trust cookies without check");
                     }
-                    getPage("https://" + this.getHost() + "/dashboard");
+                    br.getPage("https://" + this.getHost() + "/dashboard");
                     if (isLoggedIN()) {
                         logger.info("Cookie login successful");
                         /* Save new cookie timestamp */
@@ -323,7 +325,7 @@ public class UfileIo extends antiDDoSForHost {
                     }
                 }
                 logger.info("Performing full login");
-                getPage("https://" + this.getHost() + "/login");
+                br.getPage("https://" + this.getHost() + "/login");
                 final Form loginform = br.getFormbyKey("password");
                 if (loginform == null) {
                     throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -347,7 +349,7 @@ public class UfileIo extends antiDDoSForHost {
                         this.setDownloadLink(dlinkbefore);
                     }
                 }
-                this.submitForm(loginform);
+                br.submitForm(loginform);
                 if (!isLoggedIN()) {
                     throw new PluginException(LinkStatus.ERROR_PREMIUM, PluginException.VALUE_ID_PREMIUM_DISABLE);
                 }
@@ -370,7 +372,7 @@ public class UfileIo extends antiDDoSForHost {
         final AccountInfo ai = new AccountInfo();
         login(account, true);
         if (br.getRequest() == null || !br.getURL().contains("/dashboard")) {
-            this.getPage("/dashboard");
+            br.getPage("/dashboard");
         }
         ai.setUnlimitedTraffic();
         br.getRequest().setHtmlCode(correctBR(br));
@@ -398,7 +400,7 @@ public class UfileIo extends antiDDoSForHost {
             account.setType(AccountType.PREMIUM);
             account.setMaxSimultanDownloads(this.getMaxSimultanPremiumDownloadNum());
             account.setConcurrentUsePossible(true);
-            this.getPage("/dashboard/settings/billing");
+            br.getPage("/dashboard/settings/billing");
             final Regex expireinfo = br.getRegex("Your next billing date is (\\d+)[a-z]* ([A-Za-z]+ \\d{4})<");
             final String expireDay = expireinfo.getMatch(0);
             final String expireRest = expireinfo.getMatch(1);
@@ -413,7 +415,7 @@ public class UfileIo extends antiDDoSForHost {
     public void handlePremium(final DownloadLink link, final Account account) throws Exception {
         requestFileInformation(link);
         login(account, false);
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (account.getType() == AccountType.FREE) {
             handleDownload(link, ACCOUNT_FREE_RESUME, ACCOUNT_FREE_MAXCHUNKS, "account_free_directlink");
         } else {

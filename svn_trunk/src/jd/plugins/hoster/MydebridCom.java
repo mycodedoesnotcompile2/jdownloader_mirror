@@ -26,7 +26,6 @@ import org.appwork.storage.TypeRef;
 import org.appwork.utils.Exceptions;
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.TimeFormatter;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.plugins.controller.host.PluginFinder;
 
@@ -44,10 +43,11 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.MultiHostHost;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.MultiHosterManagement;
 
-@HostPlugin(revision = "$Revision: 50303 $", interfaceVersion = 3, names = { "mydebrid.com" }, urls = { "" })
-public class MydebridCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 3, names = { "mydebrid.com" }, urls = { "" })
+public class MydebridCom extends PluginForHost {
     /* Documentation: https://api.mydebrid.com/v1/ */
     private static final String                  API_BASE             = "https://api.mydebrid.com/v1";
     private static MultiHosterManagement         mhm                  = new MultiHosterManagement("mydebrid.com");
@@ -103,7 +103,7 @@ public class MydebridCom extends antiDDoSForHost {
         } else {
             this.loginAPI(account, false);
             final String token = account.getStringProperty(PROPERTY_logintoken);
-            postPage(API_BASE + "/get-download-url", String.format("token=%s&fileUrl=%s", Encoding.urlEncode(token), Encoding.urlEncode(link.getDefaultPlugin().buildExternalDownloadURL(link, this))));
+            br.postPage(API_BASE + "/get-download-url", String.format("token=%s&fileUrl=%s", Encoding.urlEncode(token), Encoding.urlEncode(link.getDefaultPlugin().buildExternalDownloadURL(link, this))));
             final Map<String, Object> entries = handleErrors(br, account, null);
             dllink = (String) entries.get("downloadUrl");
             if (StringUtils.isEmpty(dllink)) {
@@ -154,7 +154,7 @@ public class MydebridCom extends antiDDoSForHost {
         Map<String, Object> entries = loginAPI(account, true);
         final String token = account.getStringProperty(PROPERTY_logintoken);
         if (br.getURL() == null || !br.getURL().contains("/account-status")) {
-            this.postPage(API_BASE + "/account-status", "token=" + Encoding.urlEncode(token));
+            br.postPage(API_BASE + "/account-status", "token=" + Encoding.urlEncode(token));
             entries = handleErrors(br, account, null);
         }
         final AccountInfo ai = new AccountInfo();
@@ -176,7 +176,7 @@ public class MydebridCom extends antiDDoSForHost {
             }
             ai.setUnlimitedTraffic();
         }
-        postPage(API_BASE + "/get-hosts", "token=" + token);
+        br.postPage(API_BASE + "/get-hosts", "token=" + token);
         final Map<String, Object> get_hosts_resp = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
         final List<MultiHostHost> supportedhosts = new ArrayList<MultiHostHost>();
         final List<Map<String, Object>> ressourcelist = (List<Map<String, Object>>) get_hosts_resp.get("hosts");
@@ -230,7 +230,7 @@ public class MydebridCom extends antiDDoSForHost {
                 /* Do not validate token */
                 return null;
             }
-            this.postPage(API_BASE + "/account-status", "token=" + Encoding.urlEncode(token));
+            br.postPage(API_BASE + "/account-status", "token=" + Encoding.urlEncode(token));
             if (br.getHttpConnection().getResponseCode() == 200) {
                 logger.info("Token login successful");
                 /* We don't really need the cookies but the timestamp ;) */
@@ -246,7 +246,7 @@ public class MydebridCom extends antiDDoSForHost {
         /* Drop previous headers & cookies */
         logger.info("Performing full login");
         final String postData = String.format("username=%s&password=%s", Encoding.urlEncode(account.getUser()), Encoding.urlEncode(account.getPass()));
-        postPage(API_BASE + "/login", postData);
+        br.postPage(API_BASE + "/login", postData);
         entries = handleErrors(br, account, null);
         token = entries.get("token").toString();
         if (StringUtils.isEmpty(token)) {

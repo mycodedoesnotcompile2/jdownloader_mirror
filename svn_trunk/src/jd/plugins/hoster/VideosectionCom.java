@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -30,9 +29,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 48606 $", interfaceVersion = 3, names = {}, urls = {})
-public class VideosectionCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = {}, urls = {})
+public class VideosectionCom extends PluginForHost {
     public VideosectionCom(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -100,7 +100,7 @@ public class VideosectionCom extends antiDDoSForHost {
         }
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage("https://" + this.getHost() + "/video/" + videoID);
+        br.getPage("https://" + this.getHost() + "/video/" + videoID);
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }

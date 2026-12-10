@@ -33,15 +33,16 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
 import org.appwork.utils.Regex;
 import org.appwork.utils.formatter.TimeFormatter;
+import org.jdownloader.captcha.v2.challenge.recaptcha.v2.AbstractRecaptchaV2;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
-@HostPlugin(revision = "$Revision: 47477 $", interfaceVersion = 3, names = { "fakku.net" }, urls = { "https://books\\.fakku\\.net/images/manga/[^/]+/.+" })
-public class FakkuNet extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 3, names = { "fakku.net" }, urls = { "https://books\\.fakku\\.net/images/manga/[^/]+/.+" })
+public class FakkuNet extends PluginForHost {
     public FakkuNet(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("https://www.fakku.net/");
@@ -159,7 +160,7 @@ public class FakkuNet extends antiDDoSForHost {
                     if (!validateCookies) {
                         return false;
                     }
-                    getPage("https://www." + account.getHoster() + "/account/subscription");
+                    br.getPage("https://www." + account.getHoster() + "/account/subscription");
                     if (isLoggedin(br)) {
                         logger.info("Cookie login successful");
                         return true;
@@ -168,7 +169,7 @@ public class FakkuNet extends antiDDoSForHost {
                     logger.info("Cookie login failed");
                     br.setCookies(this.getHost(), cookies);
                 }
-                getPage("https://www." + account.getHoster() + "/login");
+                br.getPage("https://www." + account.getHoster() + "/login");
                 final Form loginform = br.getFormbyProperty("name", "login");
                 if (loginform == null) {
                     throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -186,7 +187,7 @@ public class FakkuNet extends antiDDoSForHost {
                 }
                 pwField.setValue(Encoding.urlEncode(account.getPass()));
                 /* Handle login-captcha if required */
-                if (this.containsRecaptchaV2Class(br)) {
+                if (AbstractRecaptchaV2.containsRecaptchaV2Class(br)) {
                     final DownloadLink dlinkbefore = this.getDownloadLink();
                     final DownloadLink dl_dummy;
                     if (dlinkbefore != null) {
@@ -201,7 +202,7 @@ public class FakkuNet extends antiDDoSForHost {
                         this.setDownloadLink(dlinkbefore);
                     }
                 }
-                this.submitForm(loginform);
+                br.submitForm(loginform);
                 if (!isLoggedin(br)) {
                     if ("de".equalsIgnoreCase(System.getProperty("user.language"))) {
                         throw new PluginException(LinkStatus.ERROR_PREMIUM, "\r\nUngültiger Benutzername oder ungültiges Passwort!\r\nSchnellhilfe: \r\nDu bist dir sicher, dass dein eingegebener Benutzername und Passwort stimmen?\r\nFalls dein Passwort Sonderzeichen enthält, ändere es und versuche es erneut!", PluginException.VALUE_ID_PREMIUM_DISABLE);
@@ -234,7 +235,7 @@ public class FakkuNet extends antiDDoSForHost {
         account.setMaxSimultanDownloads(ACCOUNT_FREE_MAXDOWNLOADS);
         account.setConcurrentUsePossible(true);
         if (!br.getURL().endsWith("/account/subscription")) {
-            this.getPage("/account/subscription");
+            br.getPage("/account/subscription");
         }
         final Regex dateInfo = br.getRegex("(?i)>\\s*Next Billing Date\\s*</span>.*?placeholder=\"([A-Za-z]+ \\d+)[a-z]+, ([0-9]{4})\"");
         if (dateInfo.matches()) {

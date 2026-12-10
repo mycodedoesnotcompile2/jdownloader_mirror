@@ -4507,11 +4507,20 @@ public interface GuiTranslation extends TranslateInterface {
     @Default(lngs = { "en" }, values = { "Status:" })
     String CESBubbleContent_CESBubbleContent_status();
 
-    @Default(lngs = { "en" }, values = { "Send Captcha to %s2 in %s1" })
-    String CESBubbleContent_CESBubbleContent_wait(String string, String service);
+    @Default(lngs = { "en" }, values = { "Sending to external solver in %s1..." })
+    String CESBubbleContent_sendingToExternalSolverIn(String time);
 
-    @Default(lngs = { "en" }, values = { "Send now" })
-    String CESBubbleContent_CESBubbleContent_sendNow();
+    @Default(lngs = { "en" }, values = { "Close manual captcha dialogs" })
+    String CESBubbleContent_closeManualCaptchaDialogs();
+
+    @Default(lngs = { "en" }, values = { "Skip captcha" })
+    String CESBubbleContent_skipCaptcha();
+
+    @Default(lngs = { "en" }, values = { "Account login captcha" })
+    String CESBubbleContent_loginCaptcha();
+
+    @Default(lngs = { "en" }, values = { "Captcha type:" })
+    String CESBubbleContent_captchaType();
 
     @Default(lngs = { "en" }, values = { "Uploading..." })
     String DeathByCaptchaSolver_solveBasicCaptchaChallenge_uploading();

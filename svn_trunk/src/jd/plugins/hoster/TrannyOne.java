@@ -17,7 +17,6 @@ package jd.plugins.hoster;
 
 import org.appwork.utils.StringUtils;
 import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -29,9 +28,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 48055 $", interfaceVersion = 3, names = { "tranny.one" }, urls = { "https?://(?:www\\.)?tranny\\.one/view/(\\d+)" })
-public class TrannyOne extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = { "tranny.one" }, urls = { "https?://(?:www\\.)?tranny\\.one/view/(\\d+)" })
+public class TrannyOne extends PluginForHost {
     public TrannyOne(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -77,7 +77,7 @@ public class TrannyOne extends antiDDoSForHost {
         server_issues = false;
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -98,7 +98,7 @@ public class TrannyOne extends antiDDoSForHost {
         if (!StringUtils.isEmpty(dllink)) {
             URLConnectionAdapter con = null;
             try {
-                con = openAntiDDoSRequestConnection(br, br.createHeadRequest(dllink));
+                con = br.openRequestConnection(br.createHeadRequest(dllink));
                 if (this.looksLikeDownloadableContent(con)) {
                     link.setDownloadSize(con.getCompleteContentLength());
                 } else {

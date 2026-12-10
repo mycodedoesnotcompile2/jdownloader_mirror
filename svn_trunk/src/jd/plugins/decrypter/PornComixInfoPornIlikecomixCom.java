@@ -21,7 +21,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 52940 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54307 $", interfaceVersion = 3, names = {}, urls = {})
 /**
  * Formerly known as: porncomix.one / porncomixone.net <br>
  * 2026-07-01: porncomixone.net is RIP
@@ -101,6 +101,10 @@ public class PornComixInfoPornIlikecomixCom extends PluginForDecrypt {
             images = br.getRegex("/ImageObject\" data-pswp-src=\"(https[^\"]+)").getColumn(0);
             if (images == null || images.length == 0) {
                 images = br.getRegex("data-pswp-src=\"(https[^\"]+)").getColumn(0);
+                if (images == null || images.length == 0) {
+                    /* 2026-12-10 e.g. /myhentai-gallery/... */
+                    images = br.getRegex("/ImageObject\"[^>]*><a href=\"(https?://[^\"]+)\"").getColumn(0);
+                }
             }
         }
         if (!StringUtils.isEmpty(postTitle)) {
@@ -172,15 +176,13 @@ public class PornComixInfoPornIlikecomixCom extends PluginForDecrypt {
         }
         final FilePackage fp = FilePackage.getInstance();
         fp.setName(postTitle);
-        final List<String> imgs = new ArrayList<String>();
+        final HashSet<String> imgs = new HashSet<String>();
         if (extra_image != null) {
             imgs.add(extra_image);
         }
         for (String imageurl : images) {
             imageurl = br.getURL(imageurl).toExternalForm();
-            if (!imgs.contains(imageurl)) {
-                imgs.add(imageurl);
-            }
+            imgs.add(imageurl);
         }
         for (final String url : imgs) {
             final DownloadLink link = createDownloadlink(DirectHTTP.createURLForThisPlugin(url));

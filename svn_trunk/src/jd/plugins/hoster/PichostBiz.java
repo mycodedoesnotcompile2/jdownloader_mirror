@@ -17,7 +17,6 @@ package jd.plugins.hoster;
 
 import org.appwork.utils.StringUtils;
 import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
 import jd.PluginWrapper;
 import jd.http.URLConnectionAdapter;
@@ -28,9 +27,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 40875 $", interfaceVersion = 3, names = { "pichost.biz" }, urls = { "https?://(?:www\\.)?pichost\\.biz/viewer\\.php\\?id=(.+)" })
-public class PichostBiz extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = { "pichost.biz" }, urls = { "https?://(?:www\\.)?pichost\\.biz/viewer\\.php\\?id=(.+)" })
+public class PichostBiz extends PluginForHost {
     public PichostBiz(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -66,7 +66,7 @@ public class PichostBiz extends antiDDoSForHost {
         server_issues = false;
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -76,7 +76,7 @@ public class PichostBiz extends antiDDoSForHost {
             dllink = Encoding.htmlDecode(dllink);
             URLConnectionAdapter con = null;
             try {
-                con = openAntiDDoSRequestConnection(br, br.createHeadRequest(dllink));
+                con = br.openRequestConnection(br.createHeadRequest(dllink));
                 if (!con.getContentType().contains("html")) {
                     link.setDownloadSize(con.getLongContentLength());
                 } else {

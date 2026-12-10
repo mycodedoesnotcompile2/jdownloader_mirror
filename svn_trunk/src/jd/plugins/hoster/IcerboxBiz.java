@@ -29,7 +29,6 @@ import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.SizeFormatter;
 import org.jdownloader.gui.InputChangedCallbackInterface;
 import org.jdownloader.plugins.accounts.AccountBuilderInterface;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
 import jd.PluginWrapper;
 import jd.http.Browser;
@@ -46,9 +45,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 51944 $", interfaceVersion = 3, names = { "icerbox.biz" }, urls = { "https?://(?:www\\.)?(?:nitrobit\\.net|icerbox\\.biz)/(?:view|watch)/([A-Z0-9]+)" })
-public class IcerboxBiz extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = { "icerbox.biz" }, urls = { "https?://(?:www\\.)?(?:nitrobit\\.net|icerbox\\.biz)/(?:view|watch)/([A-Z0-9]+)" })
+public class IcerboxBiz extends PluginForHost {
     public IcerboxBiz(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("https://www." + getHost() + "/payment");
@@ -104,7 +104,7 @@ public class IcerboxBiz extends antiDDoSForHost {
         }
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage(br, getContenturl(link));
+        br.getPage(getContenturl(link));
         if (br.containsHTML(">רוב הסיכויים שנמחק. אתה מועבר לדף הראשי<") || this.br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         } else if (!br.getURL().contains(fuid)) {
@@ -170,7 +170,7 @@ public class IcerboxBiz extends antiDDoSForHost {
         if (dllink == null) {
             final String fuid = this.getFID(link);
             this.br.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-            getPage(br, "https://www." + this.getHost() + "/ajax/unlock.php?password=" + Encoding.urlEncode(account.getPass()) + "&file=" + fuid + "&keep=false&_=" + System.currentTimeMillis());
+            br.getPage("https://www." + this.getHost() + "/ajax/unlock.php?password=" + Encoding.urlEncode(account.getPass()) + "&file=" + fuid + "&keep=false&_=" + System.currentTimeMillis());
             /**
              * TODO: Find out if maybe this contains the expire date of the account and set it: <b>לקוח יקר: </b><br />
              * תוקף קוד הגישה שלך יפוג בעוד <b style="color:red">1 ימים, 18 שעות, 53 דקות.</b><br

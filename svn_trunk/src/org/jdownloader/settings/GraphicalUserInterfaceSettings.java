@@ -695,6 +695,10 @@ public interface GraphicalUserInterfaceSettings extends ConfigInterface {
             }
         }
 
+        /**
+         * @deprecated Use {@link #formatValue(SizeUnitInterface, long)}. Java picks this method as long as the unit is declared as {@link SIZEUNIT}, so declare
+         *             it as {@link SizeUnitInterface} (or cast it) to get the new one.
+         */
         @Deprecated
         public static final String formatValue(SIZEUNIT maxSizeUnit, final long fileSize) {
             return formatValue((SizeUnitInterface) maxSizeUnit, fileSize);
@@ -704,6 +708,10 @@ public interface GraphicalUserInterfaceSettings extends ConfigInterface {
             return formatValue(maxSizeUnit, new DecimalFormat(), fileSize);
         }
 
+        /**
+         * @deprecated Use {@link #formatValue(SizeUnitInterface, DecimalFormat, long)}. Java picks this method as long as the unit is declared as {@link SIZEUNIT}, so declare
+         *             it as {@link SizeUnitInterface} (or cast it) to get the new one.
+         */
         @Deprecated
         public static final String formatValue(SIZEUNIT maxSizeUnit, final DecimalFormat formatter, final long fileSize) {
             return formatValue((SizeUnitInterface) maxSizeUnit, (NumberFormat) formatter, fileSize);
@@ -713,6 +721,10 @@ public interface GraphicalUserInterfaceSettings extends ConfigInterface {
             return formatValue(maxSizeUnit, (NumberFormat) formatter, fileSize);
         }
 
+        /**
+         * @deprecated Use {@link #formatValue(SizeUnitInterface, NumberFormat, long)}. Java picks this method as long as the unit is declared as {@link SIZEUNIT}, so declare
+         *             it as {@link SizeUnitInterface} (or cast it) to get the new one.
+         */
         @Deprecated
         public static final String formatValue(final SIZEUNIT maxSizeUnit, final NumberFormat formatter, final long fileSize) {
             return formatValue((SizeUnitInterface) maxSizeUnit, formatter, fileSize);

@@ -120,7 +120,7 @@ public class PremiumAccountTableModel extends ExtTableModel<AccountEntry> implem
             if (PremiumAccountTableModel.this.checkRunning) {
                 return AccountChecker.getInstance().contains(value.getAccount());
             }
-            if (value.getAccount().isValid() && value.getAccount().isEnabled() && value.getAccount().isTempDisabled()) {
+            if (value.getAccount().isValid() && value.getAccount().isEnabled() && !value.getAccount().isChecking() && value.getAccount().isTempDisabled()) {
                 return true;
             }
             return false;
@@ -135,7 +135,8 @@ public class PremiumAccountTableModel extends ExtTableModel<AccountEntry> implem
             }
             final long tmpDisabledTimeout = acc.getTmpDisabledTimeout();
             final long timeout = tmpDisabledTimeout - System.currentTimeMillis();
-            if (acc.isEnabled() && acc.isTempDisabled() && timeout > 0) {
+            /* A temporary disable is kept while the account is being checked, show the traffic instead meanwhile. */
+            if (acc.isEnabled() && !acc.isChecking() && acc.isTempDisabled() && timeout > 0) {
                 return _GUI.T.premiumaccounttablemodel_column_trafficleft_tempdisabled(TimeFormatter.formatMilliSeconds(timeout, 0));
             }
             if (plg != null && plg.hasFeature(FEATURE.CAPTCHA_SOLVER)) {

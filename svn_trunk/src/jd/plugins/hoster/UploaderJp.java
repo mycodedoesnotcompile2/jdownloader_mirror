@@ -28,13 +28,13 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
 import org.appwork.utils.formatter.SizeFormatter;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
-@HostPlugin(revision = "$Revision: 53556 $", interfaceVersion = 2, names = { "uploader.jp" }, urls = { "https?://u[a-z0-9]\\.getuploader\\.com/([a-z0-9\\-_]+)/download/(\\d+)" })
-public class UploaderJp extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 2, names = { "uploader.jp" }, urls = { "https?://u[a-z0-9]\\.getuploader\\.com/([a-z0-9\\-_]+)/download/(\\d+)" })
+public class UploaderJp extends PluginForHost {
     public UploaderJp(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -62,10 +62,10 @@ public class UploaderJp extends antiDDoSForHost {
     public AvailableStatus requestFileInformation(final DownloadLink link) throws Exception {
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         final Form form = br.getFormByInputFieldKeyValue("q", "age_confirmation");
         if (form != null) {
-            submitForm(form);
+            br.submitForm(form);
         }
         if (isOffline(this.br)) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
@@ -125,7 +125,7 @@ public class UploaderJp extends antiDDoSForHost {
                 final String recaptchaV2Response = new CaptchaHelperHostPluginRecaptchaV2(this, br).getToken();
                 form.put("g-recaptcha-response", Encoding.urlEncode(recaptchaV2Response));
             }
-            submitForm(form);
+            br.submitForm(form);
             form = getContinueForm(br);
             if (form != null && form.hasInputFieldByName("password")) {
                 if (link.getDownloadPassword() != null) {
@@ -135,7 +135,7 @@ public class UploaderJp extends antiDDoSForHost {
             }
             link.setDownloadPassword(passCode);
             // standard download
-            submitForm(form);
+            br.submitForm(form);
         } else {
             // standard download
             link.setPasswordProtected(false);
@@ -143,7 +143,7 @@ public class UploaderJp extends antiDDoSForHost {
                 final String recaptchaV2Response = new CaptchaHelperHostPluginRecaptchaV2(this, br).getToken();
                 form.put("g-recaptcha-response", Encoding.urlEncode(recaptchaV2Response));
             }
-            submitForm(form);
+            br.submitForm(form);
         }
         String dllink = br.getRegex("\"(https?://d(?:ownload|l)(x|\\d+)\\.getuploader\\.com/[^<>\"]*?)\"").getMatch(0);
         if (dllink == null) {

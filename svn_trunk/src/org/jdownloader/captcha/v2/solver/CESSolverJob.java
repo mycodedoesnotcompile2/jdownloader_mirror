@@ -15,7 +15,6 @@ import org.jdownloader.gui.notify.captcha.CESBubble;
 import org.jdownloader.gui.notify.captcha.CESBubbleSupport;
 import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.images.NewTheme;
-import org.jdownloader.settings.staticreferences.CFG_CAPTCHA;
 
 public class CESSolverJob<T> {
     private final SolverJob<T>       job;
@@ -128,51 +127,11 @@ public class CESSolverJob<T> {
         }
     }
 
-    public void showBubble() throws InterruptedException {
-        if (org.appwork.utils.Application.isHeadless()) {
-            /* No GUI -> no bubble. */
-            return;
-        } else if (!CESBubbleSupport.getInstance().isEnabled()) {
-            /* Bubbles are disabled */
-            return;
-        } else if (job.isForcedStart(solver)) {
-            /*
-             * The user explicitly chose this solver in a captcha dialog ("use external solver") -> send the captcha right away, without the
-             * bubble that delays the upload and offers to abort it. The dialog solver may not be marked as done yet, so hasManualSolver()
-             * cannot be used to detect this.
-             */
-            getLogger().info("Bubble not shown: solver " + solver + " was chosen by the user -> not delaying the captcha upload");
-            return;
-        } else if (!hasManualSolver()) {
-            /*
-             * The bubble delays the upload to give the user a chance to solve the captcha manually or to abort the upload. Without a manual
-             * solver that delay is pointless -> send the captcha right away.
-             */
-            getLogger().info("Bubble is enabled but not shown: no manual solver available for this challenge, not delaying the captcha upload to " + solver + " | Solvers: " + job.getSolverList());
-            return;
-        }
-        showBubble(CFG_CAPTCHA.CFG.getExternalCaptchaSolverChanceToAbortExternalCaptchaSolver());
-    }
-
-    /**
-     * True if the job has a solver that is still working on the challenge and requires a human: dialog, browser or remote API (e.g. MyJD)
-     * solver. Automatic local solvers and external solvers do not count.
-     */
-    private boolean hasManualSolver() {
-        for (final ChallengeSolver<T> other : job.getSolverList()) {
-            if (job.isDone(other)) {
-                continue;
-            }
-            if (other.getSolverType().requiresHuman()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public void showBubble(int timeout) throws InterruptedException {
-        if (!org.appwork.utils.Application.isHeadless()) {
-            bubble = CESBubbleSupport.getInstance().show(solver, this, timeout);
+    /** Lets the bubble of the job (if there is one) show the status of this solver, which sends the captcha now. */
+    public void attachBubble() {
+        bubble = CESBubbleSupport.getInstance().getBubble(job);
+        if (bubble != null) {
+            bubble.attach(this);
         }
     }
 
@@ -205,7 +164,7 @@ public class CESSolverJob<T> {
             }
         }
         if (bubble != null) {
-            bubble.hideBubble(5000);
+            bubble.finished(this);
         }
     }
 }

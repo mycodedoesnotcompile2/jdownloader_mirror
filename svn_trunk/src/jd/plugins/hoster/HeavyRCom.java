@@ -15,7 +15,6 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 package jd.plugins.hoster;
 
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
 import jd.PluginWrapper;
 import jd.http.Browser;
@@ -27,9 +26,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 49052 $", interfaceVersion = 2, names = { "heavy-r.com" }, urls = { "https?://(?:www\\.)?heavy\\-r\\.com/video/(\\d+)(?:/[^/]*/?)?" })
-public class HeavyRCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 2, names = { "heavy-r.com" }, urls = { "https?://(?:www\\.)?heavy\\-r\\.com/video/(\\d+)(?:/[^/]*/?)?" })
+public class HeavyRCom extends PluginForHost {
     public HeavyRCom(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -68,9 +68,9 @@ public class HeavyRCom extends antiDDoSForHost {
         if (url.matches(".+\\d+$")) {
             url = url + "/x/";
         }
-        getPage(url);
+        br.getPage(url);
         if (br.containsHTML("404 \\- Not Found")) {
-            getPage(url);
+            br.getPage(url);
         }
         if (br.containsHTML("Video not found\\!") || this.br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);

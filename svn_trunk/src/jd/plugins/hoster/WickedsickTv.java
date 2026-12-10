@@ -17,7 +17,6 @@ package jd.plugins.hoster;
 
 import org.appwork.utils.StringUtils;
 import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -29,9 +28,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 48043 $", interfaceVersion = 3, names = { "wickedsick.tv" }, urls = { "https?://(?:www\\.)?wickedsick\\.tv/(?:[a-z]{2}/)?video/(\\d+)" })
-public class WickedsickTv extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = { "wickedsick.tv" }, urls = { "https?://(?:www\\.)?wickedsick\\.tv/(?:[a-z]{2}/)?video/(\\d+)" })
+public class WickedsickTv extends PluginForHost {
     public WickedsickTv(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -77,7 +77,7 @@ public class WickedsickTv extends antiDDoSForHost {
         server_issues = false;
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         } else if (!br.containsHTML("id=\"my-player\"")) {
@@ -100,7 +100,7 @@ public class WickedsickTv extends antiDDoSForHost {
         if (!StringUtils.isEmpty(dllink)) {
             URLConnectionAdapter con = null;
             try {
-                con = openAntiDDoSRequestConnection(br, br.createHeadRequest(dllink));
+                con = br.openRequestConnection(br.createHeadRequest(dllink));
                 if (con.getContentType().contains("text") || !con.isOK() || con.getLongContentLength() == -1) {
                     server_issues = true;
                 } else {

@@ -19,7 +19,6 @@ import java.util.regex.Pattern;
 
 import org.appwork.utils.formatter.SizeFormatter;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
 import jd.PluginWrapper;
 import jd.http.Browser;
@@ -31,9 +30,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 51934 $", interfaceVersion = 2, names = { "file-upload.net" }, urls = { "https?://(www\\.|en\\.)?file\\-upload\\.net/((member/){0,1}download\\-\\d+/(.*?)\\.html|view\\-\\d+/(.*?)\\.html|member/view_\\d+_(.*?)\\.html|member/data3\\.php\\?user=(.*?)\\&name=(.*))" })
-public class FileUploadDotnet extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 2, names = { "file-upload.net" }, urls = { "https?://(www\\.|en\\.)?file\\-upload\\.net/((member/){0,1}download\\-\\d+/(.*?)\\.html|view\\-\\d+/(.*?)\\.html|member/view_\\d+_(.*?)\\.html|member/data3\\.php\\?user=(.*?)\\&name=(.*))" })
+public class FileUploadDotnet extends PluginForHost {
     private final Pattern PAT_Download = Pattern.compile("https?://[\\w\\.]*?file-upload\\.net/(member/){0,1}download-\\d+/(.*?).html", Pattern.CASE_INSENSITIVE);
     private final Pattern PAT_VIEW     = Pattern.compile("https?://[\\w\\.]*?file-upload\\.net/(view-\\d+/(.*?).html|member/view_\\d+_(.*?).html)", Pattern.CASE_INSENSITIVE);
     private final Pattern PAT_Member   = Pattern.compile("https?://[\\w\\.]*?file-upload\\.net/member/data3\\.php\\?user=(.*?)&name=(.*)", Pattern.CASE_INSENSITIVE);
@@ -61,7 +61,7 @@ public class FileUploadDotnet extends antiDDoSForHost {
         final String contenturl = link.getDownloadURL();
         if (new Regex(contenturl, Pattern.compile(PAT_Download.pattern() + "|" + PAT_Member.pattern(), Pattern.CASE_INSENSITIVE)).patternFind()) {
             /* LinkCheck für DownloadFiles */
-            getPage(contenturl);
+            br.getPage(contenturl);
             if (br.containsHTML(">\\s*Datei existiert nicht")) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             }
@@ -81,7 +81,7 @@ public class FileUploadDotnet extends antiDDoSForHost {
             link.setName(Encoding.htmlDecode(filename));
         } else if (new Regex(link.getDownloadURL(), PAT_VIEW).matches()) {
             /* LinkCheck für DownloadFiles */
-            getPage(contenturl);
+            br.getPage(contenturl);
             if (!br.getURL().contains("view")) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             }
@@ -109,7 +109,7 @@ public class FileUploadDotnet extends antiDDoSForHost {
             if (dlbutton != null) {
                 ajax.getHeaders().put("Accept", "*/*");
                 ajax.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-                getPage(ajax, dlbutton);
+                ajax.getPage(dlbutton);
             }
             final Form download = ajax.getFormbyActionRegex("https?://(\\w+\\.)file-upload\\.net/download(?:\\d+)?\\.php\\?.*?");
             if (download == null) {

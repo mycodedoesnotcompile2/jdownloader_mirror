@@ -34,7 +34,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 54120 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = {}, urls = {})
 public class CamshowdownloadCom extends PluginForDecrypt {
     public CamshowdownloadCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -109,6 +109,7 @@ public class CamshowdownloadCom extends PluginForDecrypt {
             ret.add(createDownloadlink(redirect));
         } else {
             br.setFollowRedirects(true);
+            br.setAllowedResponseCodes(503);
             br.getPage(addedurl);
             if (br.getHttpConnection().getResponseCode() == 404) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);

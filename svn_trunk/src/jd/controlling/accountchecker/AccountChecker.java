@@ -2,7 +2,9 @@ package jd.controlling.accountchecker;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 import jd.controlling.AccountController;
@@ -54,6 +56,16 @@ public class AccountChecker {
                 }
                 jobsDone.incrementAndGet();
             }
+        }
+
+        /** Finishes this job without a check, because it has been removed from the queue by {@link AccountChecker#abort(Account)}. */
+        private void dropQueued() {
+            synchronized (AccountCheckJob.this) {
+                isChecked = true;
+                accountJobs.remove(account);
+                AccountCheckJob.this.notifyAll();
+            }
+            jobsDone.incrementAndGet();
         }
 
         public boolean isChecked() {
@@ -140,9 +152,16 @@ public class AccountChecker {
                         boolean stopped = false;
                         while (true) {
                             synchronized (AccountChecker.this) {
+                                /*
+                                 * Clear an interrupt of abort(Account) that arrived after its job was already finished, so it does not hit
+                                 * the next job.
+                                 */
+                                Thread.interrupted();
                                 LinkedList<AccountCheckJob> joblist = jobs.get(hoster);
                                 if (joblist != null && joblist.size() > 0) {
                                     job = joblist.removeFirst();
+                                    /* Set inside the lock, so abort(Account) always finds the job either in the queue or in this thread. */
+                                    this.job = job;
                                 } else {
                                     jobs.remove(hoster);
                                     checkThreads.remove(hoster);
@@ -151,7 +170,6 @@ public class AccountChecker {
                                 }
                             }
                             try {
-                                this.job = job;
                                 job.check();
                             } catch (final Throwable e) {
                                 e.printStackTrace();
@@ -189,6 +207,40 @@ public class AccountChecker {
 
     public boolean isRunning() {
         return this.jobsRequested.get() != this.jobsDone.get();
+    }
+
+    /**
+     * Aborts the checks of the given account, e.g. because the account has been removed or disabled: Waiting checks are dropped, a running
+     * check is interrupted. The interrupt also ends a pending login captcha of that check (including its captcha solvers). A check that
+     * calls this for its own account is not interrupted.
+     */
+    public void abort(final Account account) {
+        if (account == null) {
+            return;
+        }
+        final List<AccountCheckJob> dropped = new ArrayList<AccountCheckJob>();
+        synchronized (AccountChecker.this) {
+            for (final LinkedList<AccountCheckJob> list : jobs.values()) {
+                for (final Iterator<AccountCheckJob> it = list.iterator(); it.hasNext();) {
+                    final AccountCheckJob job = it.next();
+                    if (job.getAccount() == account) {
+                        it.remove();
+                        dropped.add(job);
+                    }
+                }
+            }
+            for (final Thread thread : checkThreads.values()) {
+                if (thread instanceof AccountCheckerThread && thread != Thread.currentThread()) {
+                    final AccountCheckJob job = ((AccountCheckerThread) thread).getJob();
+                    if (job != null && job.getAccount() == account) {
+                        thread.interrupt();
+                    }
+                }
+            }
+        }
+        for (final AccountCheckJob job : dropped) {
+            job.dropQueued();
+        }
     }
 
     public boolean contains(Account account) {

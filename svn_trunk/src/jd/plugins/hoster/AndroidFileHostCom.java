@@ -15,7 +15,6 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 package jd.plugins.hoster;
 
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
 import jd.PluginWrapper;
 import jd.http.URLConnectionAdapter;
@@ -26,9 +25,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 42494 $", interfaceVersion = 2, names = { "androidfilehost.com" }, urls = { "https?://(www\\.)?androidfilehost\\.com/\\?fid=\\d+" })
-public class AndroidFileHostCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 2, names = { "androidfilehost.com" }, urls = { "https?://(www\\.)?androidfilehost\\.com/\\?fid=\\d+" })
+public class AndroidFileHostCom extends PluginForHost {
     public AndroidFileHostCom(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -52,7 +52,7 @@ public class AndroidFileHostCom extends antiDDoSForHost {
     public AvailableStatus requestFileInformation(final DownloadLink link) throws Exception {
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage(link.getDownloadURL());
+        br.getPage(link.getDownloadURL());
         if (br.containsHTML(">file not found|404 not found") || br.getHttpConnection().getResponseCode() == 404 || (br.containsHTML("<h3>access denied</h3>") && br.containsHTML("you don't have permission to access this folder\\."))) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -85,8 +85,8 @@ public class AndroidFileHostCom extends antiDDoSForHost {
             br.getHeaders().put("X-MOD-SBB-CTYPE", "xhr");
             br.getHeaders().put("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
             br.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-            postPage("/libs/otf/checks.otf.php", "w=waitingtime");
-            postPage("/libs/otf/mirrors.otf.php", "submit=submit&action=getdownloadmirrors&fid=" + fid);
+            br.postPage("/libs/otf/checks.otf.php", "w=waitingtime");
+            br.postPage("/libs/otf/mirrors.otf.php", "submit=submit&action=getdownloadmirrors&fid=" + fid);
             final String[] mirrors = br.getRegex("\"url\":\"(http[^<>\"]*?)\"").getColumn(0);
             if (mirrors == null || mirrors.length == 0) {
                 /*

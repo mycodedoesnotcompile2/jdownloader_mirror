@@ -27,11 +27,11 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
-@HostPlugin(revision = "$Revision: 47484 $", interfaceVersion = 3, names = { "rec-tube.com" }, urls = { "https?://(?:www\\.)?rec\\-tube\\.com/watch/(\\d+)/" })
-public class RecTubeCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 3, names = { "rec-tube.com" }, urls = { "https?://(?:www\\.)?rec\\-tube\\.com/watch/(\\d+)/" })
+public class RecTubeCom extends PluginForHost {
     public RecTubeCom(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -68,7 +68,7 @@ public class RecTubeCom extends antiDDoSForHost {
         this.setBrowserExclusive();
         /* Not sure if this is required. */
         // this.br.getHeaders().put("User-Agent", "Mozilla/5.0 (Windows NT 6.1; WOW64; rv:50.0) Gecko/20100101 Firefox/50.0");
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (this.br.getHttpConnection().getResponseCode() == 404 || this.br.containsHTML("http\\-equiv=\"refresh\"")) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -94,7 +94,7 @@ public class RecTubeCom extends antiDDoSForHost {
             // getPage(this.br.cloneBrowser(), "https://rec-tube.com/cdn/filecss.css");
             // getPage(this.br.cloneBrowser(), "https://rec-tube.com/cdn/piwik.js");
             // getPage(this.br.cloneBrowser(), "https://rec-tube.com/cdn/rotation.js");
-            getPage("/embed/" + this.getFID(link) + "/");
+            br.getPage("/embed/" + this.getFID(link) + "/");
             if (this.br.toString().length() <= 100 || br.containsHTML("You have reached your daily view limit")) {
                 throw new PluginException(LinkStatus.ERROR_IP_BLOCKED);
             } else if (this.br.getHttpConnection().getResponseCode() == 404) {
@@ -106,7 +106,7 @@ public class RecTubeCom extends antiDDoSForHost {
             }
             this.br.setFollowRedirects(false);
             // dllink = "https://rec-tube.com/file/" + id + "/";
-            getPage("https://rec-tube.com/file/" + id + "/");
+            br.getPage("https://rec-tube.com/file/" + id + "/");
             dllink = this.br.getRedirectLocation();
             if (dllink == null) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);

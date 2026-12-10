@@ -36,12 +36,12 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
-@HostPlugin(revision = "$Revision: 52202 $", interfaceVersion = 2, names = { "gotporn.com" }, urls = { "https?://(?:www\\.)?gotporn\\.com/[a-z0-9\\-]+/video\\-\\d+|https?://(?:www\\.)?gotporn\\.com/video/\\d+" })
-public class GotpornCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 2, names = { "gotporn.com" }, urls = { "https?://(?:www\\.)?gotporn\\.com/[a-z0-9\\-]+/video\\-\\d+|https?://(?:www\\.)?gotporn\\.com/video/\\d+" })
+public class GotpornCom extends PluginForHost {
     public GotpornCom(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("http://www.gotporn.com/");
@@ -100,7 +100,7 @@ public class GotpornCom extends antiDDoSForHost {
         }
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage(link.getDownloadURL());
+        br.getPage(link.getDownloadURL());
         if (!br.containsHTML("video-player-wrap") || !br.getURL().contains("/video/") || br.getRedirectLocation() != null || br.getHttpConnection().getResponseCode() == 302 || br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -131,7 +131,7 @@ public class GotpornCom extends antiDDoSForHost {
             this.br.setFollowRedirects(true);
             this.br.getHeaders().put("User-Agent", "Mozilla/5.0 (Linux; U; Android 2.2.1; en-us; Nexus One Build/FRG83) AppleWebKit/533.1 (KHTML, like Gecko) Version/4.0 Mobile");
             this.br.setCookie("http://hardsextube.com/", "video_quality", "hq");
-            getPage("http://m.hardsextube.com/play/" + vid);
+            br.getPage("http://m.hardsextube.com/play/" + vid);
             dllink = br.getRegex("\"(https?://[a-z0-9\\-\\.]+\\.hardsextube\\.com/[^<>\"]*?\\.mp4[^<>\"]*?)\"").getMatch(0);
         }
         if (enable_embed && dllink == null) {
@@ -139,7 +139,7 @@ public class GotpornCom extends antiDDoSForHost {
              * Via the embedded video stuff we can sometimes get the final link without having to decrypt anything
              */
             br.setFollowRedirects(false);
-            getPage("http://www.hardsextube.com/embed/" + vid + "/");
+            br.getPage("http://www.hardsextube.com/embed/" + vid + "/");
             final String redirect = br.getRedirectLocation();
             if (redirect == null) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -153,7 +153,7 @@ public class GotpornCom extends antiDDoSForHost {
         }
         if (enable_embed_2 && dllink == null) {
             /* Second embed way to find downloadlinks */
-            getPage("http://www.hardsextube.com/video/" + vid + "/embedframe");
+            br.getPage("http://www.hardsextube.com/video/" + vid + "/embedframe");
             dllink = br.getRegex("\"(http://[a-z0-9\\.]+\\.hardsextube\\.com/flvcontent/[^<>\"]*?)\"").getMatch(0);
             if (dllink == null) {
                 /* This will produce an invalid downloadlink */
@@ -176,7 +176,7 @@ public class GotpornCom extends antiDDoSForHost {
         URLConnectionAdapter con = null;
         dllink = HTMLEntities.unhtmlentities(dllink);
         try {
-            con = openAntiDDoSRequestConnection(br, br.createHeadRequest(dllink));
+            con = br.openRequestConnection(br.createHeadRequest(dllink));
             if (this.looksLikeDownloadableContent(con)) {
                 if (con.getCompleteContentLength() > 0) {
                     link.setVerifiedFileSize(con.getCompleteContentLength());

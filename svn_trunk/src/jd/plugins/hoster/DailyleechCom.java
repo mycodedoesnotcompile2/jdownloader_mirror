@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.UUID;
 
 import org.appwork.exceptions.WTFException;
@@ -51,7 +52,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.MultiHosterManagement;
 
-@HostPlugin(revision = "$Revision: 53689 $", interfaceVersion = 3, names = { "dailyleech.com" }, urls = { "" })
+@HostPlugin(revision = "$Revision: 54302 $", interfaceVersion = 3, names = { "dailyleech.com" }, urls = { "" })
 public class DailyleechCom extends PluginForHost {
     /** DailyLeech Link API v1, see DAILYLEECH_LINK_API.md */
     private static final String          API_BASE                   = "https://dailyleech.com/v2/api/v1/";
@@ -475,11 +476,9 @@ public class DailyleechCom extends PluginForHost {
         final Map<String, Object> quota = (Map<String, Object>) me.get("quota");
         if (quota != null) {
             final long trafficLeft = ((Number) quota.get("traffic_left_bytes")).longValue();
-            if (trafficLeft <= 0) {
-                /* Daily traffic used up -> account is unavailable until the quota resets. */
-                final long resetInSeconds = ((Number) quota.get("reset_in_seconds")).longValue();
-                throw new AccountUnavailableException("Daily traffic limit reached", resetInSeconds * 1000l);
-            }
+            /* If the daily traffic is used up, the account is unavailable until the quota resets. */
+            final long resetInSeconds = ((Number) quota.get("reset_in_seconds")).longValue();
+            ai.setTrafficResetTime(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(resetInSeconds));
             ai.setTrafficLeft(trafficLeft);
         } else if (premium) {
             ai.setUnlimitedTraffic();

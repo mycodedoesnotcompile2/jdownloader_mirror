@@ -7,12 +7,12 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
 import org.appwork.utils.formatter.SizeFormatter;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
-@HostPlugin(revision = "$Revision: 47477 $", interfaceVersion = 2, names = { "forum.xda-developers.com" }, urls = { "https?://forum\\.xda-developers\\.com/devdb/project/dl/\\?id=(\\d+)" })
-public class ForumXDADevelopersCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 2, names = { "forum.xda-developers.com" }, urls = { "https?://forum\\.xda-developers\\.com/devdb/project/dl/\\?id=(\\d+)" })
+public class ForumXDADevelopersCom extends PluginForHost {
     public ForumXDADevelopersCom(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -43,7 +43,7 @@ public class ForumXDADevelopersCom extends antiDDoSForHost {
         }
         br.setFollowRedirects(true);
         br.addAllowedResponseCodes(403);// rate limiting
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (br.getHttpConnection().getResponseCode() == 403) {
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Download/Rate limit reached", 10 * 60 * 1000l);
         } else if (br.getHttpConnection().getResponseCode() == 404) {

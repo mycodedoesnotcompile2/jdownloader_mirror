@@ -728,6 +728,27 @@ public class SolverJob<T> {
     }
 
     /**
+     * Ends the solvers which ask the user in a captcha dialog (JDownloader or browser), which closes their dialog without skipping the
+     * captcha. Used when the user chooses an external solver outside of the dialog.
+     */
+    public void abortDialogSolvers(final ChallengeSolver<?> externalSolver) {
+        for (final ChallengeSolver<T> solver : solverList) {
+            switch (solver.getSolverType()) {
+            case JD_LOCAL_DIALOG:
+            case JD_LOCAL_BROWSER:
+                if (!isDone(solver)) {
+                    setSolverResult(solver, SolverOutcome.ABORTED_USER_CHOSE_OTHER_SOLVER, "The user chose the external solver " + externalSolver.getService().getName());
+                    logSolverStatus(solver, "KILLED (user chose the external solver " + externalSolver + ")");
+                    solver.kill(this);
+                }
+                break;
+            default:
+                break;
+            }
+        }
+    }
+
+    /**
      * Cancels all external solvers of this job which are neither done nor working on it yet, except the given one. Used when the user
      * chooses one external solver in the captcha dialog: Without this the other waiting external solvers would start as well as soon as
      * the dialog is closed, because the dialog solver they were waiting for is done then.

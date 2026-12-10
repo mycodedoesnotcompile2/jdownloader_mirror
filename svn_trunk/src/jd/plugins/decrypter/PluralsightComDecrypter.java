@@ -1,9 +1,11 @@
 package jd.plugins.decrypter;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.appwork.storage.JSonStorage;
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.Regex;
 import org.appwork.utils.StringUtils;
@@ -28,7 +30,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.hoster.DirectHTTP;
 import jd.plugins.hoster.PluralsightCom;
 
-@DecrypterPlugin(revision = "$Revision: 54117 $", interfaceVersion = 1, names = { "pluralsight.com" }, urls = { "https?://(?:app|www)?\\.pluralsight\\.com/.+" })
+@DecrypterPlugin(revision = "$Revision: 54307 $", interfaceVersion = 1, names = { "pluralsight.com" }, urls = { "https?://(?:app|www)?\\.pluralsight\\.com/.+" })
 public class PluralsightComDecrypter extends PluginForDecrypt {
     public PluralsightComDecrypter(PluginWrapper wrapper) {
         super(wrapper);
@@ -69,34 +71,33 @@ public class PluralsightComDecrypter extends PluginForDecrypt {
         }
         final String courseSlug = new Regex(param.getCryptedUrl(), "(?i)https?://(?:app|www)?\\.pluralsight\\.com(?:\\/library)?\\/courses\\/([^/]+)").getMatch(0);
         final String baseURL = "https://app.pluralsight.com";
-        if (courseId == null && clipIdByAddedURL == null) {
-            /* Find courseId */
-            if (courseSlug == null) {
-                /* Invalid URL or developer mistake. */
-                throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
-            }
-            br.getPage(baseURL + "/learner/content/courses/" + courseSlug);
-            if (br.getHttpConnection().getResponseCode() == 404) {
-                throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
-            }
-            final Map<String, Object> entries = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
-            courseId = entries.get("courseId").toString();
-        }
+        /* Get table of contents via GraphQL API, this works without account. */
+        final String queryName;
+        final String queryArgument;
         if (courseId != null) {
-            /* Get table of contents via courseId */
-            br.getPage(baseURL + "/course-player/api/v1/table-of-contents/course/" + courseId);
+            queryName = "videoCourse";
+            queryArgument = "courseId:" + JSonStorage.toString(courseId);
         } else if (clipIdByAddedURL != null) {
-            /* Get table of contents via clipId */
-            br.getPage(baseURL + "/course-player/api/v1/table-of-contents/clip/" + clipIdByAddedURL);
+            queryName = "videoCourseByClipId";
+            queryArgument = "clipId:" + JSonStorage.toString(clipIdByAddedURL);
+        } else if (courseSlug != null) {
+            /* The API accepts the course slug in place of the courseId. */
+            queryName = "videoCourse";
+            queryArgument = "courseId:" + JSonStorage.toString(courseSlug);
         } else {
-            /* This should never happen */
-            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-        }
-        if (br.getHttpConnection().getResponseCode() == 404) {
-            /* Invalid courseId */
+            /* Invalid URL or developer mistake. */
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
-        final Map<String, Object> course = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
+        final Map<String, Object> params = new HashMap<String, Object>();
+        params.put("query", "query{" + queryName + "(" + queryArgument + "){title modules{title clips{clipId title duration version type url}}}}");
+        br.getPage(br.createJSonPostRequest(baseURL + "/ilx/course-builder/api/graphql", params));
+        final Map<String, Object> response = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
+        final Map<String, Object> data = (Map<String, Object>) response.get("data");
+        final Map<String, Object> course = (Map<String, Object>) data.get(queryName);
+        if (course == null) {
+            /* Invalid courseId/clipId */
+            throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+        }
         final String courseTitle = (String) course.get("title");
         final FilePackage fp = FilePackage.getInstance();
         fp.setName(courseTitle);
@@ -107,13 +108,13 @@ public class PluralsightComDecrypter extends PluginForDecrypt {
         final ArrayList<DownloadLink> specificClipIDResults = new ArrayList<DownloadLink>();
         for (final Map<String, Object> module : modules) {
             final String moduleTitle = module.get("title").toString().trim();
-            final List<Map<String, Object>> clips = (List<Map<String, Object>>) module.get("contentItems");
+            final List<Map<String, Object>> clips = (List<Map<String, Object>>) module.get("clips");
             int clipIndex = 0;
             for (final Map<String, Object> clip : clips) {
                 totalNumberofClips++;
                 final String title = (String) clip.get("title");
                 final String type = StringUtils.valueOfOrNull(clip.get("type"));
-                final String clipID = StringUtils.valueOfOrNull(clip.get("id"));
+                final String clipID = StringUtils.valueOfOrNull(clip.get("clipId"));
                 final DownloadLink link;
                 final String extension;
                 boolean isDirecthttpURL = false;
@@ -140,7 +141,6 @@ public class PluralsightComDecrypter extends PluginForDecrypt {
                     /* Misc files such as .pdf files. */
                     // TODO: 2023-04-19: Check filenames of such items.
                     link.setAvailable(true);
-                    ret.add(link);
                     thisClipResults.add(link);
                 } else {
                     /* Video/Subtitle */
@@ -171,7 +171,6 @@ public class PluralsightComDecrypter extends PluginForDecrypt {
                     thisClipResult._setFilePackage(fp);
                     ret.add(thisClipResult);
                 }
-                ret.addAll(thisClipResults);
                 if (StringUtils.equals(clipID, clipIdByAddedURL)) {
                     specificClipIDResults.addAll(thisClipResults);
                 }

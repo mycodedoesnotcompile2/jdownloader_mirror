@@ -15,7 +15,6 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 package jd.plugins.hoster;
 
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -28,9 +27,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 51693 $", interfaceVersion = 2, names = { "drpornofilme.com", "filmikiporno.tv", "heureporno.com", "muchoporno.xxx", "pornodoido.com", "serviporno.com", "koloporno.com" }, urls = { "https?://(?:www\\.)?drpornofilme\\.com/filme/[^/]+/", "https?://(?:www\\.)?filmikiporno\\.tv/filmy/[a-z0-9-_]+/", "https?://(?:www\\.)?heureporno\\.com/videos?/[a-z0-9-_]+/", "https?://(?:www\\.)?muchoporno\\.xxx/(?:videos|ver)/[a-z0-9-_]+/", "https?://(?:www\\.)?pornodoido\\.com/video/[a-z0-9-_]+/", "https?://(?:www\\.)?serviporno\\.com/videos?/[a-z0-9-_]+/", "https?://(?:www\\.)?koloporno\\.com/filmy/[a-z0-9-_]+/" })
-public class ServePornCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 2, names = { "drpornofilme.com", "filmikiporno.tv", "heureporno.com", "muchoporno.xxx", "pornodoido.com", "serviporno.com", "koloporno.com" }, urls = { "https?://(?:www\\.)?drpornofilme\\.com/filme/[^/]+/", "https?://(?:www\\.)?filmikiporno\\.tv/filmy/[a-z0-9-_]+/", "https?://(?:www\\.)?heureporno\\.com/videos?/[a-z0-9-_]+/", "https?://(?:www\\.)?muchoporno\\.xxx/(?:videos|ver)/[a-z0-9-_]+/", "https?://(?:www\\.)?pornodoido\\.com/video/[a-z0-9-_]+/", "https?://(?:www\\.)?serviporno\\.com/videos?/[a-z0-9-_]+/", "https?://(?:www\\.)?koloporno\\.com/filmy/[a-z0-9-_]+/" })
+public class ServePornCom extends PluginForHost {
     public ServePornCom(PluginWrapper wrapper) {
         super(wrapper);
     }
@@ -73,7 +73,7 @@ public class ServePornCom extends antiDDoSForHost {
         }
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (br.getHttpConnection().getResponseCode() == 404 || br.containsHTML("<source\\s*src\\s*=\\s*\"https?:///videos/")) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }

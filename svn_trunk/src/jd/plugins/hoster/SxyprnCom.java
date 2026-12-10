@@ -21,17 +21,17 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.Plugin;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 
 import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.Regex;
 import org.appwork.utils.StringUtils;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
-@HostPlugin(revision = "$Revision: 51880 $", interfaceVersion = 2, names = { "sxyprn.com" }, urls = { "https?://(?:www\\.)?sxyprn\\.(?:com|net)/post/([a-fA-F0-9]{13})(?:\\.html)?" })
-public class SxyprnCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 2, names = { "sxyprn.com" }, urls = { "https?://(?:www\\.)?sxyprn\\.(?:com|net)/post/([a-fA-F0-9]{13})(?:\\.html)?" })
+public class SxyprnCom extends PluginForHost {
     public SxyprnCom(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("https://" + getHost() + "/community/0.html");
@@ -100,7 +100,7 @@ public class SxyprnCom extends antiDDoSForHost {
         if (account != null) {
             this.login(br, account, false);
         }
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         /** 2019-07-08: yourporn.sexy now redirects to youporn.com but sxyprn.com still exists. */
         if (isOffline(br)) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
@@ -234,7 +234,7 @@ public class SxyprnCom extends antiDDoSForHost {
                     /* Don't validate cookies */
                     return;
                 }
-                getPage(brlogin, "https://" + this.getHost() + "/");
+                brlogin.getPage("https://" + this.getHost() + "/");
                 if (this.isLoggedin(brlogin)) {
                     logger.info("Cookie login successful");
                     account.saveCookies(br.getCookies(this.getHost()), "");
@@ -246,14 +246,14 @@ public class SxyprnCom extends antiDDoSForHost {
                 }
             }
             logger.info("Performing full login");
-            getPage(brlogin, "https://" + this.getHost() + "/");
+            brlogin.getPage("https://" + this.getHost() + "/");
             final Form loginform = new Form();
             loginform.setMethod(MethodType.POST);
             loginform.setAction("/php/login.php");
             loginform.put("email", Encoding.urlEncode(account.getUser()));
             loginform.put("password", Encoding.urlEncode(account.getPass()));
-            this.submitForm(brlogin, loginform);
-            getPage(brlogin, "https://" + this.getHost() + "/");
+            brlogin.submitForm(loginform);
+            brlogin.getPage("https://" + this.getHost() + "/");
             if (!isLoggedin(brlogin)) {
                 throw new PluginException(LinkStatus.ERROR_PREMIUM, PluginException.VALUE_ID_PREMIUM_DISABLE);
             }

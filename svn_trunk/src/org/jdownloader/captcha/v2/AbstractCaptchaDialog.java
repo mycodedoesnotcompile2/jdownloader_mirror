@@ -1058,7 +1058,8 @@ public abstract class AbstractCaptchaDialog<T> extends AbstractDialog<T> {
         avoidExternalSolvers.setToolTipText("<html><body style='width:400px'>" + _GUI.T.AbstractCaptchaDialog_avoidExternalSolversForLoginCaptchas_tooltip() + "</body></html>");
         loginPanel.add(avoidExternalSolvers);
         /* Fixed html width: a plain label would make the whole dialog as wide as the text. */
-        loginPanel.add(new JLabel("<html><body style='width:320px'>" + _GUI.T.AbstractCaptchaDialog_avoidExternalSolversForLoginCaptchas_description() + "</body></html>"), "wmin 0");
+        /* Indented so it starts about where the text of the checkbox starts. */
+        loginPanel.add(new JLabel("<html><body style='width:320px'>" + _GUI.T.AbstractCaptchaDialog_avoidExternalSolversForLoginCaptchas_description() + "</body></html>"), "wmin 0,gapleft 22");
         container.add(loginPanel, "growy 0");
     }
 

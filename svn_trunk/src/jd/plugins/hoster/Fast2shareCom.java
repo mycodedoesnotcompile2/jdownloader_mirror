@@ -31,7 +31,6 @@ import org.appwork.utils.Time;
 import org.appwork.utils.formatter.SizeFormatter;
 import org.appwork.utils.formatter.TimeFormatter;
 import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.CaptchaHelperHostPluginCloudflareTurnstile;
-import org.jdownloader.gui.translate._GUI;
 
 import jd.PluginWrapper;
 import jd.controlling.AccountController;
@@ -52,7 +51,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 53856 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54301 $", interfaceVersion = 3, names = {}, urls = {})
 public class Fast2shareCom extends PluginForHost {
     /* API docs: https://fast2share.com/docs */
     private static final String API_BASE               = "https://api.fast2share.com/v1";
@@ -383,12 +382,8 @@ public class Fast2shareCom extends PluginForHost {
             final long remaining_bytes = ((Number) download_quota.get("remaining_bytes")).longValue();
             ai.setTrafficMax(((Number) download_quota.get("limit_bytes")).longValue());
             ai.setTrafficLeft(Math.max(0, remaining_bytes));
-            if (remaining_bytes <= 0) {
-                /* Download quota is used up -> account is unavailable until the quota resets (resets_at). */
-                final long resetsAt = parseAPIDate(download_quota.get("resets_at").toString());
-                final long waitMillis = resetsAt > System.currentTimeMillis() ? resetsAt - System.currentTimeMillis() : 5 * 60 * 1000l;
-                throw new AccountUnavailableException(_GUI.T.account_error_no_traffic_left(), waitMillis);
-            }
+            /* If the download quota is used up, the account is unavailable until the quota resets (resets_at). */
+            ai.setTrafficResetTime(parseAPIDate(download_quota.get("resets_at").toString()), br);
         }
         if (AccountType.FREE == type) {
             /* Free downloads happen through the website -> establish the website session now instead of on the first download attempt. */
