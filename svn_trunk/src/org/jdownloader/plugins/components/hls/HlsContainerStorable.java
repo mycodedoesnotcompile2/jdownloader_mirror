@@ -66,18 +66,41 @@ public class HlsContainerStorable implements Storable {
         return name;
     }
 
+    protected String _getGroupID(TYPE type) {
+        switch (type) {
+        case AUDIO:
+            return getAudioGroup();
+        case CLOSEDCAPTIONS:
+            return getClosedCaptionsGroup();
+        case SUBTITLES:
+            return getSubtitlesGroup();
+        default:
+            return null;
+        }
+    }
+
     public void setName(String name) {
         this.name = name;
     }
 
-    protected int    width            = -1;
-    protected int    height           = -1;
-    protected int    framerate        = -1;
-    protected int    bandwidth        = -1;
-    protected int    averageBandwidth = -1;
-    protected int    programID        = -1;
-    protected String name             = null;
-    protected String streamURL        = null;
+    protected int width            = -1;
+    protected int height           = -1;
+    protected int framerate        = -1;
+    protected int bandwidth        = -1;
+    protected int averageBandwidth = -1;
+    protected int programID        = -1;
+    protected int version          = -1;
+
+    public int getVersion() {
+        return version;
+    }
+
+    public void setVersion(int version) {
+        this.version = version;
+    }
+
+    protected String name      = null;
+    protected String streamURL = null;
 
     public String getStreamURL() {
         return streamURL;
@@ -97,9 +120,28 @@ public class HlsContainerStorable implements Storable {
         m3u8URL = m3u8url;
     }
 
-    protected String                          codecs     = null;
-    protected String                          audioGroup = null;
-    protected List<HlsContainerMediaStorable> media      = new ArrayList<HlsContainerMediaStorable>();
+    protected String codecs              = null;
+    protected String audioGroup          = null;
+    protected String subtitlesGroup      = null;
+    protected String closedCaptionsGroup = null;
+
+    public String getSubtitlesGroup() {
+        return subtitlesGroup;
+    }
+
+    public void setSubtitlesGroup(String subtitlesGroup) {
+        this.subtitlesGroup = subtitlesGroup;
+    }
+
+    public String getClosedCaptionsGroup() {
+        return closedCaptionsGroup;
+    }
+
+    public void setClosedCaptionsGroup(String closedCaptionsGroup) {
+        this.closedCaptionsGroup = closedCaptionsGroup;
+    }
+
+    protected List<HlsContainerMediaStorable> media = new ArrayList<HlsContainerMediaStorable>();
 
     public List<HlsContainerMediaStorable> getMedia() {
         return media;
@@ -168,6 +210,9 @@ public class HlsContainerStorable implements Storable {
         this.setStreamURL(container.getStreamURL());
         this.setCodecs(container.getCodecs());
         this.setAudioGroup(container.getAudioGroupID());
+        this.setClosedCaptionsGroup(container.getClosedCaptionsGroupID());
+        this.setSubtitlesGroup(container.getSubtitlesGroupID());
         this.setM3u8URL(container.getM3U8URL());
+        this.setVersion(container.getVersion());
     }
 }

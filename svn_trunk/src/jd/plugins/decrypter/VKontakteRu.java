@@ -28,6 +28,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.regex.Pattern;
+
+import org.appwork.storage.TypeRef;
+import org.appwork.storage.simplejson.JSonUtils;
+import org.appwork.utils.DebugMode;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.formatter.SizeFormatter;
+import org.appwork.utils.net.URLHelper;
+import org.appwork.utils.parser.UrlQuery;
+import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
+import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.scripting.JavaScriptEngineFactory;
 
 import jd.PluginWrapper;
 import jd.config.Property;
@@ -61,18 +73,7 @@ import jd.plugins.hoster.VKontakteRuHoster;
 import jd.plugins.hoster.VKontakteRuHoster.Quality;
 import jd.plugins.hoster.VKontakteRuHoster.QualitySelectionMode;
 
-import org.appwork.storage.TypeRef;
-import org.appwork.storage.simplejson.JSonUtils;
-import org.appwork.utils.DebugMode;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.formatter.SizeFormatter;
-import org.appwork.utils.net.URLHelper;
-import org.appwork.utils.parser.UrlQuery;
-import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
-import org.jdownloader.plugins.components.hls.HlsContainer;
-import org.jdownloader.scripting.JavaScriptEngineFactory;
-
-@DecrypterPlugin(revision = "$Revision: 53439 $", interfaceVersion = 2, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54324 $", interfaceVersion = 2, names = {}, urls = {})
 public class VKontakteRu extends PluginForDecrypt {
     public VKontakteRu(PluginWrapper wrapper) {
         super(wrapper);
@@ -394,7 +395,6 @@ public class VKontakteRu extends PluginForDecrypt {
 
     public QualitySelectionMode getQualitySelectionMode() {
         if (mode != null) {
-
         }
         return VKontakteRuHoster.getSelectedVideoQualitySelectionMode(this);
     }
@@ -849,7 +849,7 @@ public class VKontakteRu extends PluginForDecrypt {
             ownerID = single_in_playlist.getMatch(0);
             contentID = single_in_playlist.getMatch(1);
         } else if (url.matches(PATTERN_VIDEO_SINGLE_EMBED) || url.matches(PATTERN_VIDEO_SINGLE_EMBED_HASH)) {
-            final Regex idsRegex = new Regex(url, "vk\\.com/video_ext\\.php\\?oid=((?:\\-)?\\d+)\\&id=(\\d+)");
+            final Regex idsRegex = new Regex(url, "/video_ext\\.php\\?oid=((?:\\-)?\\d+)\\&id=(\\d+)");
             ownerID = idsRegex.getMatch(0);
             contentID = idsRegex.getMatch(1);
         } else if (url.matches(PATTERN_VIDEO_SINGLE_ORIGINAL) || url.matches(PATTERN_CLIP_SINGLE_ORIGINAL) || url.matches(PATTERN_VIDEO_SINGLE_ORIGINAL_WITH_LISTID)) {
@@ -878,8 +878,8 @@ public class VKontakteRu extends PluginForDecrypt {
         final String contenturl;
         if (StringUtils.contains(param.getCryptedUrl(), "#/album")) {
             contenturl = getProtocol() + "vk.ru/album" + new Regex(param.getCryptedUrl(), "#/album((\\-)?\\d+_\\d+)").getMatch(0);
-        } else if (param.getCryptedUrl().matches("(?i).*?vk\\.com/id(?:\\-)?\\d+")) {
-            contenturl = param.getCryptedUrl().replaceAll("(?i)vk\\.com/|id(?:\\-)?", "vk.ru/album") + "_0";
+        } else if (param.getCryptedUrl().matches("(?i)" + getHostPattern() + "/id(?:\\-)?\\d+")) {
+            contenturl = param.getCryptedUrl().replaceAll("(?i)" + getHostPattern() + "|id(?:\\-)?", "vk.ru/album") + "_0";
         } else {
             contenturl = this.fixAddedURL(param.getCryptedUrl());
         }
@@ -1483,6 +1483,17 @@ public class VKontakteRu extends PluginForDecrypt {
         return this.cfg.getLongProperty(VKontakteRuHoster.SLEEP_PAGINATION_GENERAL, VKontakteRuHoster.defaultSLEEP_PAGINATION_GENERAL);
     }
 
+    private String getHostPattern() {
+        final StringBuilder ret = new StringBuilder();
+        for (String siteSupportedName : siteSupportedNames()) {
+            if (ret.length() > 0) {
+                ret.append("|");
+            }
+            ret.append(Pattern.quote(siteSupportedName));
+        }
+        return "(?:" + ret + ")";
+    }
+
     /**
      * Using API, finds and adds contents of a single wall post. <br/>
      * 2019-08-05: Requires authorization!
@@ -1493,7 +1504,7 @@ public class VKontakteRu extends PluginForDecrypt {
         final String contenturl;
         if (!isKnownType(param.getCryptedUrl())) {
             /* owner_id not given --> We need to find the owner_id */
-            final String url_owner = new Regex(param.getCryptedUrl(), "vk\\.com/([^\\?\\&=]+)").getMatch(0);
+            final String url_owner = new Regex(param.getCryptedUrl(), getHostPattern() + "/([^\\?\\&=]+)").getMatch(0);
             if (StringUtils.isEmpty(url_owner)) {
                 /* Unsupported URL */
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
@@ -1517,7 +1528,7 @@ public class VKontakteRu extends PluginForDecrypt {
         } else {
             contenturl = param.getCryptedUrl();
         }
-        final Regex wallRegex = new Regex(contenturl, "(?i)vk\\.com/wall((?:\\-)?\\d+)_(\\d+)");
+        final Regex wallRegex = new Regex(contenturl, "(?i)" + getHostPattern() + "/wall((?:\\-)?\\d+)_(\\d+)");
         final String ownerID = wallRegex.getMatch(0);
         final String postID = wallRegex.getMatch(1);
         final String postIDWithOwnerID = ownerID + "_" + postID;
@@ -3275,8 +3286,8 @@ public class VKontakteRu extends PluginForDecrypt {
         final String htmlrefresh = br.getRequest().getHTMLRefresh();
         if (StringUtils.containsIgnoreCase(htmlrefresh, "badbrowser.php")) {
             /**
-             * If this happens user needs to change User-Agent of this plugin to continue using it. </br> vk.com does not necessarily simply
-             * block a User-Agent value. They may as well just block it for specific users/IPs.
+             * If this happens user needs to change User-Agent of this plugin to continue using it. </br>
+             * vk.com does not necessarily simply block a User-Agent value. They may as well just block it for specific users/IPs.
              */
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Blocked User-Agent");
         }

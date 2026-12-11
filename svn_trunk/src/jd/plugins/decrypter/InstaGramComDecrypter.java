@@ -75,7 +75,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.PluginForHost;
 import jd.plugins.hoster.InstaGramCom;
 
-@DecrypterPlugin(revision = "$Revision: 54192 $", interfaceVersion = 4, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54328 $", interfaceVersion = 4, names = {}, urls = {})
 public class InstaGramComDecrypter extends PluginForDecrypt {
     public InstaGramComDecrypter(PluginWrapper wrapper) {
         super(wrapper);
@@ -379,6 +379,7 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
         }
         final boolean allowUseSearchToFindUserID = true;
         String userID = null;
+        boolean blockedByLoginWall = false;
         final String userProfileURL = this.generateURLProfile(username);
         findUserIdViaWebsite: if (userID == null) {
             /**
@@ -386,7 +387,22 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
              * the API refuses anonymous requests (same approach as instaloader). This is the most reliable way to find the userID.
              */
             logger.info("Trying to find user-id via website");
-            final Browser brp = getProfilePageAnonymous(param, username);
+            Browser brp = getProfilePageAnonymous(param, username);
+            /* Instagram can redirect anonymous visitors to the login page e.g. when rate limits are reached. */
+            blockedByLoginWall = InstaGramCom.isLoginRequired(brp.getURL());
+            if (blockedByLoginWall) {
+                try {
+                    getPageAutoLogin(account, loggedIN, null, param, br, this.generateURLProfile(username.toLowerCase(Locale.ENGLISH)));
+                    brp = br;
+                } catch (final PluginException e) {
+                    if (e.getLinkStatus() != LinkStatus.ERROR_FILE_NOT_FOUND) {
+                        throw e;
+                    }
+                    /* 2026-12-11: This endpoint can respond with 404 which does not mean that the profile does not exist! */
+                    logger.log(e);
+                    break findUserIdViaWebsite;
+                }
+            }
             final Map<String, Object> profile = getEmbeddedProfileData(brp);
             final Object pk = profile.get("pk");
             if (pk != null) {
@@ -416,11 +432,20 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
              */
             /* 2022-05-11: New method: Faster and json only */
             logger.info("Trying to find user-id via website search function");
-            Request req = br.createGetRequest("https://www." + this.getHost() + "/web/search/topsearch/?context=blended&query=" + username + "&include_reel=true");
+            final Request req = br.createGetRequest("https://www." + this.getHost() + "/web/search/topsearch/?context=blended&query=" + username + "&include_reel=true");
             /* None of these headers are mandatory atm. */
             req.getHeaders().put("Referer", userProfileURL);
             req.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-            getPageAutoLogin(account, loggedIN, req.getUrl(), param, br, req);
+            try {
+                getPageAutoLogin(account, loggedIN, req.getUrl(), param, br, req);
+            } catch (final PluginException e) {
+                if (e.getLinkStatus() != LinkStatus.ERROR_FILE_NOT_FOUND) {
+                    throw e;
+                }
+                /* 2026-12-11: This endpoint can respond with 404 which does not mean that the profile does not exist! */
+                logger.log(e);
+                break findUserIdViaTopSearch;
+            }
             Map<String, Object> entries = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
             if (Boolean.TRUE.equals(entries.get("require_login")) || br.getHttpConnection().getResponseCode() == 401) {
                 /*
@@ -440,8 +465,8 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
                 sleep(2000, param);
                 logger.info("Logging in because: " + entries.get("message"));
                 /* We're logged in now -> Perform request again. */
-                req = req.cloneRequest();
-                getPageAutoLogin(account, loggedIN, true, req.getUrl(), param, br, req);
+                final Request retryReq = req.cloneRequest();
+                getPageAutoLogin(account, loggedIN, true, retryReq.getUrl(), param, br, retryReq);
                 entries = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
             }
             if ("fail".equals(entries.get("status"))) {
@@ -465,6 +490,10 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
          * User-Agent!
          */
         if (StringUtils.isEmpty(userID)) {
+            if (blockedByLoginWall) {
+                /* We cannot know whether or not this profile exists. */
+                throw new DecrypterRetryException(RetryReason.HOST_RATE_LIMIT, "LOGIN_WALL_" + username, "Instagram blocked anonymous access to this profile. Try again later.");
+            }
             /* Most likely that profile doesn't exist */
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, "Profile not found");
         }
@@ -1127,7 +1156,7 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
         final ArrayList<DownloadLink> ret = new ArrayList<DownloadLink>();
         final String userProfileURL = this.generateURLProfile(username);
         final Browser brp = getProfilePageAnonymous(param, username);
-        if (brp.getURL().contains("/accounts/login")) {
+        if (InstaGramCom.isLoginRequired(brp.getURL())) {
             throw new AccountRequiredException();
         }
         final Map<String, Object> profile = getEmbeddedProfileData(brp);
@@ -1145,13 +1174,6 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
         this.addCachedUserID(userID, username);
         final Boolean isPrivate = (Boolean) profile.get("is_private");
         final Map<String, Object> postsConnection = (Map<String, Object>) profile.get("polaris_ordered_timeline_connection");
-        if (Boolean.TRUE.equals(isPrivate) && postsConnection == null) {
-            /* Private profile: Only visible with an account that follows this profile. */
-            if (account == null) {
-                throw new AccountRequiredException();
-            }
-            return this.crawlUserAltAPI(param, account, loggedIN, username, userID, crawlProfilePicture, crawlPosts);
-        }
         final InstagramMetadata metadata = new InstagramMetadata(username);
         metadata.setPackageName(username);
         if (crawlProfilePicture) {
@@ -1166,6 +1188,12 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
             distribute(profilePic);
         }
         if (crawlPosts) {
+            final List<Map<String, Object>> firstEdges = postsConnection == null ? null : (List<Map<String, Object>>) postsConnection.get("edges");
+            if (Boolean.TRUE.equals(isPrivate) && (firstEdges == null || firstEdges.isEmpty())) {
+                /* Posts of private profiles are only visible with an account that follows them. */
+                ret.add(getDummyDownloadlinkProfilePrivate(username));
+                return ret;
+            }
             if (postsConnection == null) {
                 logger.warning("Failed to find posts in embedded profile data");
                 ret.add(getDummyDownloadlinkProfileEmpty(username));

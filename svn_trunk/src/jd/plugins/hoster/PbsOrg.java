@@ -19,6 +19,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.appwork.storage.TypeRef;
+import org.jdownloader.downloader.hls.HLSContent;
+import org.jdownloader.downloader.hls.HLSDownloader;
+import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
+import org.jdownloader.scripting.JavaScriptEngineFactory;
+
 import jd.PluginWrapper;
 import jd.controlling.linkcrawler.CrawledLink;
 import jd.http.Browser;
@@ -33,16 +40,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-import org.appwork.storage.TypeRef;
-import org.jdownloader.downloader.hls.HLSContent;
-import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.downloader.hls.M3U8Playlist;
-import org.jdownloader.plugins.components.hls.HlsContainer;
-import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
-import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
-import org.jdownloader.scripting.JavaScriptEngineFactory;
-
-@HostPlugin(revision = "$Revision: 54028 $", interfaceVersion = 2, names = { "pbs.org" }, urls = { "https?://video\\.pbs\\.org/video/\\d+|https?://(?:www\\.)?pbs\\.org/.+|https?://player\\.pbs\\.org/[a-z]+/\\d+" })
+@HostPlugin(revision = "$Revision: 54336 $", interfaceVersion = 2, names = { "pbs.org" }, urls = { "https?://video\\.pbs\\.org/video/\\d+|https?://(?:www\\.)?pbs\\.org/.+|https?://player\\.pbs\\.org/[a-z]+/\\d+" })
 public class PbsOrg extends PluginForHost {
     @SuppressWarnings("deprecation")
     public PbsOrg(PluginWrapper wrapper) {
@@ -289,24 +287,7 @@ public class PbsOrg extends PluginForHost {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
             final HlsContainer bestContainer = (HlsContainer) best;
-            final List<M3U8Playlist> m3u8 = bestContainer.getM3U8(brc.cloneBrowser());
-            if (m3u8.size() != 1) {
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-            }
-            final HLSContent hlsContent = new HLSContent(m3u8.get(0));
-            final List<MEDIA> audioMedias = bestContainer.getMedia(TYPE.AUDIO, bestContainer.getAudioGroupID());
-            for (MEDIA audioMedia : audioMedias) {
-                final List<M3U8Playlist> audioM3U8 = audioMedia.loadM3U8(brc.cloneBrowser());
-                if (audioM3U8 == null) {
-                    continue;
-                } else if (audioM3U8.size() != 1) {
-                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-                }
-                logger.info("Add media:" + audioMedia);
-                hlsContent.add(audioMedia, audioM3U8.get(0));
-            }
-            final List<HLSContent> hlsContents = new ArrayList<HLSContent>();
-            hlsContents.add(hlsContent);
+            final List<HLSContent> hlsContents = HLSContent.load(brc.cloneBrowser(), bestContainer, bestContainer.getMedia().toArray(new MEDIA[0]));
             dl = new HLSDownloader(link, brc, hlsContents);
             dl.startDownload();
         } else {

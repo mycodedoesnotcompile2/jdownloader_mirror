@@ -52,7 +52,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54309 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54322 $", interfaceVersion = 3, names = {}, urls = {})
 public class ChunkzerCom extends PluginForHost {
     public ChunkzerCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -93,13 +93,16 @@ public class ChunkzerCom extends PluginForHost {
         return buildSupportedNames(getPluginDomains());
     }
 
-    /* If true, "/v/" (video) links are offline right away, else they are handled like "/f/" links with the same ID. */
+    /* If true, "/v/" (video) and "/e/" (embed) links are offline right away, else they are handled like "/f/" links with the same ID. */
     private static final boolean VIDEO_LINKS_UNSUPPORTED     = true;
     private static final String  PROPERTY_MAXCHUNKS          = "maxchunks";
     private static final String  PROPERTY_DIRECTURL          = "directurl";
+    private static final String  PROPERTY_SUFFIX_TIMESTAMP   = "_timestamp";
+    /* According to the API docs, a download URL is valid for 30 minutes. */
+    private static final long    DIRECTURL_LIFETIME_MILLIS   = TimeUnit.MINUTES.toMillis(30);
     /* Account property: Set once extraTrafficLeft was seen above 0. */
     private static final String  PROPERTY_EXTRA_TRAFFIC_SEEN = "extra_traffic_seen";
-    private static final Pattern PATTERN_FILE                = Pattern.compile("/[fv]/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PATTERN_FILE                = Pattern.compile("/[fve]/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})", Pattern.CASE_INSENSITIVE);
 
     public static String[] getAnnotationUrls() {
         final List<String> ret = new ArrayList<String>();
@@ -124,7 +127,7 @@ public class ChunkzerCom extends PluginForHost {
     }
 
     private boolean isVideoLink(final DownloadLink link) {
-        return new Regex(link.getPluginPatternMatcher(), "(?i)/v/").patternFind();
+        return new Regex(link.getPluginPatternMatcher(), "(?i)/[ve]/").patternFind();
     }
 
     @Override
@@ -150,6 +153,29 @@ public class ChunkzerCom extends PluginForHost {
     public int getMaxChunks(final DownloadLink link, final Account account) {
         /* Number of connections allowed per download URL as announced by /link, "1" until it is known. */
         return -link.getIntegerProperty(PROPERTY_MAXCHUNKS, 1);
+    }
+
+    @Override
+    public boolean enoughTrafficFor(final DownloadLink link, final Account account) throws Exception {
+        if (!StringUtils.isEmpty(getStoredDirecturl(link, account))) {
+            /* A stored download URL can be continued without asking for a new one. */
+            return true;
+        }
+        if (account != null) {
+            switch (account.getType()) {
+            case PREMIUM:
+            case LIFETIME:
+                /* Pro accounts may start any download as long as at least one byte of traffic is left, no matter how big the file is. */
+                final AccountInfo ai = account.getAccountInfo();
+                if (ai != null && ai.getTrafficLeft() > 0) {
+                    return true;
+                }
+                break;
+            default:
+                break;
+            }
+        }
+        return super.enoughTrafficFor(link, account);
     }
 
     @Override
@@ -347,11 +373,9 @@ public class ChunkzerCom extends PluginForHost {
 
     private void handleDownload(final DownloadLink link, final Account account) throws Exception {
         requestFileInformation(link);
-        /* The download URL depends on the plan (speed), so keep one per account type. */
-        final String directlinkproperty = PROPERTY_DIRECTURL + "_" + (account != null ? account.getType().getLabel() : "free");
         /* Do not send the API key to the download URL. */
         prepareBrowser(br, null);
-        if (!attemptStoredDownloadurlDownload(link, account, directlinkproperty)) {
+        if (!attemptStoredDownloadurlDownload(link, account)) {
             final Map<String, Object> result = requestLink(link, account);
             final String directurl = result.get("url").toString();
             link.setSha256Hash(result.get("sha256").toString());
@@ -380,15 +404,52 @@ public class ChunkzerCom extends PluginForHost {
                     throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
                 }
             }
-            /* The URL is valid for 30 minutes: Keep it to be able to resume without requesting a new one. */
-            link.setProperty(directlinkproperty, directurl);
+            /* Keep the URL to be able to resume without requesting a new one. */
+            storeDirecturl(link, account, directurl);
         }
         dl.startDownload();
     }
 
+    /** The download URL depends on the plan (speed), so there is one per account type. */
+    private String getDirecturlProperty(final Account account) {
+        return PROPERTY_DIRECTURL + "_" + (account != null ? account.getType().name() : "free");
+    }
+
+    private void storeDirecturl(final DownloadLink link, final Account account, final String directurl) {
+        link.setProperty(getDirecturlProperty(account), directurl);
+        /* Wall clock: The timestamp has to stay comparable after a restart. */
+        link.setProperty(getDirecturlProperty(account) + PROPERTY_SUFFIX_TIMESTAMP, System.currentTimeMillis());
+    }
+
+    /** Returns null if there is no stored download URL or if it is expired. */
+    private String getStoredDirecturl(final DownloadLink link, final Account account) {
+        final String url = link.getStringProperty(getDirecturlProperty(account));
+        if (url == null) {
+            return null;
+        }
+        /* "e" = expire timestamp in milliseconds. If it is missing, go by the time the URL was stored. */
+        final String expireParameter = new Regex(url, "[?&]e=(\\d{13})(?:&|$)").getMatch(0);
+        final long expiresAt;
+        if (expireParameter != null) {
+            expiresAt = Long.parseLong(expireParameter);
+        } else {
+            expiresAt = link.getLongProperty(getDirecturlProperty(account) + PROPERTY_SUFFIX_TIMESTAMP, 0) + DIRECTURL_LIFETIME_MILLIS;
+        }
+        if (System.currentTimeMillis() >= expiresAt) {
+            return null;
+        } else {
+            return url;
+        }
+    }
+
+    private void removeDirecturl(final DownloadLink link, final Account account) {
+        link.removeProperty(getDirecturlProperty(account));
+        link.removeProperty(getDirecturlProperty(account) + PROPERTY_SUFFIX_TIMESTAMP);
+    }
+
     /** Tries to continue with the stored download URL. Returns false if there is none or it can no longer be used (it is removed then). */
-    private boolean attemptStoredDownloadurlDownload(final DownloadLink link, final Account account, final String directlinkproperty) throws Exception {
-        final String url = link.getStringProperty(directlinkproperty);
+    private boolean attemptStoredDownloadurlDownload(final DownloadLink link, final Account account) throws Exception {
+        final String url = getStoredDirecturl(link, account);
         if (StringUtils.isEmpty(url)) {
             return false;
         }
@@ -404,9 +465,11 @@ public class ChunkzerCom extends PluginForHost {
                 brc.followConnection(true);
                 throw new IOException();
             }
+        } catch (final InterruptedException ie) {
+            throw ie;
         } catch (final Throwable e) {
             logger.log(e);
-            link.removeProperty(directlinkproperty);
+            removeDirecturl(link, account);
             return false;
         } finally {
             if (!valid) {
@@ -500,6 +563,7 @@ public class ChunkzerCom extends PluginForHost {
              * Free accounts have no traditional traffic limits but their download speed is limited.
              */
             ai.setUnlimitedTraffic();
+            account.setMaxSimultanDownloads(this.getMaxSimultanFreeDownloadNum());
             return ai;
         }
         /* null = lifetime Pro */

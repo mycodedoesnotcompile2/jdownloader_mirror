@@ -20,6 +20,7 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
 
 import jd.PluginWrapper;
 import jd.config.Property;
@@ -37,17 +38,17 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.Plugin;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.MultiHosterManagement;
 
 import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.net.httpconnection.HTTPConnectionUtils.DispositionHeader;
 import org.appwork.utils.parser.UrlQuery;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
-@HostPlugin(revision = "$Revision: 52202 $", interfaceVersion = 3, names = { "debriditalia.com" }, urls = { "https?://\\w+\\.debriditalia\\.com/dl/\\d+/.+" })
-public class DebridItaliaCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54312 $", interfaceVersion = 3, names = { "debriditalia.com" }, urls = { "https?://\\w+\\.debriditalia\\.com/dl/\\d+/.+" })
+public class DebridItaliaCom extends PluginForHost {
     public DebridItaliaCom(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("https://www.debriditalia.com/premium.php");
@@ -68,16 +69,14 @@ public class DebridItaliaCom extends antiDDoSForHost {
     private static final String          NOCHUNKS = "NOCHUNKS";
 
     @Override
-    protected Browser prepBrowser(final Browser prepBr, final String host) {
-        if (!(browserPrepped.containsKey(prepBr) && browserPrepped.get(prepBr) == Boolean.TRUE)) {
-            super.prepBrowser(prepBr, host);
-            prepBr.setConnectTimeout(60 * 1000);
-            prepBr.setReadTimeout(60 * 1000);
-            /* 401 can happen when user enters invalid logindata */
-            prepBr.addAllowedResponseCodes(new int[] { 401 });
-            prepBr.getHeaders().put("User-Agent", "JDownloader " + getVersion());
-        }
-        return prepBr;
+    public Browser createNewBrowserInstance() {
+        final Browser br = super.createNewBrowserInstance();
+        br.setConnectTimeout((int) TimeUnit.MINUTES.toMillis(1));
+        br.setReadTimeout((int) TimeUnit.MINUTES.toMillis(1));
+        /* 401 can happen when user enters invalid logindata, 429 is returned in case of too many requests. */
+        br.addAllowedResponseCodes(new int[] { 401, 429 });
+        br.getHeaders().put(HTTPConstants.HEADER_REQUEST_USER_AGENT, "JDownloader " + getVersion());
+        return br;
     }
 
     @Override
@@ -97,12 +96,12 @@ public class DebridItaliaCom extends antiDDoSForHost {
         } else {
             final String expire = br.getRegex("<expiration>(\\d+)</expiration>").getMatch(0);
             if (expire != null) {
-                ac.setValidUntil(Long.parseLong(expire) * 1000l, this.br);
+                ac.setValidUntil(TimeUnit.SECONDS.toMillis(Long.parseLong(expire)), this.br);
             } else {
                 account.setType(AccountType.FREE);
             }
         }
-        getPage(API_BASE + "?hosts");
+        br.getPage(API_BASE + "?hosts");
         final String[] hosts = br.getRegex("\"([^\"]*?)\"").getColumn(0);
         ac.setMultiHostSupport(this, new ArrayList<String>(Arrays.asList(hosts)));
         account.setType(AccountType.PREMIUM);
@@ -147,8 +146,6 @@ public class DebridItaliaCom extends antiDDoSForHost {
     @Override
     public void handleMultiHost(final DownloadLink link, final Account account) throws Exception {
         showMessage(link, "Generating link");
-        /* since no requests are done with this.br we need to manually set so checkdirectlink is correct */
-        prepBrowser(br, "https://" + this.getHost());
         String dllink = checkDirectLink(link, "debriditaliadirectlink");
         if (dllink == null) {
             String host_downloadlink = link.getDefaultPlugin().buildExternalDownloadURL(link, this);
@@ -165,18 +162,18 @@ public class DebridItaliaCom extends antiDDoSForHost {
             if (link.getDownloadPassword() != null) {
                 query.add("pass", Encoding.urlEncode(link.getDownloadPassword()));
             }
-            getPage(API_BASE + "?" + query.toString());
+            br.getPage(API_BASE + "?" + query.toString());
             checkResponsecodeErrors(this.br);
             final String error = br.getRegex("(?i)^ERROR: (.+)$").getMatch(0);
             if (error != null) {
                 /* First known errors with immediate waittime, then generic */
                 if (error.equalsIgnoreCase("not_supported")) {
-                    mhm.putError(account, link, 5 * 60 * 1000l, "Host not supported");
+                    mhm.putError(account, link, TimeUnit.MINUTES.toMillis(5), "Host not supported");
                 } else if (error.equalsIgnoreCase("bandwidth_limit")) {
-                    mhm.putError(account, link, 5 * 60 * 1000l, "Bandwidth limit reached");
+                    mhm.putError(account, link, TimeUnit.MINUTES.toMillis(5), "Bandwidth limit reached");
                 } else {
                     /* Treat a generic error e.g. "not_available" or "bandwidth_limit" (daily host specific bandwidth limit reached) */
-                    mhm.handleErrorGeneric(account, link, "not_available", 20, 1 * 60 * 1000l);
+                    mhm.handleErrorGeneric(account, link, "not_available", 20, TimeUnit.MINUTES.toMillis(1));
                 }
             }
             try {
@@ -184,7 +181,7 @@ public class DebridItaliaCom extends antiDDoSForHost {
                 /* Directlinks can be used for up to 2 days */
                 link.setProperty("debriditaliadirectlink", dllink);
             } catch (final MalformedURLException e) {
-                mhm.handleErrorGeneric(account, link, "dllinknull", 20, 5 * 60 * 1000l);
+                mhm.handleErrorGeneric(account, link, "dllinknull", 20, TimeUnit.MINUTES.toMillis(5));
             }
         }
         handleDl(link, account, dllink);
@@ -282,7 +279,7 @@ public class DebridItaliaCom extends antiDDoSForHost {
             // head connection not possible. -raztoki-20160112
             final GetRequest request = br.createGetRequest(link.getPluginPatternMatcher());
             request.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "identity");
-            con = openAntiDDoSRequestConnection(br, request);
+            con = br.openRequestConnection(request);
             if (looksLikeDownloadableContent(con)) {
                 updateFileName(link, con);
                 if (con.getCompleteContentLength() > 0) {
@@ -312,7 +309,7 @@ public class DebridItaliaCom extends antiDDoSForHost {
     }
 
     private boolean loginAPI(final Account account) throws Exception {
-        getPage(API_BASE + "?check=on&u=" + Encoding.urlEncode(account.getUser()) + "&p=" + encodePassword(account.getPass()));
+        br.getPage(API_BASE + "?check=on&u=" + Encoding.urlEncode(account.getUser()) + "&p=" + encodePassword(account.getPass()));
         checkResponsecodeErrors(br);
         if (br.containsHTML("(?i)<status>\\s*valid\\s*</status>") || br.containsHTML("(?i)<status>\\s*expired\\s*</status>")) {
             return true;
@@ -320,7 +317,7 @@ public class DebridItaliaCom extends antiDDoSForHost {
             return false;
         } else {
             /* This should never happen */
-            throw new AccountUnavailableException("Unknown login status", 3 * 60 * 1000l);
+            throw new AccountUnavailableException("Unknown login status", TimeUnit.MINUTES.toMillis(3));
         }
     }
 
@@ -329,7 +326,7 @@ public class DebridItaliaCom extends antiDDoSForHost {
             /*
              * 429 too many requests via Cloudflare: <title>Access denied | debriditalia.com used Cloudflare to restrict access</title>
              */
-            throw new AccountUnavailableException("Error 429 Too Many Requests", 1 * 60 * 1000l);
+            throw new AccountUnavailableException("Error 429 Too Many Requests", TimeUnit.MINUTES.toMillis(1));
         }
     }
 
@@ -357,7 +354,7 @@ public class DebridItaliaCom extends antiDDoSForHost {
                     // 2020-11-17: head connection not possible
                     final GetRequest request = br2.createGetRequest(dllink);
                     request.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "identity");
-                    con = openAntiDDoSRequestConnection(br2, request);
+                    con = br2.openRequestConnection(request);
                     if (!looksLikeDownloadableContent(con)) {
                         throw new IOException();
                     } else {

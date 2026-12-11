@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.WeakHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -37,7 +38,7 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.Plugin;
 import jd.plugins.PluginException;
-import jd.plugins.decrypter.PluralsightComDecrypter;
+import jd.plugins.PluginForHost;
 
 import org.appwork.storage.JSonStorage;
 import org.appwork.storage.TypeRef;
@@ -47,15 +48,14 @@ import org.appwork.utils.formatter.TimeFormatter;
 import org.appwork.utils.parser.UrlQuery;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
 import org.jdownloader.gui.translate._GUI;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.components.config.PluralsightComConfig;
 import org.jdownloader.plugins.components.config.PluralsightComConfig.WaitMode;
 import org.jdownloader.plugins.config.PluginJsonConfig;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
-@HostPlugin(revision = "$Revision: 54117 $", interfaceVersion = 1, names = { "pluralsight.com" }, urls = { "https://app\\.pluralsight\\.com/course-player\\?clipId=[a-f0-9\\-]+" })
-public class PluralsightCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54314 $", interfaceVersion = 1, names = { "pluralsight.com" }, urls = { "https://app\\.pluralsight\\.com/course-player\\?clipId=[a-f0-9\\-]+" })
+public class PluralsightCom extends PluginForHost {
     private static final boolean                    cookieLoginOnly                          = true;
     private static WeakHashMap<Account, List<Long>> map100PerHour                            = new WeakHashMap<Account, List<Long>>();
     private static WeakHashMap<Account, List<Long>> map200Per4Hours                          = new WeakHashMap<Account, List<Long>>();
@@ -229,7 +229,7 @@ public class PluralsightCom extends antiDDoSForHost {
                     if (request.getHttpConnection().getResponseCode() == 401) {
                         throw new AccountInvalidException();
                     } else if (request.getHttpConnection().getResponseCode() == 429) {
-                        throw new AccountUnavailableException("Unfortunately the site is currently unavilable. We expect everything back in order shortly. If you continue to experience problems, let us know.", 5 * 60 * 1000);
+                        throw new AccountUnavailableException("Unfortunately the site is currently unavilable. We expect everything back in order shortly. If you continue to experience problems, let us know.", TimeUnit.MINUTES.toMillis(5));
                     } else if (request.getHttpConnection().getResponseCode() != 200) {
                         throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
                     }
@@ -264,8 +264,8 @@ public class PluralsightCom extends antiDDoSForHost {
     }
 
     public boolean antiAccountBlockProtection(final Account account) {
-        final boolean check1 = antiAccountBlockProtection(account, map100PerHour, 50, 60 * 60 * 1000l);
-        final boolean check2 = antiAccountBlockProtection(account, map200Per4Hours, 200, 4 * 60 * 60 * 1000l);
+        final boolean check1 = antiAccountBlockProtection(account, map100PerHour, 50, TimeUnit.HOURS.toMillis(1));
+        final boolean check2 = antiAccountBlockProtection(account, map200Per4Hours, 200, TimeUnit.HOURS.toMillis(4));
         return check1 || check2;
     }
 
@@ -296,7 +296,7 @@ public class PluralsightCom extends antiDDoSForHost {
         final Account account = AccountController.getInstance().getValidAccount(this.getHost());
         if (account != null) {
             if (antiAccountBlockProtection(account)) {
-                throw new AccountUnavailableException("Account block protection, please wait!", 5 * 60 * 1000l);
+                throw new AccountUnavailableException("Account block protection, please wait!", TimeUnit.MINUTES.toMillis(5));
             }
             login(account, false);
             return fetchFileInformation(link, account, false);
@@ -476,7 +476,7 @@ public class PluralsightCom extends antiDDoSForHost {
     private static Object WAITLOCK = new Object();
 
     public static Request getRequest(Browser br, Plugin plugin, Request request) throws Exception {
-        return getRequest(br, plugin, request, 45 * 1000);
+        return getRequest(br, plugin, request, TimeUnit.SECONDS.toMillis(45));
     }
 
     private static AtomicBoolean thresholdInitialized = new AtomicBoolean(false);
@@ -491,8 +491,8 @@ public class PluralsightCom extends antiDDoSForHost {
             getRequest(plugin, br, request);
             while (waitMax > 0) {
                 if (request.getHttpConnection().getResponseCode() == 429 || (StringUtils.containsIgnoreCase(request.getHttpConnection().getContentType(), "json") && new Regex(request.getHtmlCode(), "\"status\"\\s*:\\s*429").matches())) {
-                    Thread.sleep(15000);
-                    waitMax -= 15000;
+                    Thread.sleep(TimeUnit.SECONDS.toMillis(15));
+                    waitMax -= TimeUnit.SECONDS.toMillis(15);
                     getRequest(plugin, br, request);
                 } else {
                     break;
@@ -503,11 +503,9 @@ public class PluralsightCom extends antiDDoSForHost {
     }
 
     public static void getRequest(Plugin plugin, Browser br, Request request) throws Exception {
-        if (plugin instanceof PluralsightCom) {
-            ((PluralsightCom) plugin).sendRequest(br, request);
-        } else if (plugin instanceof PluralsightComDecrypter) {
-            br.getPage(request);
-        }
+        /* 429 is evaluated by the caller, see getRequest with waitMax. */
+        br.addAllowedResponseCodes(new int[] { 429 });
+        br.getPage(request);
     }
 
     @Deprecated
@@ -601,14 +599,14 @@ public class PluralsightCom extends antiDDoSForHost {
         final WaitMode mode = cfg.getWaitMode();
         long waitMillisBetweenDownloads;
         if (mode == WaitMode.CUSTOM_WAIT) {
-            waitMillisBetweenDownloads = cfg.getWaittimeBetweenDownloadsSeconds() * 1000;
+            waitMillisBetweenDownloads = TimeUnit.SECONDS.toMillis(cfg.getWaittimeBetweenDownloadsSeconds());
         } else if (mode == WaitMode.LENGTH_OF_PREVIOUSLY_DOWNLOADED_VIDEO) {
-            waitMillisBetweenDownloads = durationSecondsOfLastDownloadedClip.get() * 1000;
+            waitMillisBetweenDownloads = TimeUnit.SECONDS.toMillis(durationSecondsOfLastDownloadedClip.get());
         } else {
-            waitMillisBetweenDownloads = durationSecondsOfLastDownloadedClip.get() * 1000 + cfg.getWaittimeBetweenDownloadsSeconds() * 1000;
+            waitMillisBetweenDownloads = TimeUnit.SECONDS.toMillis(durationSecondsOfLastDownloadedClip.get() + cfg.getWaittimeBetweenDownloadsSeconds());
         }
         if (cfg.isAddRandomDelaySecondsBetweenDownloads()) {
-            waitMillisBetweenDownloads = new Random().nextInt(cfg.getAdditionalWaittimeBetweenDownloadsMaxSeconds()) * 1000;
+            waitMillisBetweenDownloads = TimeUnit.SECONDS.toMillis(new Random().nextInt(cfg.getAdditionalWaittimeBetweenDownloadsMaxSeconds()));
         }
         final long passedTimeMillisSinceLastDownload = Time.systemIndependentCurrentJVMTimeMillis() - timestampLastDownloadStarted.get();
         if (passedTimeMillisSinceLastDownload < waitMillisBetweenDownloads) {
@@ -709,7 +707,7 @@ public class PluralsightCom extends antiDDoSForHost {
          */
         if (br.getHttpConnection().getResponseCode() == 403) {
             if (account != null) {
-                throw new AccountUnavailableException("Session expired or premium required to download content?", 5 * 60 * 1000l);
+                throw new AccountUnavailableException("Session expired or premium required to download content?", TimeUnit.MINUTES.toMillis(5));
             } else {
                 throw new AccountRequiredException();
             }

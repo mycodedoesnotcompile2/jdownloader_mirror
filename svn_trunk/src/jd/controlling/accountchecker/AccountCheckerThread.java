@@ -2,6 +2,7 @@ package jd.controlling.accountchecker;
 
 import jd.controlling.accountchecker.AccountChecker.AccountCheckJob;
 import jd.http.BrowserSettingsThread;
+import jd.plugins.Account;
 import jd.plugins.PluginForHost;
 
 public class AccountCheckerThread extends BrowserSettingsThread {
@@ -20,17 +21,32 @@ public class AccountCheckerThread extends BrowserSettingsThread {
         this.plugin = plugin;
     }
 
+    protected synchronized void setJob(AccountCheckJob job) {
+        this.job = job;
+    }
+
+    public synchronized void interruptJob(Account account) {
+        synchronized (this) {
+            final AccountCheckJob job = getJob();
+            if (job == null || job.getAccount() != account) {
+                return;
+            }
+            if (job.abort()) {
+                this.interrupt();
+            }
+        }
+    }
+
     public AccountCheckerThread() {
         super();
     }
 
     public static boolean isForced() {
         final Thread thread = Thread.currentThread();
-        if (thread instanceof AccountCheckerThread) {
-            final AccountCheckJob job = ((AccountCheckerThread) thread).getJob();
-            return job.isForce();
+        if (!(thread instanceof AccountCheckerThread)) {
+            return false;
         }
-        return false;
+        final AccountCheckJob job = ((AccountCheckerThread) thread).getJob();
+        return job != null && job.isForce();
     }
-
 }

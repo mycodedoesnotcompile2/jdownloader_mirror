@@ -18,11 +18,11 @@ package jd.plugins.hoster;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import org.appwork.utils.StringUtils;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
 import org.jdownloader.gui.translate._GUI;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.components.config.EvilangelComConfig;
 import org.jdownloader.plugins.components.config.EvilangelComConfig.Quality;
 import org.jdownloader.plugins.config.PluginConfigInterface;
@@ -47,12 +47,13 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 
-@HostPlugin(revision = "$Revision: 53996 $", interfaceVersion = 2, names = { "evilangel.legacy" }, urls = { "" })
+@HostPlugin(revision = "$Revision: 54312 $", interfaceVersion = 2, names = { "evilangel.legacy" }, urls = { "" })
 @Deprecated
 // 2021-09-01: TODO: Rewrite all plugins which still make use of this to to use EvilangelCore!
-public class EvilAngelLegacy extends antiDDoSForHost {
+public class EvilAngelLegacy extends PluginForHost {
     public EvilAngelLegacy(PluginWrapper wrapper) {
         super(wrapper);
         // this.enablePremium("http://www.evilangel.com/en/join");
@@ -68,15 +69,16 @@ public class EvilAngelLegacy extends antiDDoSForHost {
     }
 
     @Override
-    protected Browser prepBrowser(final Browser prepBr, final String host) {
-        if (!(this.browserPrepped.containsKey(prepBr) && this.browserPrepped.get(prepBr) == Boolean.TRUE)) {
-            prepBr.setCookiesExclusive(true);
-            super.prepBrowser(prepBr, host);
-            /* define custom browser headers and language settings */
-            prepBr.setCookie(host, "enterSite", "en");
-            prepBr.setFollowRedirects(true);
-        }
-        return prepBr;
+    public Browser createNewBrowserInstance() {
+        final Browser br = super.createNewBrowserInstance();
+        prepBR(br, getHost());
+        return br;
+    }
+
+    private void prepBR(final Browser br, final String host) {
+        br.setCookiesExclusive(true);
+        br.setCookie(host, "enterSite", "en");
+        br.setFollowRedirects(true);
     }
 
     @Override
@@ -146,9 +148,10 @@ public class EvilAngelLegacy extends antiDDoSForHost {
         final String fileID = this.getFID(link);
         String filename = null;
         final String host = Browser.getHost(link.getPluginPatternMatcher(), true);
+        prepBR(br, Browser.getHost(link.getPluginPatternMatcher()));
         if (link.getPluginPatternMatcher().matches(URL_EVILANGEL_FREE_TRAILER) && !host.contains("members.")) {
             /* Free (trailer) download */
-            getPage(link.getPluginPatternMatcher());
+            br.getPage(link.getPluginPatternMatcher());
             if (this.br.getHttpConnection().getResponseCode() == 404) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             }
@@ -212,7 +215,7 @@ public class EvilAngelLegacy extends antiDDoSForHost {
         } else if (account != null) {
             loginEvilAngelNetwork(account, false, LOGIN_PAGE, HTML_LOGGEDIN);
             if (link.getPluginPatternMatcher().matches(URL_EVILANGEL_FILM)) {
-                getPage(link.getPluginPatternMatcher());
+                br.getPage(link.getPluginPatternMatcher());
                 if (this.br.getHttpConnection().getResponseCode() == 404) {
                     throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
                 }
@@ -234,7 +237,7 @@ public class EvilAngelLegacy extends antiDDoSForHost {
                     filename = filename + "-" + quality + ".mp4";
                 }
             } else if (link.getPluginPatternMatcher().matches(URL_EVILANGELNETWORK_VIDEO)) {
-                getPage(link.getPluginPatternMatcher());
+                br.getPage(link.getPluginPatternMatcher());
                 if (this.br.getHttpConnection().getResponseCode() == 404) {
                     throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
                 }
@@ -411,9 +414,11 @@ public class EvilAngelLegacy extends antiDDoSForHost {
                 } else {
                     /* getpage must have already been set via parameter */
                 }
+                /* The login domain can differ from the plugin domain, e.g. evilangelnetwork.com. */
+                br.setCookie(url_main, "enterSite", "en");
                 if (userCookies != null) {
                     br.setCookies(userCookies);
-                    getPage(br, getpage);
+                    br.getPage(getpage);
                     if (this.isLoggedIn(html_loggedin)) {
                         /* Cookie login successful */
                         logger.info("User cookie login successful");
@@ -429,7 +434,7 @@ public class EvilAngelLegacy extends antiDDoSForHost {
                 }
                 if (cookies != null) {
                     br.setCookies(host_account, cookies);
-                    getPage(br, getpage);
+                    br.getPage(getpage);
                     if (this.isLoggedIn(html_loggedin)) {
                         /* Cookie login successful */
                         logger.info("Cookie login successful");
@@ -446,7 +451,7 @@ public class EvilAngelLegacy extends antiDDoSForHost {
                     }
                 }
                 br.setFollowRedirects(true);
-                getPage(br, getpage);
+                br.getPage(getpage);
                 if (br.containsHTML("(?i)>We are experiencing some problems\\!<")) {
                     final AccountInfo ai = new AccountInfo();
                     ai.setStatus("Your IP is banned. Please re-connect to get a new IP to be able to log-in!");
@@ -496,7 +501,7 @@ public class EvilAngelLegacy extends antiDDoSForHost {
                 login.remove("submit");
                 login.remove("rememberme");
                 login.put("rememberme", "1");
-                submitForm(login);
+                br.submitForm(login);
                 if (br.containsHTML("(?i)>\\s*Your account is deactivated for abuse")) {
                     final AccountInfo ai = new AccountInfo();
                     ai.setStatus("Your account is deactivated for abuse. Please re-activate it to use it in JDownloader.");
@@ -553,7 +558,7 @@ public class EvilAngelLegacy extends antiDDoSForHost {
 
     private void handleDownload(final DownloadLink link) throws Exception {
         if (server_issues) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown server error", 10 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown server error", TimeUnit.MINUTES.toMillis(10));
         } else if (StringUtils.isEmpty(dllink)) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
@@ -561,9 +566,9 @@ public class EvilAngelLegacy extends antiDDoSForHost {
         if (!this.looksLikeDownloadableContent(dl.getConnection())) {
             br.followConnection(true);
             if (dl.getConnection().getResponseCode() == 403) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", 60 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", TimeUnit.HOURS.toMillis(1));
             } else if (dl.getConnection().getResponseCode() == 404) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", 60 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", TimeUnit.HOURS.toMillis(1));
             } else {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }

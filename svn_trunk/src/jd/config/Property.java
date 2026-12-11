@@ -22,6 +22,7 @@ import java.nio.charset.Charset;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -30,6 +31,7 @@ import org.appwork.storage.JSonStorage;
 import org.appwork.storage.SimpleMapper;
 import org.appwork.storage.TypeRef;
 import org.appwork.storage.simplejson.MinimalMemoryMap;
+import org.appwork.utils.DebugMode;
 import org.appwork.utils.ReflectionUtils;
 import org.appwork.utils.WeakObjectCache;
 import org.appwork.utils.net.Base64InputStream;
@@ -82,6 +84,250 @@ public class Property {
     private final Object       NEWIMPLEMENTATION = new Object();
     private Object[]           propertiesList    = null;
 
+    private static class Helper {
+        public static final boolean SORTED = DebugMode.TRUE_IN_IDE_ELSE_FALSE;
+
+        public static boolean deleteKey(Object[] arr, String targetKey) {
+            if (arr == null || targetKey == null) {
+                return false;
+            }
+            // 1. Index per Binary Search finden (nutzt compareKeys, wo null > String ist)
+            final int keyIndex = findKeyIndex(arr, targetKey);
+            if (keyIndex < 0) {
+                return false;
+            }
+            return deleteAtKeyIndex(arr, keyIndex);
+        }
+
+        public static boolean deleteAtKeyIndex(Object[] arr, int keyIndex) {
+            if (arr == null || keyIndex < 0 || keyIndex >= arr.length || (keyIndex & 1) != 0) {
+                throw new IllegalArgumentException("Ungültiger keyIndex: muss gerade und innerhalb des Arrays sein.");
+            }
+            if (arr[keyIndex] == null) {
+                return false; // Slot ist bereits leer
+            }
+            // Aktives Ende nur im Bereich ab keyIndex bis Array-Ende suchen (spart Schritte links davon)
+            final int activeLength = findActiveLengthFrom(arr, keyIndex);
+            final int numElementsToMove = activeLength - keyIndex - 2;
+            if (numElementsToMove > 0) {
+                System.arraycopy(arr, keyIndex + 2, arr, keyIndex, numElementsToMove);
+            }
+            // Den letzten bisher aktiven Slot auf null setzen
+            arr[activeLength - 2] = null;
+            arr[activeLength - 1] = null;
+            return true;
+        }
+
+        /**
+         * Findet in O(log n) die Länge der aktiven (nicht-null) Elemente.
+         */
+        private static int findActiveLength(Object[] arr) {
+            return findActiveLengthFrom(arr, 0);
+        }
+
+        public static int countActivePairs(Object[] arr) {
+            if (arr == null || arr.length == 0) {
+                return 0;
+            }
+            return findActiveLength(arr) >>> 1; // Entspricht findActiveLength(arr) / 2
+        }
+
+        public static int findFirstNullKeyIndex(Object[] arr) {
+            if (arr == null || arr.length == 0) {
+                return -1;
+            }
+            int firstNullIndex = findActiveLength(arr); // Nutzt findActiveLengthFrom(arr, 0)
+            // Wenn firstNullIndex == arr.length, ist das Array komplett voll (kein null vorhanden)
+            return firstNullIndex < arr.length ? firstNullIndex : -1;
+        }
+
+        private static int findActiveLengthFrom(Object[] arr, int startKeyIndex) {
+            int lowPair = startKeyIndex >>> 1;
+            int highPair = (arr.length >>> 1) - 1;
+            int activePairs = lowPair;
+            while (lowPair <= highPair) {
+                int midPair = (lowPair + highPair) >>> 1;
+                if (arr[midPair * 2] != null) {
+                    activePairs = midPair + 1;
+                    lowPair = midPair + 1;
+                } else {
+                    highPair = midPair - 1;
+                }
+            }
+            return activePairs * 2;
+        }
+
+        public static Object get(Object[] arr, String targetKey) {
+            final int keyIndex = findKeyIndex(arr, targetKey);
+            return keyIndex >= 0 ? arr[keyIndex + 1] : null;
+        }
+
+        private static int findKeyIndex(Object[] arr, String targetKey) {
+            if (arr == null || targetKey == null) {
+                return -1;
+            }
+            int lowPair = 0;
+            int highPair = (arr.length / 2) - 1;
+            while (lowPair <= highPair) {
+                int midPair = (lowPair + highPair) >>> 1;
+                int keyIndex = midPair * 2;
+                String currentKey = (String) arr[keyIndex];
+                // null liegt immer rechts -> wir müssen nach links (highPair = midPair - 1)
+                if (currentKey == null) {
+                    highPair = midPair - 1;
+                    continue;
+                }
+                int cmp = currentKey.compareTo(targetKey);
+                if (cmp == 0) {
+                    return keyIndex;
+                } else if (cmp < 0) {
+                    lowPair = midPair + 1;
+                } else {
+                    highPair = midPair - 1;
+                }
+            }
+            return -1;
+        }
+
+        public static void sortFlatKeyValueArray(Object[] arr) {
+            if (arr == null || arr.length <= 2) {
+                return;
+            }
+            if (arr.length % 2 != 0) {
+                throw new IllegalArgumentException("Array-Länge muss gerade sein (Key-Value-Paare).");
+            }
+            // Wir arbeiten auf Paar-Indizes: 0 bis (arr.length / 2) - 1
+            quickSortPairs(arr, 0, (arr.length / 2) - 1);
+        }
+
+        private static void quickSortPairs(Object[] arr, int lowPair, int highPair) {
+            if (lowPair >= highPair) {
+                return;
+            }
+            int pivotIndex = partition(arr, lowPair, highPair);
+            quickSortPairs(arr, lowPair, pivotIndex - 1);
+            quickSortPairs(arr, pivotIndex + 1, highPair);
+        }
+
+        private static int partition(Object[] arr, int lowPair, int highPair) {
+            // Pivot-Element (immer aus der Mitte wählen, um O(n²) bei vorsortierten Arrays zu vermeiden)
+            int midPair = lowPair + (highPair - lowPair) / 2;
+            swapPairs(arr, midPair, highPair);
+            String pivotKey = (String) arr[highPair * 2];
+            int i = lowPair;
+            for (int j = lowPair; j < highPair; j++) {
+                String currentKey = (String) arr[j * 2];
+                // Lexikografischer Vergleich (UTF-16 Code-Units, identisch zu < / >)
+                if (compareKeys(currentKey, pivotKey) < 0) {
+                    swapPairs(arr, i, j);
+                    i++;
+                }
+            }
+            swapPairs(arr, i, highPair);
+            return i;
+        }
+
+        public static Object[] put(Object[] arr, String key, Object value) {
+            if (key == null) {
+                throw new IllegalArgumentException("Key darf nicht null sein.");
+            }
+            if (arr == null || arr.length == 0) {
+                return new Object[] { key, value };
+            }
+            // 1. Binary Search: Gibt entweder den exakten keyIndex (>= 0) zurück,
+            // oder die codierte Einfügeposition (-(insertionIndex) - 1)
+            int searchResult = findKeyIndexOrInsertionPoint(arr, key);
+            // Fall A: Key existiert bereits -> Value einfach überschreiben
+            if (searchResult >= 0) {
+                arr[searchResult + 1] = value;
+                return arr;
+            }
+            // Fall B: Key ist neu -> exakte Einfügeposition dekodieren
+            int insertionKeyIndex = -(searchResult + 1);
+            int activeLength = findActiveLength(arr);
+            // Prüfen, ob noch Platz im bestehenden Array ist (entspricht findFirstNullKeyIndex != -1)
+            if (activeLength < arr.length) {
+                int elementsToMove = activeLength - insertionKeyIndex;
+                if (elementsToMove > 0) {
+                    System.arraycopy(arr, insertionKeyIndex, arr, insertionKeyIndex + 2, elementsToMove);
+                }
+                arr[insertionKeyIndex] = key;
+                arr[insertionKeyIndex + 1] = value;
+                return arr;
+            }
+            // Fall C: Kein null-Slot mehr frei (-1) -> Neues, größeres Array anlegen
+            // Kapazität verdoppeln (mindestens +2 Slots)
+            int newLength = Math.max(arr.length * 2, arr.length + 2);
+            Object[] newArr = new Object[newLength];
+            // 1. Alles VOR der Einfügeposition kopieren
+            if (insertionKeyIndex > 0) {
+                System.arraycopy(arr, 0, newArr, 0, insertionKeyIndex);
+            }
+            // 2. Neues Paar direkt an der richtigen Position einsetzen
+            newArr[insertionKeyIndex] = key;
+            newArr[insertionKeyIndex + 1] = value;
+            // 3. Alles AB der Einfügeposition um 2 Plätze versetzt kopieren
+            int remainingElements = arr.length - insertionKeyIndex;
+            if (remainingElements > 0) {
+                System.arraycopy(arr, insertionKeyIndex, newArr, insertionKeyIndex + 2, remainingElements);
+            }
+            return newArr;
+        }
+
+        private static int findKeyIndexOrInsertionPoint(Object[] arr, String targetKey) {
+            int lowPair = 0;
+            int highPair = (arr.length >>> 1) - 1;
+            while (lowPair <= highPair) {
+                int midPair = (lowPair + highPair) >>> 1;
+                int keyIndex = midPair * 2;
+                String currentKey = (String) arr[keyIndex];
+                if (currentKey == null) {
+                    highPair = midPair - 1;
+                    continue;
+                }
+                int cmp = currentKey.compareTo(targetKey);
+                if (cmp == 0) {
+                    return keyIndex;
+                } else if (cmp < 0) {
+                    lowPair = midPair + 1;
+                } else {
+                    highPair = midPair - 1;
+                }
+            }
+            // lowPair * 2 ist genau der Index, an dem targetKey einsortiert werden muss
+            return -(lowPair * 2 + 1);
+        }
+
+        private static int compareKeys(String a, String b) {
+            if (a == b) {
+                return 0; // Deckt auch (null == null) ab!
+            }
+            if (a == null) {
+                return 1; // a ist null -> nach rechts
+            }
+            if (b == null) {
+                return -1; // b ist null -> a bleibt links
+            }
+            return a.compareTo(b);
+        }
+
+        private static void swapPairs(Object[] arr, int pairA, int pairB) {
+            if (pairA == pairB) {
+                return;
+            }
+            int idxA = pairA * 2;
+            int idxB = pairB * 2;
+            // Key tauschen
+            Object tempKey = arr[idxA];
+            arr[idxA] = arr[idxB];
+            arr[idxB] = tempKey;
+            // Value tauschen
+            Object tempVal = arr[idxA + 1];
+            arr[idxA + 1] = arr[idxB + 1];
+            arr[idxB + 1] = tempVal;
+        }
+    }
+
     private void ensureCapacity(final int capacity) {
         synchronized (NEWIMPLEMENTATION) {
             if (propertiesList == null) {
@@ -102,32 +348,46 @@ public class Property {
             if (propertiesList == null && (value == null || value == NULL)) {
                 return false;
             }
+            if (key == null) {
+                return false;
+            }
             ensureCapacity(1);
             final Object[] propertiesList = this.propertiesList;
-            if (key != null) {
-                final int length = propertiesList.length;
-                int index = getObjectIndex(key);
-                if (index != -1) {
-                    if (value == null || value == NULL) {
+            final int length = propertiesList.length;
+            int index = getObjectIndex(key);
+            if (index != -1) {
+                if (value == null || value == NULL) {
+                    if (Helper.SORTED) {
+                        return Helper.deleteKey(propertiesList, key);
+                    } else {
                         propertiesList[index] = null;
                         propertiesList[index + 1] = null;
                         return true;
-                    } else {
-                        final Object old = propertiesList[index + 1];
-                        if (value instanceof String) {
-                            propertiesList[index + 1] = dedupeValueString(key, (String) value);
-                        } else {
-                            propertiesList[index + 1] = value;
-                        }
-                        if (old == null && value != null) {
-                            return true;
-                        } else {
-                            return !old.equals(value);
-                        }
                     }
-                } else if (value == null || value == NULL) {
-                    return false;
+                } else {
+                    final int writeIndex = index + 1;
+                    final Object old = propertiesList[writeIndex];
+                    if (value instanceof String) {
+                        propertiesList[writeIndex] = dedupeValueString(key, (String) value);
+                    } else {
+                        propertiesList[writeIndex] = value;
+                    }
+                    if (old == null && value != null) {
+                        return true;
+                    } else {
+                        return !old.equals(value);
+                    }
                 }
+            } else if (value == null || value == NULL) {
+                return false;
+            }
+            if (Helper.SORTED) {
+                final Object[] maybeNewPropertiesList = Helper.put(propertiesList, key, value instanceof String ? dedupeValueString(key, (String) value) : value);
+                if (maybeNewPropertiesList != propertiesList) {
+                    this.propertiesList = maybeNewPropertiesList;
+                }
+                return true;
+            } else {
                 for (index = 0; index < length; index += 2) {
                     if (propertiesList[index] == null) {
                         propertiesList[index] = dedupeKeyString(key);
@@ -150,11 +410,30 @@ public class Property {
                 this.propertiesList = tmpPropertiesList;
                 return true;
             }
-            return false;
         }
     }
 
     private Object getObject(String key) {
+        synchronized (NEWIMPLEMENTATION) {
+            final Object[] propertiesList = this.propertiesList;
+            if (propertiesList != null && key != null) {
+                if (Helper.SORTED) {
+                    final Object value = Helper.get(propertiesList, key);
+                    if (DebugMode.TRUE_IN_IDE_ELSE_FALSE) {
+                        if (!Objects.equals(value, _getObject_old(key))) {
+                            DebugMode.debugger();
+                            return _getObject_old(key);
+                        }
+                    }
+                    return value;
+                }
+                return _getObject_old(key);
+            }
+        }
+        return null;
+    }
+
+    private Object _getObject_old(String key) {
         synchronized (NEWIMPLEMENTATION) {
             final Object[] propertiesList = this.propertiesList;
             if (propertiesList != null && key != null) {
@@ -170,6 +449,26 @@ public class Property {
     }
 
     private int getObjectIndex(String key) {
+        synchronized (NEWIMPLEMENTATION) {
+            final Object[] propertiesList = this.propertiesList;
+            if (propertiesList != null && key != null) {
+                if (Helper.SORTED) {
+                    final int index = Helper.findKeyIndex(propertiesList, key);
+                    if (DebugMode.TRUE_IN_IDE_ELSE_FALSE) {
+                        if (index != _getObjectIndex_old(key)) {
+                            DebugMode.debugger();
+                            return _getObjectIndex_old(key);
+                        }
+                    }
+                    return index;
+                }
+                return _getObjectIndex_old(key);
+            }
+        }
+        return -1;
+    }
+
+    private int _getObjectIndex_old(String key) {
         synchronized (NEWIMPLEMENTATION) {
             final Object[] propertiesList = this.propertiesList;
             if (propertiesList != null && key != null) {
@@ -283,6 +582,24 @@ public class Property {
     }
 
     public int getPropertiesSize() {
+        synchronized (NEWIMPLEMENTATION) {
+            final Object[] propertiesList = this.propertiesList;
+            if (propertiesList != null) {
+                if (Helper.SORTED) {
+                    final int ret = Helper.countActivePairs(propertiesList);
+                    if (DebugMode.TRUE_IN_IDE_ELSE_FALSE) {
+                        if (ret != _getPropertiesSize_old()) {
+                            DebugMode.debugger();
+                            return _getPropertiesSize_old();
+                        }
+                    }
+                }
+            }
+            return _getPropertiesSize_old();
+        }
+    }
+
+    private int _getPropertiesSize_old() {
         synchronized (NEWIMPLEMENTATION) {
             final Object[] propertiesList = this.propertiesList;
             int size = 0;

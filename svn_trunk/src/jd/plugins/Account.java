@@ -173,16 +173,18 @@ public class Account extends Property {
     }
 
     /**
-     * Returns Array List of CookieStorable of all cookies that do NOT match
-     * org.jdownloader.plugins.components.antiDDoSForHost.antiDDoSCookiePattern!
+     * Cookies which were set by anti DDoS protections such as Cloudflare, Incapsula, Sucuri or BlazingFast. <br>
+     * 2026-12-11: TODO: Check if this is still needed
      */
+    private static final String ANTI_DDOS_COOKIE_PATTERN = "__cfduid|cf_clearance|visid_incap_\\d+|incap_ses_\\d+_\\d+|sucuri_cloudproxy_uuid_[a-f0-9]+|rcksid|BLAZINGFAST-WEB-PROTECT|BlazingWebCookie|BlazingPuzzleCookie";
+
+    /** Returns Array List of CookieStorable of all cookies that do NOT match {@link #ANTI_DDOS_COOKIE_PATTERN}. */
     /** TODO: This might not be the right place for this static method! */
     public static List<CookieStorable> getListOfCookieStorablesWithoutAntiDdosCookies(final Cookies cookies) {
         if (cookies == null) {
             return null;
         }
         final List<CookieStorable> cookieStorables = new ArrayList<CookieStorable>();
-        final String antiddosCookies = org.jdownloader.plugins.components.antiDDoSForHost.antiDDoSCookiePattern;
         for (final Cookie cookie : cookies.getCookies()) {
             if (cookie.isExpired()) {
                 continue;
@@ -190,7 +192,7 @@ public class Account extends Property {
                 continue;
             } else if (!cookie.isPersistent()) {
                 continue;
-            } else if (cookie.getKey().matches(antiddosCookies)) {
+            } else if (cookie.getKey().matches(ANTI_DDOS_COOKIE_PATTERN)) {
                 continue;
             }
             cookieStorables.add(new CookieStorable(cookie));

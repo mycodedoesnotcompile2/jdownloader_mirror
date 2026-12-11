@@ -5,13 +5,6 @@ import java.io.InputStream;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import jd.http.Browser;
-import jd.http.Request;
-import jd.http.URLConnectionAdapter;
-import jd.plugins.download.Downloadable;
-import jd.plugins.download.raf.HTTPDownloader.VALIDATION;
-import jd.plugins.download.raf.HTTPDownloader.VALIDATION_RESULT;
-
 import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.utils.Exceptions;
 import org.appwork.utils.NullsafeAtomicReference;
@@ -21,6 +14,15 @@ import org.appwork.utils.net.LimitedInputStream;
 import org.appwork.utils.net.throttledconnection.MeteredThrottledInputStream;
 import org.appwork.utils.os.CrossSystem;
 import org.appwork.utils.speedmeter.AverageSpeedMeter;
+
+import jd.http.Browser;
+import jd.http.Request;
+import jd.http.URLConnectionAdapter;
+import jd.plugins.LinkStatus;
+import jd.plugins.PluginException;
+import jd.plugins.download.Downloadable;
+import jd.plugins.download.raf.HTTPDownloader.VALIDATION;
+import jd.plugins.download.raf.HTTPDownloader.VALIDATION_RESULT;
 
 public class HTTPChunk extends Thread {
     public static enum ERROR {
@@ -200,7 +202,10 @@ public class HTTPChunk extends Thread {
                 }
                 int maxRedirects = 10;
                 while (con.getRequest().getLocation() != null && maxRedirects-- > 0) {
-                    con.disconnect();
+                    br.followConnection();
+                    if (followRedirect) {
+                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                    }
                     request = br.createRedirectFollowingRequest(request);
                     try {
                         downloadable.waitForNextConnectionAllowed();

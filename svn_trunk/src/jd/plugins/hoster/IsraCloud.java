@@ -39,7 +39,7 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 
-@HostPlugin(revision = "$Revision: 51885 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54329 $", interfaceVersion = 3, names = {}, urls = {})
 public class IsraCloud extends XFileSharingProBasic {
     public IsraCloud(final PluginWrapper wrapper) {
         super(wrapper);
@@ -203,9 +203,9 @@ public class IsraCloud extends XFileSharingProBasic {
     }
 
     @Override
-    protected URLConnectionAdapter openAntiDDoSRequestConnection(final Browser ibr, Request request) throws Exception {
+    protected URLConnectionAdapter openRequestConnection(final Browser ibr, Request request) throws Exception {
         prepReq(ibr, request);
-        return super.openAntiDDoSRequestConnection(ibr, request);
+        return super.openRequestConnection(ibr, request);
     }
 
     private void prepReq(final Browser ibr, final Request request) throws MalformedURLException {

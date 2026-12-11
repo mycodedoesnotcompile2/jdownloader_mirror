@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Random;
 import java.util.WeakHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import org.appwork.net.protocol.http.HTTPConstants;
@@ -70,8 +71,8 @@ import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 import jd.plugins.components.UserAgents;
 
-@HostPlugin(revision = "$Revision: 54222 $", interfaceVersion = 2, names = {}, urls = {})
-public abstract class YetiShareCore extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54330 $", interfaceVersion = 2, names = {}, urls = {})
+public abstract class YetiShareCore extends PluginForHost {
     public YetiShareCore(PluginWrapper wrapper) {
         super(wrapper);
         // this.enablePremium(getPurchasePremiumURL());
@@ -817,7 +818,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
                             continueform.put("cf-turnstile-response", Encoding.urlEncode(cfTurnstileResponse));
                             /* For cheap copy & paste implementations which some websites are doing. */
                             continueform.put("cf-recaptcha-response", Encoding.urlEncode(cfTurnstileResponse));
-                        } else if (containsRecaptchaV2Class(continueform) || br.containsHTML("data\\-sitekey\\s*=\\s*|g\\-recaptcha\\'")) {
+                        } else if (AbstractRecaptchaV2.containsRecaptchaV2Class(continueform) || br.containsHTML("data\\-sitekey\\s*=\\s*|g\\-recaptcha\\'")) {
                             loopLog += " --> reCaptchaV2";
                             hasRequestedCaptcha = true;
                             final String recaptchaV2Response = new CaptchaHelperHostPluginRecaptchaV2(this, br).getToken();
@@ -1213,7 +1214,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
         }
         if (wait > 0) {
             logger.info("Waiting final waittime: " + wait);
-            sleep(wait * 1000l, link);
+            sleep(TimeUnit.SECONDS.toMillis(wait), link);
         } else if (wait < -extraWaitSeconds) {
             /* User needed more time to solve the captcha so there is no waittime left :) */
             logger.info("Congratulations: Time to solve captcha was higher than waittime --> No waittime left");
@@ -1385,7 +1386,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
                         logger.info("Found ErrorProperty " + counter + " | " + key + " : " + value);
                     }
                 }
-                final long default_waittime = 15 * 60 * 1000l;
+                final long default_waittime = TimeUnit.MINUTES.toMillis(15);
                 /* Now handle errors */
                 if (errorkey.equalsIgnoreCase("error_file_has_been_removed_by_admin") || errorkey.equalsIgnoreCase("error_file_has_been_removed_by_user") || errorkey.equalsIgnoreCase("error_file_has_been_removed_due_to_copyright") || errorkey.equalsIgnoreCase("error_file_has_expired")) {
                     // VERIFIED
@@ -1423,7 +1424,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
                      * Limit per file -> All we can do is wait.
                      * "You have reached the maximum concurrent downloads. Please wait for your existing downloads to complete or register for a premium account above."
                      */
-                    throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, errorMsgURL, 5 * 60 * 1000l);
+                    throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, errorMsgURL, TimeUnit.MINUTES.toMillis(5));
                 } else if (errorkey.equalsIgnoreCase(error_you_must_wait_between_downloads)) {
                     // VERIFIED
                     /* E.g. "30 minutes" */
@@ -1455,17 +1456,17 @@ public abstract class YetiShareCore extends antiDDoSForHost {
              * mess.
              */
             if (StringUtils.containsIgnoreCase(errorMsgURL, "You have reached the maximum concurrent downloads")) {
-                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Max. simultan downloads limit reached, wait to start more downloads", 1 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Max. simultan downloads limit reached, wait to start more downloads", TimeUnit.MINUTES.toMillis(1));
             } else if (StringUtils.containsIgnoreCase(errorMsgURL, "Could not open file for reading")) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Could not open file for reading'", 60 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Could not open file for reading'", TimeUnit.MINUTES.toMillis(60));
             } else if (new Regex(errorMsgURL, "(?i).*File is not publicly available.*").patternFind()) {
                 /* Private file -> Only owner can download it. */
                 /* also for "File has been removed due to inactivity" when checking via info page */
                 throw new AccountRequiredException(errorMsgURL);
             } else if (StringUtils.containsIgnoreCase(errorMsgURL, "You have reached the maximum permitted downloads in")) {
-                ipBlockedOrAccountLimit(link, account, errorMsgURL, 30 * 60 * 1000l);
+                ipBlockedOrAccountLimit(link, account, errorMsgURL, TimeUnit.MINUTES.toMillis(30));
             } else if (StringUtils.containsIgnoreCase(errorMsgURL, "You have reached the maximum permitted download filesize")) {
-                ipBlockedOrAccountLimit(link, account, errorMsgURL, 30 * 60 * 1000l);
+                ipBlockedOrAccountLimit(link, account, errorMsgURL, TimeUnit.MINUTES.toMillis(30));
             } else if (StringUtils.containsIgnoreCase(errorMsgURL, "File not found") || StringUtils.containsIgnoreCase(errorMsgURL, "File has been removed") || StringUtils.containsIgnoreCase(errorMsgURL, "Archivo se ha eliminado")) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             } else if (errorMsgURL.matches("(?i).*(You must wait |Você deve esperar).*")) {
@@ -1500,7 +1501,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
                  * Translation: Max number of simultaneous downloads has been reached. Wait until a download is finished or upgrade to
                  * premium.
                  */
-                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, errorMsgURL, 3 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, errorMsgURL, TimeUnit.MINUTES.toMillis(3));
             } else if (StringUtils.containsIgnoreCase(errorMsgURL, "Plik nie jest publicznie")) {
                 /* File is not publicly available */
                 // throw new AccountRequiredException(errorMsgURL);
@@ -1529,7 +1530,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
             }
             logger.info("Found unidentified errormessage inside URL: " + errorMsgURL);
             logger.info("checkErrorsURL did not do anything --> Throwing Exception ERROR_TEMPORARILY_UNAVAILABLE because of errorMsgURL: " + errorMsgURL);
-            final long waitMillis = 5 * 60 * 1000l;
+            final long waitMillis = TimeUnit.MINUTES.toMillis(5);
             if (link == null) {
                 throw new AccountUnavailableException(errorMsgURL, waitMillis);
             } else {
@@ -1542,7 +1543,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
         }
         /* Check errirs inside HTML code */
         if (br.containsHTML("Error: Too many concurrent download requests")) {
-            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Wait before starting new downloads", 3 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Wait before starting new downloads", TimeUnit.MINUTES.toMillis(3));
         } else if (br.containsHTML(">\\s*File is not publicly available")) {
             /*
              * 2021-11-18: Spotted on YetiShareNew (oxyclod.com) on file info page (URL ending with "~i") --> Treat file as offline if this
@@ -1550,12 +1551,12 @@ public abstract class YetiShareCore extends antiDDoSForHost {
              */
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         } else if (br.getRequest().getHtmlCode().equalsIgnoreCase("unknown user")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Unknown user'", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Unknown user'", TimeUnit.MINUTES.toMillis(30));
         } else if (br.getRequest().getHtmlCode().equalsIgnoreCase("ERROR: Wrong IP")) {
             /*
              * 2019-07-05: New: rare case but this can either happen randomly or when you try to resume a stored downloadurl with a new IP.
              */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Wrong IP'", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Wrong IP'", TimeUnit.MINUTES.toMillis(5));
         }
         final Regex waitBetweenDownloads = br.getRegex(">\\s*You must wait (\\d+) minutes? ((\\d+) (segundos|seconds))?[^<]*between downloads");
         if (waitBetweenDownloads.patternFind()) {
@@ -1564,7 +1565,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
         }
         if (br._getURL().getPath().equalsIgnoreCase("/down_for_maintenance")) {
             /* 2026-03-12: anonsharing.com -> https://anonsharing.com/down_for_maintenance */
-            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Maintenance Mode", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Maintenance Mode", TimeUnit.MINUTES.toMillis(30));
         }
     }
 
@@ -1575,7 +1576,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         } else if (br.getHttpConnection().getResponseCode() == 200 && br.containsHTML("<html[^>]*>")) {
             if (!this.isLoggedin(br, account)) {
-                throw new AccountUnavailableException("Session expired?", 5 * 60 * 1000l);
+                throw new AccountUnavailableException("Session expired?", TimeUnit.MINUTES.toMillis(5));
             } else {
                 return;
             }
@@ -1600,7 +1601,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
         } else if (rcID != null) {
             throw new PluginException(LinkStatus.ERROR_FATAL, "Website uses reCaptchaV1 which has been shut down by Google. Contact website owner!");
         }
-        final long waitMillis = 5 * 60 * 1000l;
+        final long waitMillis = TimeUnit.MINUTES.toMillis(5);
         if (StringUtils.isEmpty(br.getRequest().getHtmlCode())) {
             final String errormessage = "Got blank page";
             if (link == null) {
@@ -1630,20 +1631,20 @@ public abstract class YetiShareCore extends antiDDoSForHost {
         }
         final long responsecode = con.getResponseCode();
         if (responsecode == 403) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", TimeUnit.MINUTES.toMillis(5));
         } else if (responsecode == 404) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", TimeUnit.MINUTES.toMillis(5));
         } else if (responsecode == 416) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 416", 2 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 416", TimeUnit.MINUTES.toMillis(2));
         } else if (responsecode == 429) {
             exception429TooManyConnections();
         } else if (responsecode == 503) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 503 too many connections", 1 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 503 too many connections", TimeUnit.MINUTES.toMillis(1));
         }
     }
 
     private void exception429TooManyConnections() throws PluginException {
-        throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Server error 429 too many requests", 5 * 60 * 1000l);
+        throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Server error 429 too many requests", TimeUnit.MINUTES.toMillis(5));
     }
 
     /**
@@ -1915,7 +1916,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
     public boolean loginWebsite(final Account account, boolean force) throws Exception {
         synchronized (account) {
             br.setCookiesExclusive(true);
-            prepBrowser(this.br, account.getHoster());
+            prepBrowserDefaults(this.br);
             br.setFollowRedirects(true);
             final Cookies cookies = account.loadCookies("");
             final Cookies userCookies = account.loadUserCookies();
@@ -2322,10 +2323,55 @@ public abstract class YetiShareCore extends antiDDoSForHost {
         }
     }
 
-    @Override
-    protected void sendRequest(Browser ibr, Request request) throws Exception {
+    private final WeakHashMap<Browser, Boolean> browserPrepped = new WeakHashMap<Browser, Boolean>();
+
+    /** Applies the default browser settings, only once per Browser instance. */
+    private void prepBrowserDefaults(final Browser prepBr) {
+        if (!Boolean.TRUE.equals(this.browserPrepped.get(prepBr))) {
+            prepBr.addAllowedResponseCodes(new int[] { 429, 503, 504, 520, 521, 522, 523, 524, 525 });
+            prepBr.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT_LANGUAGE, "en-gb, en;q=0.8");
+            prepBr.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT_CHARSET, null);
+            prepBr.getHeaders().put(HTTPConstants.HEADER_REQUEST_PRAGMA, null);
+            this.browserPrepped.put(prepBr, Boolean.TRUE);
+        }
+    }
+
+    protected void getPage(final String page) throws Exception {
+        getPage(br, page);
+    }
+
+    protected void getPage(final Browser ibr, final String page) throws Exception {
+        sendRequest(ibr, ibr.createGetRequest(page));
+    }
+
+    protected void postPage(final Browser ibr, final String page, final String postData) throws Exception {
+        sendRequest(ibr, ibr.createPostRequest(page, postData));
+    }
+
+    protected void submitForm(final Form form) throws Exception {
+        submitForm(br, form);
+    }
+
+    protected void submitForm(final Browser ibr, final Form form) throws Exception {
+        sendRequest(ibr, ibr.createFormRequest(form));
+    }
+
+    /** Override to run a task after every getPage/postPage/submitForm/sendRequest call. */
+    protected void runPostRequestTask(final Browser ibr) throws Exception {
+    }
+
+    protected void sendRequest(final Browser ibr, final Request request) throws Exception {
         final URL before = request.getURL();
-        super.sendRequest(ibr, request);
+        prepBrowserDefaults(ibr);
+        final URLConnectionAdapter con = ibr.openRequestConnection(request);
+        try {
+            /* Also read the content of error pages, response codes are evaluated by the plugins. */
+            final int responseCode = con.getResponseCode();
+            ibr.followConnection(responseCode != 502 && responseCode != 542);
+        } finally {
+            con.disconnect();
+        }
+        runPostRequestTask(ibr);
         final URL after = ibr._getURL();
         if (after != null) {
             if (StringUtils.equalsIgnoreCase(Browser.getHost(before, false), Browser.getHost(after, false))) {
@@ -2741,7 +2787,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
                         message += "Your account should be accepted in JDownloader within a few seconds.\r\n";
                     }
                     final ConfirmDialog dialog = new ConfirmDialog(UIOManager.LOGIC_COUNTDOWN, title, message);
-                    dialog.setTimeout(3 * 60 * 1000);
+                    dialog.setTimeout((int) TimeUnit.MINUTES.toMillis(3));
                     if (CrossSystem.isOpenBrowserSupported() && !Application.isHeadless()) {
                         CrossSystem.openURL(editAccountURL);
                     }
@@ -2835,7 +2881,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
             entries = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
         } catch (final Exception e) {
             /* API response is not json */
-            throw new AccountUnavailableException("Invalid API response (no json)", 1 * 60 * 1000l);
+            throw new AccountUnavailableException("Invalid API response (no json)", TimeUnit.MINUTES.toMillis(1));
         }
         if (entries.containsKey("data")) {
             /* No error */
@@ -2872,7 +2918,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
                 final String errorMsg = (String) entries.get("response");
                 if (StringUtils.isEmpty(errorMsg)) {
                     /* This should never happen */
-                    throw new AccountUnavailableException("Unknown API error", 10 * 60 * 1000l);
+                    throw new AccountUnavailableException("Unknown API error", TimeUnit.MINUTES.toMillis(10));
                 } else if (StringUtils.containsIgnoreCase(errorMsg, "Could not authenticate user")) {
                     throw new AccountInvalidException(errorMsg);
                 } else if (errorMsg.equalsIgnoreCase("Could not find file based on file_id.")) {
@@ -2882,7 +2928,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
                     throw new AccountInvalidException("API cannot be used with this account");
                 } else {
                     logger.info("API returned errormessage: " + errorMsg);
-                    throw new AccountUnavailableException(errorMsg, 5 * 60 * 1000l);
+                    throw new AccountUnavailableException(errorMsg, TimeUnit.MINUTES.toMillis(5));
                 }
             }
         } else {
@@ -2920,7 +2966,7 @@ public abstract class YetiShareCore extends antiDDoSForHost {
                 if (link != null) {
                     throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg);
                 } else {
-                    throw new AccountUnavailableException(msg, 5 * 60 * 1000l);
+                    throw new AccountUnavailableException(msg, TimeUnit.MINUTES.toMillis(5));
                 }
             }
         }

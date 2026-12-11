@@ -146,6 +146,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
         STRICT_ORIGIN,
         STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
         UNSAFE_URL;
+
         public static boolean isDowngrade(final Request current, final Request next) {
             return StringUtils.equalsIgnoreCase("https", current.getURL().getProtocol()) && !StringUtils.equalsIgnoreCase("https", next.getURL().getProtocol());
         }
@@ -1010,7 +1011,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
             for (final FormData variable : requestVariables) {
                 request.addFormData(variable);
             }
-            return request;
+            return modifyCreatedRequest(request);
         default:
             throw new IOException("Unsupported method:" + form.getMethod());
         }
@@ -1056,15 +1057,19 @@ public class Browser implements HTTPConnectionFactoryInterface {
     }
 
     public GetRequest createGetRequest(String url) throws IOException {
-        return new GetRequest(this.getURL(url));
+        return modifyCreatedRequest(new GetRequest(this.getURL(url)));
+    }
+
+    protected <T extends Request> T modifyCreatedRequest(T request) throws IOException {
+        return request;
     }
 
     public HeadRequest createHeadRequest(String url) throws IOException {
-        return new HeadRequest(this.getURL(url));
+        return modifyCreatedRequest(new HeadRequest(this.getURL(url)));
     }
 
     public PostFormDataRequest createPostFormDataRequest(String url) throws IOException {
-        return new PostFormDataRequest(this.getURL(url));
+        return modifyCreatedRequest(new PostFormDataRequest(this.getURL(url)));
     }
 
     /**
@@ -1086,7 +1091,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
         final PostRequest request = new PostRequest(this.getURL(url));
         request.setPostDataString(jsonPostString);
         request.setContentType("application/json; charset=UTF-8");
-        return request;
+        return modifyCreatedRequest(request);
     }
 
     public PostRequest createPostRequest(String url, UrlQuery post, final String encoding) throws IOException {
@@ -1106,7 +1111,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
             requestContentType = "application/x-www-form-urlencoded; charset=UTF-8";
         }
         request.setContentType(requestContentType);
-        return request;
+        return modifyCreatedRequest(request);
     }
 
     /**
@@ -1216,7 +1221,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
         }
         newRequest.setURL(newURL);
         newRequest.setRedirectOrigin(request);
-        return newRequest;
+        return modifyCreatedRequest(newRequest);
     }
 
     public Request createRequest(final Form form) throws Exception {
@@ -2008,8 +2013,8 @@ public class Browser implements HTTPConnectionFactoryInterface {
     }
 
     /**
-     * https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Sec-Fetch-Site </br> auto completes Sec-Fetch-Site, some websites(eg
-     * facebook) check it
+     * https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Sec-Fetch-Site </br>
+     * auto completes Sec-Fetch-Site, some websites(eg facebook) check it
      */
     protected void autoCompleteHeaders(final Request request) throws IOException {
         if (request == null) {
@@ -2246,7 +2251,7 @@ public class Browser implements HTTPConnectionFactoryInterface {
         if (baseRequest != null) {
             return baseRequest;
         }
-        return new GetRequest(requestReferrer);
+        return modifyCreatedRequest(new GetRequest(requestReferrer));
     }
 
     protected REFERRER_POLICY getNextRequestReferrerPolicy() {
@@ -2805,9 +2810,9 @@ public class Browser implements HTTPConnectionFactoryInterface {
      * 2.) Referer header of the given request itself (e.g. set via request.getHeaders() before br.getPage(request)), only if it is the
      * first request (no redirect origin) or if the header is not overwritable (HTTPHeader.isAllowOverwrite() == false). An explicitly set
      * request referrer has priority over the current page. For the following requests of a redirect chain an overwritable Referer is not
-     * used, there the current page / last request is more relevant (the Request copy constructor removes it). A not overwritable Referer
-     * is kept by the copy constructor, so it stays on every request of the redirect chain (until NO_REFERRER removes it, e.g. on a
-     * downgrade) and is not shortened by the referrer policy, even for cross-origin redirects.
+     * used, there the current page / last request is more relevant (the Request copy constructor removes it). A not overwritable Referer is
+     * kept by the copy constructor, so it stays on every request of the redirect chain (until NO_REFERRER removes it, e.g. on a downgrade)
+     * and is not shortened by the referrer policy, even for cross-origin redirects.
      *
      * 3.) currentURL (see {@link #setCurrentURL(String)})
      *
@@ -2900,7 +2905,8 @@ public class Browser implements HTTPConnectionFactoryInterface {
     }
 
     /**
-     * Sets Browser upper page load limit Byte value. </br> Use Integer.MAX_VALUE for "unlimited" (do not use "-1"!).
+     * Sets Browser upper page load limit Byte value. </br>
+     * Use Integer.MAX_VALUE for "unlimited" (do not use "-1"!).
      *
      * @since JD2
      * @param i
@@ -3051,7 +3057,8 @@ public class Browser implements HTTPConnectionFactoryInterface {
     }
 
     /**
-     * Checks for block by firewalls and similar. </br> To be called after a sent request.
+     * Checks for block by firewalls and similar. </br>
+     * To be called after a sent request.
      */
     public void checkForBlockedByAfterLoadConnection(Request request) throws IOException {
         if (!this.getThrowExceptionOnBlockedBy(request)) {
@@ -3083,7 +3090,8 @@ public class Browser implements HTTPConnectionFactoryInterface {
         /* 520: Web server is returning an unknown error | 526: Invalid SSL certificate */
         /**
          * TODO: 2023-12-21: Maybe remove reliance on http status-code as it looks like literally any status code can be returned when a
-         * Cloudflare block happens. </br> I've just added code 502 to the list of "Cloudflare response-codes".
+         * Cloudflare block happens. </br>
+         * I've just added code 502 to the list of "Cloudflare response-codes".
          */
         /*
          * It is really important to also check for Cloudflare html else stuff will fail/break e.g. icerbox.com wrong login -> Cloudflare
@@ -3533,7 +3541,8 @@ public class Browser implements HTTPConnectionFactoryInterface {
                         return this;
                     }
                     /**
-                     * <title>Sito Illegale - AGCOM</title> <h1>ATTENZIONE SITO ILLEGALE</h1>
+                     * <title>Sito Illegale - AGCOM</title>
+                     * <h1>ATTENZIONE SITO ILLEGALE</h1>
                      *
                      * <p class="warning-text">
                      * L'accesso al presente sito è stato disabilitato in esecuzione di un provvedimento Agcom per violazione del diritto
@@ -3552,9 +3561,9 @@ public class Browser implements HTTPConnectionFactoryInterface {
                      * </p>
                      *
                      * <p>
-                     * Per maggiori informazioni visita la <a
-                     * href="https://www.agcom.it/competenze/piattaforme-online/antipirateria-e-piracy-shield">pagina dedicata</a> sul sito
-                     * Agcom.it
+                     * Per maggiori informazioni visita la
+                     * <a href="https://www.agcom.it/competenze/piattaforme-online/antipirateria-e-piracy-shield">pagina dedicata</a> sul
+                     * sito Agcom.it
                      * </p>
                      */
                     if (request.containsHTML("<h1>\\s*ATTENZIONE SITO ILLEGALE\\s*</h1>") && request.containsHTML("per violazione del diritto") && request.containsHTML("www\\.agcom\\.it")) {
@@ -4020,8 +4029,8 @@ public class Browser implements HTTPConnectionFactoryInterface {
                     return null;
                 }
                 if (true) { /*
-                 * TODO: Add header based detection too -> At least check "server" header so we do not only rely on html code.
-                 */
+                             * TODO: Add header based detection too -> At least check "server" header so we do not only rely on html code.
+                             */
                     /* See new ESET NOD32 html code 2023: https://board.jdownloader.org/showthread.php?t=91433 */
                     return null;
                 }
@@ -4245,8 +4254,8 @@ public class Browser implements HTTPConnectionFactoryInterface {
     }
 
     /**
-     * Returns true if any antiddos provider/other sort of blocking is blocking at this moment. </br> See also:
-     * https://svn.jdownloader.org/issues/89834
+     * Returns true if any antiddos provider/other sort of blocking is blocking at this moment. </br>
+     * See also: https://svn.jdownloader.org/issues/89834
      */
     public boolean isBlocked() {
         final Request request = this.getRequest();

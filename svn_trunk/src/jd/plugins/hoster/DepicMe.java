@@ -33,7 +33,7 @@ import jd.plugins.PluginException;
 import org.appwork.utils.StringUtils;
 import org.jdownloader.plugins.components.XFileSharingProBasic;
 
-@HostPlugin(revision = "$Revision: 53413 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54329 $", interfaceVersion = 3, names = {}, urls = {})
 public class DepicMe extends XFileSharingProBasic {
     public DepicMe(final PluginWrapper wrapper) {
         super(wrapper);
@@ -152,7 +152,7 @@ public class DepicMe extends XFileSharingProBasic {
             final Browser brc = br.cloneBrowser();
             URLConnectionAdapter con = null;
             try {
-                con = openAntiDDoSRequestConnection(brc, brc.createHeadRequest(dllink));
+                con = openRequestConnection(brc, brc.createHeadRequest(dllink));
                 if (!this.looksLikeDownloadableContent(con)) {
                     brc.followConnection(true);
                     throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Image broken?");

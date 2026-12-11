@@ -6,15 +6,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.appwork.remoteapi.annotations.AllowNonStorableObjects;
+import org.appwork.storage.Storable;
+import org.appwork.utils.StringUtils;
+
 import jd.plugins.Account;
 import jd.plugins.Account.AccountError;
 import jd.plugins.AccountInfo;
 import jd.plugins.MultiHostHost;
 import jd.plugins.MultiHostHostData;
-
-import org.appwork.remoteapi.annotations.AllowNonStorableObjects;
-import org.appwork.storage.Storable;
-import org.appwork.utils.StringUtils;
 
 public class AccountData implements Storable {
     // Variables
@@ -33,16 +33,26 @@ public class AccountData implements Storable {
     private long                    trafficLeft;
     private long                    trafficMax;
     private long                    validUntil;
-    private long                    id                    = -1;
-    private volatile long           tmpDisabledTimeout    = -1;
-    private boolean                 active;
-    private boolean                 enabled;
-    private boolean                 trafficUnlimited;
-    private boolean                 specialtraffic;
-    private boolean                 concurrentUsePossible = true;
-    private boolean                 trafficRefill         = true;
-    private double                  accountBalance;
-    private String                  accountBalanceCurrency;
+    private long                    trafficResetTime      = -1;
+
+    public long getTrafficResetTime() {
+        return trafficResetTime;
+    }
+
+    public void setTrafficResetTime(long trafficResetTime) {
+        this.trafficResetTime = trafficResetTime;
+    }
+
+    private long          id                    = -1;
+    private volatile long tmpDisabledTimeout    = -1;
+    private boolean       active;
+    private boolean       enabled;
+    private boolean       trafficUnlimited;
+    private boolean       specialtraffic;
+    private boolean       concurrentUsePossible = true;
+    private boolean       trafficRefill         = true;
+    private double        accountBalance;
+    private String        accountBalanceCurrency;
 
     public String getAccountBalanceCurrency() {
         return accountBalanceCurrency;
@@ -284,6 +294,7 @@ public class AccountData implements Storable {
             ret.trafficLeft = ai.getTrafficLeft();
             ret.trafficMax = ai.getTrafficMax();
             ret.validUntil = ai.getValidUntil();
+            ret.trafficResetTime = ai.getTrafficResetTime();
             ret.trafficUnlimited = ai.isUnlimitedTraffic();
             ret.specialtraffic = ai.isSpecialTraffic();
             ret.statusString = ai.getStatus();
@@ -326,6 +337,8 @@ public class AccountData implements Storable {
             ai.setValidUntil(validUntil);
             ai.setStatus(statusString);
             ai.setTrafficRefill(trafficRefill);
+            /* A reset time which passed meanwhile is of no use anymore and would only be logged as unexpected. */
+            ai.setTrafficResetTime(trafficResetTime > System.currentTimeMillis() ? trafficResetTime : -1);
             ai.setAccountBalance(accountBalance, this._getCurrency());
             if (trafficUnlimited) {
                 ai.setUnlimitedTraffic();

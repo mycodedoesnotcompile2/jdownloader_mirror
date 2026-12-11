@@ -5,30 +5,36 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.appwork.exceptions.WTFException;
 
 import jd.controlling.AccountController;
 import jd.plugins.Account;
 import jd.plugins.AccountInfo;
 
-import org.appwork.exceptions.WTFException;
-
 public class AccountChecker {
+    public static enum State {
+        WAITING,
+        RUNNING,
+        CHECKED,
+        ABORT
+    }
 
     public class AccountCheckJob {
-
-        private final Account        account;
-        private volatile boolean     isChecked  = false;
-        private volatile boolean     isChecking = false;
-        private final boolean        force;
-        private volatile AccountInfo ai         = null;
+        private final Account                account;
+        private final AtomicReference<State> state = new AtomicReference<State>(State.WAITING);
+        private final boolean                force;
+        private volatile AccountInfo         ai    = null;
 
         private AccountCheckJob(Account account, boolean force) {
             this.account = account;
             this.force = force;
-            synchronized (AccountCheckJob.this) {
-                accountJobs.add(account);
-            }
+            /* Counted here, so every job that notifyRemove counts as done has been counted as requested before. */
+            jobsRequested.incrementAndGet();
+            accountJobs.add(this);
         }
 
         public boolean isForce() {
@@ -44,36 +50,65 @@ public class AccountChecker {
         }
 
         protected void check() {
-            isChecking = true;
+            if (!state.compareAndSet(State.WAITING, State.RUNNING)) {
+                return;
+            }
             try {
                 ai = AccountController.getInstance().updateAccountInfo(account, force);
             } finally {
-                isChecking = false;
+                /* Same lock as waitChecked: It must not return before the job has been removed. */
                 synchronized (AccountCheckJob.this) {
-                    isChecked = true;
-                    accountJobs.remove(account);
-                    AccountCheckJob.this.notify();
+                    if (state.compareAndSet(State.RUNNING, State.CHECKED)) {
+                        notifyRemove();
+                    }
                 }
-                jobsDone.incrementAndGet();
             }
+        }
+
+        private synchronized boolean notifyRemove() {
+            if (accountJobs.remove(this)) {
+                jobsDone.incrementAndGet();
+                notifyAll();
+                return true;
+            }
+            return false;
         }
 
         /** Finishes this job without a check, because it has been removed from the queue by {@link AccountChecker#abort(Account)}. */
-        private void dropQueued() {
-            synchronized (AccountCheckJob.this) {
-                isChecked = true;
-                accountJobs.remove(account);
-                AccountCheckJob.this.notifyAll();
+        protected synchronized boolean abort() {
+            abortLoop: while (true) {
+                final State state = getState();
+                switch (state) {
+                case CHECKED:
+                case ABORT:
+                    return false;
+                default:
+                    if (this.state.compareAndSet(state, State.ABORT)) {
+                        break abortLoop;
+                    }
+                    break;
+                }
             }
-            jobsDone.incrementAndGet();
+            return notifyRemove();
+        }
+
+        public State getState() {
+            return this.state.get();
         }
 
         public boolean isChecked() {
-            return isChecked;
+            final State state = getState();
+            switch (state) {
+            case CHECKED:
+            case ABORT:
+                return true;
+            default:
+                return false;
+            }
         }
 
         public boolean isChecking() {
-            return isChecking;
+            return State.RUNNING == getState();
         }
 
         public AccountInfo getAccountInfo() {
@@ -81,11 +116,8 @@ public class AccountChecker {
         }
 
         public AccountInfo waitChecked() {
-            while (isChecked == false) {
-                synchronized (AccountCheckJob.this) {
-                    if (isChecked == true) {
-                        break;
-                    }
+            synchronized (AccountCheckJob.this) {
+                while (!isChecked()) {
                     try {
                         AccountCheckJob.this.wait();
                     } catch (InterruptedException e) {
@@ -95,18 +127,15 @@ public class AccountChecker {
             }
             return ai;
         }
-
     }
 
-    private static AccountChecker                        INSTANCE      = new AccountChecker();
-
-    private HashMap<String, Thread>                      checkThreads  = new HashMap<String, Thread>();
-    private HashMap<String, LinkedList<AccountCheckJob>> jobs          = new HashMap<String, LinkedList<AccountCheckJob>>();
-    private java.util.List<Account>                      accountJobs   = new ArrayList<Account>();
-    private AtomicLong                                   jobsRequested = new AtomicLong(0);
-    private AtomicLong                                   jobsDone      = new AtomicLong(0);
-
-    private AccountCheckerEventSender                    eventSender   = new AccountCheckerEventSender();                    ;
+    private static AccountChecker                              INSTANCE      = new AccountChecker();
+    private final HashMap<String, Thread>                      checkThreads  = new HashMap<String, Thread>();
+    private final HashMap<String, LinkedList<AccountCheckJob>> jobs          = new HashMap<String, LinkedList<AccountCheckJob>>();
+    private final CopyOnWriteArrayList<Object>                 accountJobs   = new CopyOnWriteArrayList<Object>();
+    private final AtomicLong                                   jobsRequested = new AtomicLong(0);
+    private final AtomicLong                                   jobsDone      = new AtomicLong(0);
+    private final AccountCheckerEventSender                    eventSender   = new AccountCheckerEventSender();;
 
     /**
      * @return the eventSender
@@ -139,7 +168,6 @@ public class AccountChecker {
             }
             /* add job to joblist */
             ret = new AccountCheckJob(account, force);
-            jobsRequested.incrementAndGet();
             list.add(ret);
             /* get thread to check this hoster */
             thread = checkThreads.get(hoster);
@@ -157,11 +185,11 @@ public class AccountChecker {
                                  * the next job.
                                  */
                                 Thread.interrupted();
-                                LinkedList<AccountCheckJob> joblist = jobs.get(hoster);
+                                final LinkedList<AccountCheckJob> joblist = jobs.get(hoster);
                                 if (joblist != null && joblist.size() > 0) {
                                     job = joblist.removeFirst();
                                     /* Set inside the lock, so abort(Account) always finds the job either in the queue or in this thread. */
-                                    this.job = job;
+                                    this.setJob(job);
                                 } else {
                                     jobs.remove(hoster);
                                     checkThreads.remove(hoster);
@@ -174,7 +202,7 @@ public class AccountChecker {
                             } catch (final Throwable e) {
                                 e.printStackTrace();
                             } finally {
-                                this.job = null;
+                                this.setJob(null);
                             }
                         }
                         if (stopped) {
@@ -201,7 +229,6 @@ public class AccountChecker {
         if (started) {
             this.eventSender.fireEvent(new AccountCheckerEvent(this, AccountCheckerEvent.Types.CHECK_STARTED, null));
         }
-
         return ret;
     }
 
@@ -231,21 +258,24 @@ public class AccountChecker {
             }
             for (final Thread thread : checkThreads.values()) {
                 if (thread instanceof AccountCheckerThread && thread != Thread.currentThread()) {
-                    final AccountCheckJob job = ((AccountCheckerThread) thread).getJob();
-                    if (job != null && job.getAccount() == account) {
-                        thread.interrupt();
-                    }
+                    ((AccountCheckerThread) thread).interruptJob(account);
                 }
             }
         }
         for (final AccountCheckJob job : dropped) {
-            job.dropQueued();
+            job.abort();
         }
     }
 
-    public boolean contains(Account account) {
-        synchronized (AccountChecker.this) {
-            return this.accountJobs.contains(account);
-        }
+    public boolean contains(final Account account) {
+        return this.accountJobs.contains(new Object() {
+            @Override
+            public boolean equals(Object obj) {
+                if (!(obj instanceof AccountCheckJob)) {
+                    return false;
+                }
+                return ((AccountCheckJob) obj).getAccount() == account;
+            }
+        });
     }
 }

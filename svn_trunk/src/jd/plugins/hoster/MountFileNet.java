@@ -20,6 +20,8 @@ import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import jd.PluginWrapper;
 import jd.config.ConfigContainer;
@@ -38,24 +40,27 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
+import jd.plugins.components.UserAgents;
 import jd.utils.locale.JDL;
 
+import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.SizeFormatter;
 import org.appwork.utils.formatter.TimeFormatter;
+import org.jdownloader.captcha.v2.challenge.hcaptcha.AbstractHCaptcha;
 import org.jdownloader.captcha.v2.challenge.hcaptcha.CaptchaHelperHostPluginHCaptcha;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
-@HostPlugin(revision = "$Revision: 52202 $", interfaceVersion = 2, names = { "mountfile.net" }, urls = { "https?://(?:www\\.)?mountfile\\.net/(?!d/)[A-Za-z0-9]+" })
-public class MountFileNet extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54312 $", interfaceVersion = 2, names = { "mountfile.net" }, urls = { "https?://(?:www\\.)?mountfile\\.net/(?!d/)[A-Za-z0-9]+" })
+public class MountFileNet extends PluginForHost {
     /* For reconnect special handling */
     private static Object            CTRLLOCK                      = new Object();
     private final String             EXPERIMENTALHANDLING          = "EXPERIMENTALHANDLING";
     private static Map<String, Long> blockedIPsMap                 = new HashMap<String, Long>();
     private final String             PROPERTY_LAST_BLOCKED_IPS_MAP = "mountfilenet_last_blockedIPsMap";
-    private static final long        FREE_RECONNECTWAIT_GENERAL    = 1 * 60 * 60 * 1000L;
+    private static final long        FREE_RECONNECTWAIT_GENERAL    = TimeUnit.HOURS.toMillis(1);
 
     public MountFileNet(PluginWrapper wrapper) {
         super(wrapper);
@@ -89,7 +94,7 @@ public class MountFileNet extends antiDDoSForHost {
     public AvailableStatus requestFileInformation(final DownloadLink link) throws Exception {
         this.setBrowserExclusive();
         br.setFollowRedirects(true);
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         } else if (br.containsHTML(">\\s*File not found\\s*<") || br.getURL().matches("(?i)https?://mountfile\\.net/")) {
@@ -120,9 +125,9 @@ public class MountFileNet extends antiDDoSForHost {
             // <span class="error">File size is larger than 1 GB. Unfortunately, it can be downloaded only with premium</span>
             throw new AccountRequiredException();
         } else if (br.containsHTML("(?i)>\\s*Sorry, you have reached a download limit for today \\([\\w \\.]+\\)\\. Please wait for tomorrow")) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Reached the download limit!", 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Reached the download limit!", TimeUnit.HOURS.toMillis(1));
         } else if (br.containsHTML("(?i)>\\s*All slots for the slow download are in use now, please try again later\\s*<")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "All slots for the slow download are in use now, please try again later", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "All slots for the slow download are in use now, please try again later", TimeUnit.MINUTES.toMillis(30));
         }
         String reconnectWait = br.getRegex("(?i)You should wait (\\d+) minutes before downloading next file").getMatch(0);
         if (reconnectWait == null) {
@@ -165,18 +170,18 @@ public class MountFileNet extends antiDDoSForHost {
         }
         requestFileInformation(link);
         errorHandling(br, null, link);
-        postPage(br.getURL(), "free=Slow+download&hash=" + fid);
+        br.postPage(br.getURL(), "free=Slow+download&hash=" + fid);
         errorHandling(br, null, link);
         final long timeBefore = System.currentTimeMillis();
         if (br.containsHTML("<div id=\"(\\w+)\".+grecaptcha\\.render\\(\\s*'\\1',")) {
             final String recaptchaV2Response = new CaptchaHelperHostPluginRecaptchaV2(this, br).getToken();
             waitTime(timeBefore, link);
-            postPage(br.getURL(), "free=Get+download+link&hash=" + fid + "&g-recaptcha-response=" + Encoding.urlEncode(recaptchaV2Response));
-        } else if (containsHCaptcha(this.br)) {
+            br.postPage(br.getURL(), "free=Get+download+link&hash=" + fid + "&g-recaptcha-response=" + Encoding.urlEncode(recaptchaV2Response));
+        } else if (AbstractHCaptcha.containsHCaptcha(this.br)) {
             /* 2021-06-28 */
             final String hcaptchaResponse = new CaptchaHelperHostPluginHCaptcha(this, br).getToken();
             waitTime(timeBefore, link);
-            postPage(br.getURL(), "free=Get+download+link&hash=" + fid + "&g-recaptcha-response=" + Encoding.urlEncode(hcaptchaResponse) + "&h-captcha-response=" + Encoding.urlEncode(hcaptchaResponse));
+            br.postPage(br.getURL(), "free=Get+download+link&hash=" + fid + "&g-recaptcha-response=" + Encoding.urlEncode(hcaptchaResponse) + "&h-captcha-response=" + Encoding.urlEncode(hcaptchaResponse));
         }
         errorHandling(br, null, link);
         String dllink = br.getRegex("\"(https?://d\\d+\\.mountfile.net/[^<>\"]*?)\"").getMatch(0);
@@ -191,7 +196,7 @@ public class MountFileNet extends antiDDoSForHost {
             br.followConnection(true);
             errorHandling(br, null, link);
             if (br.containsHTML("not found")) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", 10 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", TimeUnit.MINUTES.toMillis(10));
             } else {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
@@ -216,7 +221,7 @@ public class MountFileNet extends antiDDoSForHost {
         }
         wait -= passedTime;
         if (wait > 0) {
-            sleep(wait * 1000l, link);
+            sleep(TimeUnit.SECONDS.toMillis(wait), link);
         }
     }
 
@@ -235,7 +240,7 @@ public class MountFileNet extends antiDDoSForHost {
                     this.br = createNewBrowserInstance();
                 }
                 br.setFollowRedirects(true);
-                getPage("https://" + this.getHost() + "/account/login/");
+                br.getPage("https://" + this.getHost() + "/account/login/");
                 String postData = "url=http%253A%252F%252Fmountfile.net%252F&send=sign+in&email=" + Encoding.urlEncode(account.getUser()) + "&password=" + Encoding.urlEncode(account.getPass());
                 final String captchaurl = this.br.getRegex("(/captcha/\\?\\d+)").getMatch(0);
                 if (captchaurl != null) {
@@ -243,7 +248,7 @@ public class MountFileNet extends antiDDoSForHost {
                     final String c = getCaptchaCode(captchaurl, dummyLink);
                     postData += "&captcha=" + Encoding.urlEncode(c);
                 }
-                postPage("/account/login", postData);
+                br.postPage("/account/login", postData);
                 if (br.getCookie(br.getHost(), "usid", Cookies.NOTDELETEDPATTERN) == null) {
                     if ("de".equalsIgnoreCase(System.getProperty("user.language"))) {
                         throw new PluginException(LinkStatus.ERROR_PREMIUM, "\r\nUngültiger Benutzername, Passwort oder login Captcha!\r\nDu bist dir sicher, dass dein eingegebener Benutzername und Passwort stimmen? Versuche folgendes:\r\n1. Falls dein Passwort Sonderzeichen enthält, ändere es (entferne diese) und versuche es erneut!\r\n2. Gib deine Zugangsdaten per Hand (ohne kopieren/einfügen) ein.", PluginException.VALUE_ID_PREMIUM_DISABLE);
@@ -322,7 +327,7 @@ public class MountFileNet extends antiDDoSForHost {
                 errorHandling(br, account, link);
                 br.getHeaders().put("Accept", "application/json, text/javascript, */*; q=0.01");
                 br.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-                postPage("/load/premium/", "js=1&hash=" + new Regex(link.getDownloadURL(), "([A-Za-z0-9]+)$").getMatch(0));
+                br.postPage("/load/premium/", "js=1&hash=" + new Regex(link.getDownloadURL(), "([A-Za-z0-9]+)$").getMatch(0));
                 errorHandling(br, account, link);
                 String dllink = PluginJSonUtils.getJsonValue(this.br, "ok");
                 if (StringUtils.isEmpty(dllink)) {
@@ -344,9 +349,17 @@ public class MountFileNet extends antiDDoSForHost {
         return -1;
     }
 
+    private static AtomicReference<String> USER_AGENT = new AtomicReference<String>();
+
     @Override
-    protected boolean useRUA() {
-        return true;
+    public Browser createNewBrowserInstance() {
+        final Browser br = super.createNewBrowserInstance();
+        if (USER_AGENT.get() == null) {
+            /* Keep the same User-Agent for all instances because login sessions can be bound to it. */
+            USER_AGENT.compareAndSet(null, UserAgents.stringUserAgent());
+        }
+        br.getHeaders().put(HTTPConstants.HEADER_REQUEST_USER_AGENT, USER_AGENT.get());
+        return br;
     }
 
     private long getPluginSavedLastDownloadTimestamp(final String currentIP) {

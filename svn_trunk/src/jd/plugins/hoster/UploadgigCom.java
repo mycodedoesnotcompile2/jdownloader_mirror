@@ -25,8 +25,8 @@ import javax.script.ScriptEngineManager;
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.SizeFormatter;
 import org.appwork.utils.formatter.TimeFormatter;
+import org.jdownloader.captcha.v2.challenge.recaptcha.v2.AbstractRecaptchaV2;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
@@ -48,10 +48,11 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 
-@HostPlugin(revision = "$Revision: 54011 $", interfaceVersion = 3, names = { "uploadgig.com" }, urls = { "https?://(?:www\\.)?uploadgig\\.com/file/download/([A-Za-z0-9]+)(/[A-Za-z0-9%\\.\\-_]+)?" })
-public class UploadgigCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54312 $", interfaceVersion = 3, names = { "uploadgig.com" }, urls = { "https?://(?:www\\.)?uploadgig\\.com/file/download/([A-Za-z0-9]+)(/[A-Za-z0-9%\\.\\-_]+)?" })
+public class UploadgigCom extends PluginForHost {
     @Override
     protected long getStartInterval(DownloadLink downloadLink, Account account) {
         if (account != null && account.getType() == AccountType.PREMIUM) {
@@ -150,7 +151,7 @@ public class UploadgigCom extends antiDDoSForHost {
     private Browser prepBR(final Browser br) {
         /* 2020-06-15: Use old website (?) */
         br.getHeaders().put("Direct", "1");
-        br.setAllowedResponseCodes(new int[] { 406 });
+        br.setAllowedResponseCodes(new int[] { 406, 429 });
         return br;
     }
 
@@ -169,7 +170,7 @@ public class UploadgigCom extends antiDDoSForHost {
             /* Set temp name */
             link.setName(url_filename);
         }
-        getPage(contenturl);
+        loadPage(br, br.createGetRequest(contenturl));
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -205,7 +206,7 @@ public class UploadgigCom extends antiDDoSForHost {
         if (directurl == null) {
             if (account != null) {
                 // login method might have validated cookies
-                getPage(getContentURL(link));
+                loadPage(br, br.createGetRequest(getContentURL(link)));
             }
             /* 2020-07-10: See http://uploadgig.com/static/tpl2/js/f45862367.js?v=0.0.2 */
             // premium only content
@@ -229,7 +230,7 @@ public class UploadgigCom extends antiDDoSForHost {
             final Browser br2 = br.cloneBrowser();
             br2.getHeaders().put("Accept", "*/*");
             br2.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-            postPage(br2, "/file/free_dl", postData);
+            loadPage(br2, br2.createPostRequest("/file/free_dl", postData));
             errorhandlingFree(br2);
             if (br2.getHttpConnection().getResponseCode() == 403) {
                 /* Usually only happens with wrong POST values */
@@ -261,9 +262,9 @@ public class UploadgigCom extends antiDDoSForHost {
             /* E.g. "The download link has expired, please buy premium account or start download file from the beginning." */
             errorhandlingGeneral(dlBr);
             if (dl.getConnection().getResponseCode() == 403) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", 60 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", TimeUnit.HOURS.toMillis(1));
             } else if (dl.getConnection().getResponseCode() == 404) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", 60 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", TimeUnit.HOURS.toMillis(1));
             } else {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
@@ -364,9 +365,9 @@ public class UploadgigCom extends antiDDoSForHost {
 
     private void errorhandlingFree(final Browser checkBR) throws PluginException {
         if ("b".equals(checkBR.toString())) {
-            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Proxy/VPN blocked", 1 * 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Proxy/VPN blocked", TimeUnit.HOURS.toMillis(1));
         } else if ("m".equals(checkBR.toString())) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Reached the download limit for the hour", 1 * 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Reached the download limit for the hour", TimeUnit.HOURS.toMillis(1));
         } else if ("0".equals(checkBR.toString())) {
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error");
         } else if ("fl".equalsIgnoreCase(checkBR.toString())) {
@@ -385,10 +386,10 @@ public class UploadgigCom extends antiDDoSForHost {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             // File not found, for more information contact the file owner(uploader) or send us a ticket
         } else if (br.containsHTML("The download link has expired")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'The download link has expired'", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'The download link has expired'", TimeUnit.MINUTES.toMillis(30));
         } else if (br.containsHTML("Sorry, this server is under maintenance|>please try to download other files, other servers are")) {
             /* 2020-12-04 */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server under maintenance", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server under maintenance", TimeUnit.MINUTES.toMillis(5));
         } else if (br.getHttpConnection().getResponseCode() == 403 && br.containsHTML("Blocked!\\s*<br>\\s*If you are using VPN or proxy, disable your proxy and try again")) {
             throw new PluginException(LinkStatus.ERROR_FATAL, "Blocked connection!");
         }
@@ -398,7 +399,7 @@ public class UploadgigCom extends antiDDoSForHost {
     private void checkAccountErrors(final Browser br) throws AccountUnavailableException {
         if (br.getHttpConnection().getResponseCode() == 406) {
             /* 2021-01-20: HTTP/1.1 406 Not Acceptable Content: "406 Too many tries." */
-            throw new AccountUnavailableException("406", 10 * 60 * 1000l);
+            throw new AccountUnavailableException("406", TimeUnit.MINUTES.toMillis(10));
         }
     }
 
@@ -417,12 +418,12 @@ public class UploadgigCom extends antiDDoSForHost {
                     /* Avoid login-captcha whenever possible */
                     logger.info("Attempting cookie login");
                     br.setCookies(this.getHost(), cookies);
-                    if (System.currentTimeMillis() - account.getCookiesTimeStamp("") < 5 * 60 * 1000l && !force) {
+                    if (System.currentTimeMillis() - account.getCookiesTimeStamp("") < TimeUnit.MINUTES.toMillis(5) && !force) {
                         logger.info("Trust login cookies as they're not yet that old");
                         return;
                     }
                     logger.info("Checking login cookies");
-                    getPage("https://" + this.getHost() + "/user/my_account");
+                    loadPage(br, br.createGetRequest("https://" + this.getHost() + "/user/my_account"));
                     /**
                      * 2021-01-01: It is also possible to check via: https://uploadgig.com/login/form --> Returns raw text "You are
                      * currently logged in." on success!
@@ -438,9 +439,9 @@ public class UploadgigCom extends antiDDoSForHost {
                     }
                 }
                 logger.info("Attempting full login");
-                getPage("https://" + account.getHoster());
+                loadPage(br, br.createGetRequest("https://" + account.getHoster()));
                 final Browser brc = br.cloneBrowser();
-                getPage(brc, "https://" + account.getHoster() + "/login/form");
+                loadPage(brc, brc.createGetRequest("https://" + account.getHoster() + "/login/form"));
                 final Form loginform = brc.getForm(0);
                 if (loginform == null) {
                     logger.warning("Failed to find loginform");
@@ -455,7 +456,7 @@ public class UploadgigCom extends antiDDoSForHost {
                  * be required for the first login attempt of a session.
                  */
                 final boolean captchaHidden = loginform.containsHTML("class=\"row hideme\"");
-                if (this.containsRecaptchaV2Class(brc) && !captchaHidden) {
+                if (AbstractRecaptchaV2.containsRecaptchaV2Class(brc) && !captchaHidden) {
                     /* 2020-05-15: New */
                     logger.info("Login captcha required");
                     final String recaptchaV2Response = new CaptchaHelperHostPluginRecaptchaV2(this, brc).getToken();
@@ -465,7 +466,7 @@ public class UploadgigCom extends antiDDoSForHost {
                 }
                 Request request = brc.createFormRequest(loginform);
                 request.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-                sendRequest(request);
+                loadPage(br, request);
                 if (!isLoggedIN()) {
                     checkAccountErrors(this.br);
                     throw new PluginException(LinkStatus.ERROR_PREMIUM, PluginException.VALUE_ID_PREMIUM_DISABLE);
@@ -486,7 +487,7 @@ public class UploadgigCom extends antiDDoSForHost {
     public AccountInfo fetchAccountInfo(final Account account) throws Exception {
         final AccountInfo ai = new AccountInfo();
         login(account, true);
-        getPage("/user/my_account");
+        loadPage(br, br.createGetRequest("/user/my_account"));
         final Regex trafficregex = br.getRegex("<dt>Daily traffic usage:?</dt>\\s*<dd>\\s*([0-9\\,\\.]+)\\s*/\\s*([0-9\\,\\.]+)\\s*MB");
         final String traffic_used_str = trafficregex.getMatch(0);
         final String traffic_max_str = trafficregex.getMatch(1);
@@ -553,7 +554,7 @@ public class UploadgigCom extends antiDDoSForHost {
             if (directurl == null) {
                 // can be redirect
                 final String contenturl = getContentURL(link);
-                getPage(contenturl);
+                loadPage(br, br.createGetRequest(contenturl));
                 directurl = br.getRedirectLocation();
                 if (directurl == null) {
                     directurl = contenturl;
@@ -571,9 +572,9 @@ public class UploadgigCom extends antiDDoSForHost {
                 }
                 errorhandlingGeneral(dlBr);
                 if (dl.getConnection().getResponseCode() == 403) {
-                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", 60 * 60 * 1000l);
+                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", TimeUnit.HOURS.toMillis(1));
                 } else if (dl.getConnection().getResponseCode() == 404) {
-                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", 60 * 60 * 1000l);
+                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", TimeUnit.HOURS.toMillis(1));
                 } else {
                     throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
                 }
@@ -584,16 +585,11 @@ public class UploadgigCom extends antiDDoSForHost {
         }
     }
 
-    @Override
-    protected void runPostRequestTask(Browser ibr) throws Exception {
-        if (ibr.getHttpConnection() != null && ibr.getHttpConnection().getResponseCode() == 429) {
-            if ("ERROR 702".equals(ibr.toString())) {
-                // I have no idea what this means
-                /* 2020-05-15: psp: Wow brilliant comment :D */
-                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "702 Error", 2 * 60 * 1000l);
-            }
-            // throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "429", 5 * 60 * 1000l);
+    private void loadPage(final Browser ibr, final Request request) throws Exception {
+        ibr.getPage(request);
+        if (ibr.getHttpConnection().getResponseCode() == 429 && "ERROR 702".equals(ibr.toString())) {
+            /* The meaning of this error is unknown. */
+            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "702 Error", TimeUnit.MINUTES.toMillis(2));
         }
-        super.runPostRequestTask(ibr);
     }
 }

@@ -3,6 +3,7 @@ package org.jdownloader.plugins.components;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import org.appwork.utils.StringUtils;
@@ -16,10 +17,11 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-@HostPlugin(revision = "$Revision: 52936 $", interfaceVersion = 2, names = {}, urls = {})
-public class ImgShotCore extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54329 $", interfaceVersion = 2, names = {}, urls = {})
+public class ImgShotCore extends PluginForHost {
     public ImgShotCore(PluginWrapper wrapper) {
         super(wrapper);
         // this.enablePremium(super.getPurchasePremiumURL());
@@ -142,7 +144,7 @@ public class ImgShotCore extends antiDDoSForHost {
         }
         br.setFollowRedirects(true);
         this.setBrowserExclusive();
-        getPage(link.getPluginPatternMatcher());
+        br.getPage(link.getPluginPatternMatcher());
         if (this.isOffline(this.br)) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -161,7 +163,7 @@ public class ImgShotCore extends antiDDoSForHost {
                 logger.info("Final downloadurl: " + dllink);
                 URLConnectionAdapter con = null;
                 try {
-                    con = openAntiDDoSRequestConnection(br, br.createHeadRequest(dllink));
+                    con = br.openRequestConnection(br.createHeadRequest(dllink));
                     connectionErrorhandling(con);
                     if (!this.looksLikeDownloadableContent(con)) {
                         return AvailableStatus.UNCHECKABLE;
@@ -222,14 +224,14 @@ public class ImgShotCore extends antiDDoSForHost {
     protected void handleContinueStep(final Browser br) throws Exception {
         /* general */
         if (br.containsHTML("imgContinue") || br.containsHTML("continue_to_image")) {
-            postPage(br, br.getURL(), "imgContinue=Continue+to+image+...+");
+            br.postPage(br.getURL(), "imgContinue=Continue+to+image+...+");
         } else if (br.containsHTML("id=\"redirect\\-wait\"")) {
             /* E.g. imgadult.com, imgwallet.com, imgdrive.net */
             // br.getHeaders().put("Referer", "http://www.imgwallet.com/url.php?i=5");
-            postPage(br, br.getURL(), "cti=1&ref=-&rc=0&bt=0&bw=gecko");
+            br.postPage(br.getURL(), "cti=1&ref=-&rc=0&bt=0&bw=gecko");
             /* Make sure that Referer is correct. */
             br.getHeaders().put("Referer", br.getURL());
-            getPage(br, br.getURL());
+            br.getPage(br.getURL());
         }
     }
 
@@ -259,7 +261,7 @@ public class ImgShotCore extends antiDDoSForHost {
                     this.dl = jd.plugins.BrowserAdapter.openDownload(brc, link, dllink, this.supportsResume(), this.maxChunks());
                     con = dl.getConnection();
                 } else {
-                    con = openAntiDDoSRequestConnection(brc, br.createHeadRequest(dllink));
+                    con = brc.openRequestConnection(br.createHeadRequest(dllink));
                 }
                 if (!this.looksLikeDownloadableContent(con)) {
                     // server_issues = true;
@@ -330,12 +332,12 @@ public class ImgShotCore extends antiDDoSForHost {
 
     private void connectionErrorhandling(final URLConnectionAdapter con) throws PluginException {
         if (con.getResponseCode() == 403) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", TimeUnit.HOURS.toMillis(1));
         } else if (con.getResponseCode() == 404) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", TimeUnit.HOURS.toMillis(1));
         } else if (con.getURL().toString().contains("/noimage.php")) {
             /* 2021-08-25: E.g. official download is available via downloadbutton --> /dlimg.php --> But download fails nevertheless */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Download broken", 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Download broken", TimeUnit.HOURS.toMillis(1));
         } else if (con.getURL().toString().contains("/randomImage.php")) {
             /* 2021-08-25: Broken upload redirecting to random images */
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);

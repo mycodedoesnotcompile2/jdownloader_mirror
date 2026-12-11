@@ -32,7 +32,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.components.PluginJSonUtils;
 
-@HostPlugin(revision = "$Revision: 53969 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54330 $", interfaceVersion = 3, names = {}, urls = {})
 public class XFileSharingProBasicSpecialFilejoker extends XFileSharingProBasic {
     public XFileSharingProBasicSpecialFilejoker(final PluginWrapper wrapper) {
         super(wrapper);
@@ -476,7 +476,7 @@ public class XFileSharingProBasicSpecialFilejoker extends XFileSharingProBasic {
         try {
             final Browser br2 = br.cloneBrowser();
             br2.setFollowRedirects(true);
-            con = openAntiDDoSRequestConnection(br2, br2.createHeadRequest(directurl));
+            con = openRequestConnection(br2, br2.createHeadRequest(directurl));
             /* For video streams we often don't get a Content-Disposition header. */
             // final boolean isFile = con.isContentDisposition() || StringUtils.containsIgnoreCase(con.getContentType(), "video") ||
             // StringUtils.containsIgnoreCase(con.getContentType(), "audio") || StringUtils.containsIgnoreCase(con.getContentType(),

@@ -23,13 +23,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.TimeZone;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.SizeFormatter;
 import org.appwork.utils.formatter.TimeFormatter;
+import org.jdownloader.captcha.v2.challenge.hcaptcha.AbstractHCaptcha;
 import org.jdownloader.captcha.v2.challenge.hcaptcha.CaptchaHelperHostPluginHCaptcha;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.components.config.UpstoReConfig;
 import org.jdownloader.plugins.config.PluginJsonConfig;
 import org.jdownloader.plugins.controller.LazyPlugin;
@@ -52,9 +54,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 53890 $", interfaceVersion = 3, names = {}, urls = {})
-public class UpstoRe extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54312 $", interfaceVersion = 3, names = {}, urls = {})
+public class UpstoRe extends PluginForHost {
     public UpstoRe(PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("https://" + getHost() + "/premium/");
@@ -64,6 +67,15 @@ public class UpstoRe extends antiDDoSForHost {
     public Browser createNewBrowserInstance() {
         final Browser br = super.createNewBrowserInstance();
         br.setFollowRedirects(true);
+        setDefaultCookies(br);
+        final String userDefinedUserAgent = PluginJsonConfig.get(UpstoReConfig.class).getCustomUserAgentHeader();
+        if (!StringUtils.isEmpty(userDefinedUserAgent)) {
+            /*
+             * Must be relatively recent, shouldn't have the "Ubuntu; " part [of Firefox] or free downloads only 15KiB/s instead of
+             * 75KiB/. RE: https://board.jdownloader.org/showthread.php?t=89506&page=6
+             */
+            br.getHeaders().put(HTTPConstants.HEADER_REQUEST_USER_AGENT, userDefinedUserAgent);
+        }
         return br;
     }
 
@@ -105,8 +117,8 @@ public class UpstoRe extends antiDDoSForHost {
     }
 
     /* Constants (limits) */
-    private static final long        FREE_RECONNECTWAIT            = 1 * 60 * 60 * 1000L;
-    private static final long        FREE_RECONNECTWAIT_ADDITIONAL = 60 * 1000l;
+    private static final long        FREE_RECONNECTWAIT            = TimeUnit.HOURS.toMillis(1);
+    private static final long        FREE_RECONNECTWAIT_ADDITIONAL = TimeUnit.MINUTES.toMillis(1);
     private static Map<String, Long> blockedIPsMap                 = new HashMap<String, Long>();
     private static final String      PROPERTY_last_blockedIPsMap   = "UPSTORE_last_blockedIPsMap";
     /* Don't touch the following! */
@@ -124,28 +136,6 @@ public class UpstoRe extends antiDDoSForHost {
 
     private String getFID(final DownloadLink link) {
         return new Regex(link.getPluginPatternMatcher(), this.getSupportedLinks()).getMatch(0);
-    }
-
-    /**
-     * Defines custom browser requirements
-     *
-     * @author raztoki
-     */
-    @Override
-    protected Browser prepBrowser(final Browser prepBr, final String host) {
-        if (!(browserPrepped.containsKey(prepBr) && browserPrepped.get(prepBr) == Boolean.TRUE)) {
-            super.prepBrowser(prepBr, host);
-            setDefaultCookies(prepBr);
-            final String userDefinedUserAgent = PluginJsonConfig.get(UpstoReConfig.class).getCustomUserAgentHeader();
-            if (!StringUtils.isEmpty(userDefinedUserAgent)) {
-                /*
-                 * Must be relatively recent, shouldn't have the "Ubuntu; " part [of Firefox] or free downloads only 15KiB/s instead of
-                 * 75KiB/. RE: https://board.jdownloader.org/showthread.php?t=89506&page=6
-                 */
-                prepBr.getHeaders().put("User-Agent", userDefinedUserAgent);
-            }
-        }
-        return prepBr;
     }
 
     private void setDefaultCookies(final Browser br) {
@@ -174,7 +164,8 @@ public class UpstoRe extends antiDDoSForHost {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, "Invalid fileID");
         }
         this.setBrowserExclusive();
-        getPage(contenturl);
+        setDefaultCookies(br);
+        br.getPage(contenturl);
         if (isOffline1()) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         } else if (!this.br.containsHTML("value=\"" + fid) && !this.br.containsHTML("class=\"features (minus|plus)\"")) {
@@ -245,7 +236,7 @@ public class UpstoRe extends antiDDoSForHost {
                         f.put("h", oldHValue.substring(0, Math.min(10, oldHValue.length())) + h);
                     }
                     sleep(6000, link);
-                    submitForm(f);
+                    br.submitForm(f);
                 }
             }
             handleErrorsHTML(this.br);
@@ -273,7 +264,7 @@ public class UpstoRe extends antiDDoSForHost {
             final int waitFull = Integer.parseInt(waittimeStr);
             int wait = waitFull;
             logger.info("Detected total waittime: " + wait);
-            if (containsHCaptcha(this.br)) {
+            if (AbstractHCaptcha.containsHCaptcha(this.br)) {
                 final CaptchaHelperHostPluginHCaptcha hCaptcha = new CaptchaHelperHostPluginHCaptcha(this, br);
                 final String captchaResponse = hCaptcha.getToken();
                 final int passedTime = (int) ((System.currentTimeMillis() - timeBefore) / 1000);
@@ -281,7 +272,7 @@ public class UpstoRe extends antiDDoSForHost {
                 /* Make sure we wait long enough */
                 wait += 1;
                 if (wait > 0) {
-                    sleep(wait * 1000l, link);
+                    sleep(TimeUnit.SECONDS.toMillis(wait), link);
                 }
                 captchaForm.put("kpw", "spam");
                 captchaForm.put("antispam", "spam");
@@ -292,14 +283,14 @@ public class UpstoRe extends antiDDoSForHost {
                 logger.warning("No captchaForm present at all");
             }
             if (captchaForm != null) {
-                submitForm(captchaForm);
+                br.submitForm(captchaForm);
             }
             if (br.containsHTML("limit for today|several files recently")) {
                 if (currentIP == null) {
                     currentIP = new BalancedWebIPCheck(br.getProxy()).getExternalIP().getIP();
                 }
                 setDownloadStarted(currentIP, link, 0);
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, 3 * 60 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.HOURS.toMillis(3));
             }
             dllink = br.getRegex("<div style=\"margin: 10px auto 20px\" class=\"center\">\\s*<a href=\"(https?://[^<>\"]*?)\"").getMatch(0);
             if (dllink == null) {
@@ -362,7 +353,7 @@ public class UpstoRe extends antiDDoSForHost {
     /** Handles errors which are returned after accessing final downloadurl. */
     private void handleServerErrors(final Browser br) throws PluginException {
         if (br.containsHTML("not found")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'not found'", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'not found'", TimeUnit.MINUTES.toMillis(30));
         }
     }
 
@@ -372,14 +363,14 @@ public class UpstoRe extends antiDDoSForHost {
          * {"errors":["Sorry, download server with your file is temporary unavailable... Try again later or contact support."]}
          */
         if (this.br.containsHTML("Sorry, download server with your file is temporarily unavailable")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", TimeUnit.MINUTES.toMillis(30));
         }
     }
 
     private void handleErrorsHTML(final Browser br) throws Exception {
         final String reconnectWait = br.getRegex("Please wait (\\d+) minutes before downloading next file").getMatch(0);
         if (reconnectWait != null) {
-            final long waitmillis = Long.parseLong(reconnectWait) * 60 * 1000l;
+            final long waitmillis = TimeUnit.MINUTES.toMillis(Long.parseLong(reconnectWait));
             if (currentIP == null) {
                 currentIP = new BalancedWebIPCheck(br.getProxy()).getExternalIP().getIP();
             }
@@ -395,21 +386,21 @@ public class UpstoRe extends antiDDoSForHost {
             throw new PluginException(LinkStatus.ERROR_PREMIUM, PluginException.VALUE_ID_PREMIUM_ONLY);
         } else if (br.containsHTML(">\\s*Server for free downloads is overloaded<")) {
             /* Here some errors that should only happen in free(account) mode: */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Server for free downloads is overloaded'", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Server for free downloads is overloaded'", TimeUnit.MINUTES.toMillis(30));
         } else if (br.containsHTML(">\\s*Server with file not found<")) {
             // Same server error (displayed differently) also exists for premium users
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Server with file not found'", 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Server with file not found'", TimeUnit.HOURS.toMillis(1));
         }
         final String error = br.getRegex("<span class=\"error\"[^>]*>(.*?)</span>").getMatch(0);
         if (error != null) {
             if (error.matches("(?i)No slots for free users in your area at the moment, try again later")) {
                 /* 2021-07-02 */
-                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, error, 10 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, error, TimeUnit.MINUTES.toMillis(10));
             } else if (error.matches("(?i)Under maintenance.*Free downloads are not available at the moment.*")) {
-                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, error, 30 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, error, TimeUnit.MINUTES.toMillis(30));
             } else {
                 /* Unknown error */
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, error, 5 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, error, TimeUnit.MINUTES.toMillis(5));
             }
         }
     }
@@ -417,10 +408,11 @@ public class UpstoRe extends antiDDoSForHost {
     private void login(final Account account, final boolean verifyCookies) throws Exception {
         synchronized (account) {
             br.setCookiesExclusive(true);
+            setDefaultCookies(br);
             final Cookies cookies = account.loadCookies("");
             if (cookies != null) {
                 br.setCookies(cookies);
-                getPage("https://" + this.getHost());
+                br.getPage("https://" + this.getHost());
                 if (!this.isLoggedinHTML(br)) {
                     logger.info("Cookie login failed");
                     br.clearCookies(br.getHost());
@@ -433,8 +425,8 @@ public class UpstoRe extends antiDDoSForHost {
                 }
             }
             logger.info("Full login required");
-            getPage("https://" + this.getHost());
-            getPage("https://" + this.getHost() + "/account/login/");
+            br.getPage("https://" + this.getHost());
+            br.getPage("https://" + this.getHost() + "/account/login/");
             final Form login = br.getFormbyActionRegex(".+/login.*");
             if (login == null) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -446,7 +438,7 @@ public class UpstoRe extends antiDDoSForHost {
                 final String code = getCaptchaCode(cap, this.getDownloadLink());
                 login.put("captcha", Encoding.urlEncode(code));
             }
-            submitForm(login);
+            br.submitForm(login);
             if (br.containsHTML(">\\s*Wrong email or password\\.\\s*<")) {
                 throw new PluginException(LinkStatus.ERROR_PREMIUM, "\r\nInvalid username/password!\r\nUngültiger Benutzername oder ungültiges Passwort!", PluginException.VALUE_ID_PREMIUM_DISABLE);
             } else if (br.containsHTML(regexLoginCaptcha)) {
@@ -502,7 +494,7 @@ public class UpstoRe extends antiDDoSForHost {
         }
         if (result > 0) {
             // expire at the end of the day, not the beginning
-            result = result + (24 * 60 * 60 * 1000l);
+            result = result + TimeUnit.DAYS.toMillis(1);
             final long offset = TimeZone.getDefault().getOffset(result);
             logger.info("Apply Timezone offset:" + offset);
             result += offset;
@@ -515,8 +507,8 @@ public class UpstoRe extends antiDDoSForHost {
         final AccountInfo ai = new AccountInfo();
         this.login(account, true);
         // Make sure that the language is correct
-        getPage((br.getHttpConnection() == null ? "https://" + this.getHost() : "") + "/?lang=en");
-        getPage((br.getHttpConnection() == null ? "https://" + this.getHost() : "") + "/stat/download/?lang=en");
+        br.getPage((br.getHttpConnection() == null ? "https://" + this.getHost() : "") + "/?lang=en");
+        br.getPage((br.getHttpConnection() == null ? "https://" + this.getHost() : "") + "/stat/download/?lang=en");
         // Check for never-ending premium accounts
         if (br.containsHTML("eternal premium")) {
             account.setType(AccountType.LIFETIME);
@@ -527,7 +519,7 @@ public class UpstoRe extends antiDDoSForHost {
                 if (br.containsHTML("unlimited premium")) {
                     ai.setStatus("Unlimited Premium Account");
                 } else {
-                    throw new AccountUnavailableException("Free Accounts of this host are not supported!", 5 * 60 * 1000l);
+                    throw new AccountUnavailableException("Free Accounts of this host are not supported!", TimeUnit.MINUTES.toMillis(5));
                 }
             } else {
                 ai.setValidUntil(validUntil);
@@ -565,7 +557,7 @@ public class UpstoRe extends antiDDoSForHost {
                 ai.setTrafficLeft(0);
                 account.setAccountInfo(ai);
             }
-            throw new AccountUnavailableException("Downloadlimit reached", 5 * 60 * 1000);
+            throw new AccountUnavailableException("Downloadlimit reached", TimeUnit.MINUTES.toMillis(5));
         }
     }
 
@@ -583,13 +575,13 @@ public class UpstoRe extends antiDDoSForHost {
         dl = null;
         br.followConnection();
         checkForErrorNoTrafficLeft(br, account);
-        postPage("/load/premium/", "js=1&hash=" + this.getFID(link));
+        br.postPage("/load/premium/", "js=1&hash=" + this.getFID(link));
         checkForErrorNoTrafficLeft(br, account);
         String dllink = br.getRegex("\"ok\"\\s*:\\s*\"(https?:[^<>\"]*?)\"").getMatch(0);
         if (dllink == null) {
             handleErrorsJson();
             if (!this.isLoggedinHTML(br)) {
-                throw new AccountUnavailableException("Session expired?", 5 * 60 * 1000l);
+                throw new AccountUnavailableException("Session expired?", TimeUnit.MINUTES.toMillis(5));
             }
             logger.warning("Final downloadlink (String is \"dllink\") regex didn't match!");
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);

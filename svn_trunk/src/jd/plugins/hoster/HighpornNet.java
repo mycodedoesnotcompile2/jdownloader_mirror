@@ -20,10 +20,10 @@ import java.math.BigInteger;
 import java.nio.charset.Charset;
 import java.util.Date;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -41,10 +41,11 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.utils.locale.JDL;
 
-@HostPlugin(revision = "$Revision: 54102 $", interfaceVersion = 3, names = { "highporn.net" }, urls = { "highporndecrypted://(.+)" })
-public class HighpornNet extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54312 $", interfaceVersion = 3, names = { "highporn.net" }, urls = { "highporndecrypted://(.+)" })
+public class HighpornNet extends PluginForHost {
     @Override
     public String[] siteSupportedNames() {
         return new String[] { "highporn.net", "tanix.net" };
@@ -161,13 +162,13 @@ public class HighpornNet extends antiDDoSForHost {
     private String requestPlayApiUrl(final String sourceurl, final String videoID) throws Exception {
         if (br.getURL() == null) {
             /* Needed for cookies (e.g. Cloudflare) */
-            getPage(sourceurl);
+            br.getPage(sourceurl);
         }
         final byte[] payload = base58Decode(videoID, PLAYAPI_BASE58_ALPHABET_RESPONSE);
         final Browser brc = br.cloneBrowser();
         brc.getHeaders().put("X-Requested-With", "XMLHttpRequest");
         brc.getHeaders().put("Referer", sourceurl);
-        postPage(brc, "https://" + Browser.getHost(sourceurl) + "/playapi", "data=" + Encoding.urlEncode(base58Encode(payload, PLAYAPI_BASE58_ALPHABET_REQUEST)));
+        brc.postPage("https://" + Browser.getHost(sourceurl) + "/playapi", "data=" + Encoding.urlEncode(base58Encode(payload, PLAYAPI_BASE58_ALPHABET_REQUEST)));
         final Map<String, Object> entries = restoreFromString(brc.getRequest().getHtmlCode(), TypeRef.MAP);
         return decodeUrl((String) entries.get("playurl"), PLAYAPI_BASE58_ALPHABET_RESPONSE);
     }
@@ -203,7 +204,7 @@ public class HighpornNet extends antiDDoSForHost {
             /* Should never happen */
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
-        getPage(url_source);
+        br.getPage(url_source);
         final boolean isPlayApi = link.getBooleanProperty(PROPERTY_PLAYAPI, false);
         if (isPlayApi) {
             /* data-src attributes on this website are encoded or contain previews, not the video URL. */
@@ -254,7 +255,7 @@ public class HighpornNet extends antiDDoSForHost {
                     final Browser br2 = br.cloneBrowser();
                     con = br2.openHeadConnection(dllink);
                     if (!this.looksLikeDownloadableContent(con)) {
-                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown server error", 10 * 60 * 1000l);
+                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown server error", TimeUnit.MINUTES.toMillis(10));
                     }
                     link.setDownloadSize(con.getCompleteContentLength());
                     link.setProperty(PROPERTY_DIRECTLINK, dllink);
@@ -316,14 +317,14 @@ public class HighpornNet extends antiDDoSForHost {
             requestFileInformation(link);
             if (dllink == null && link.getBooleanProperty(PROPERTY_PLAYAPI, false)) {
                 /* javhub.net: The highporn.net fallback (/play.php) does not exist there. */
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Failed to obtain final video URL", 5 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Failed to obtain final video URL", TimeUnit.MINUTES.toMillis(5));
             } else if (dllink == null) {
                 final Browser br = this.br.cloneBrowser();
                 br.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-                postPage(br, "/play.php", "v=" + fid);
+                br.postPage("/play.php", "v=" + fid);
                 handleResponsecodeErrors(br.getHttpConnection().getResponseCode());
                 if (StringUtils.equalsIgnoreCase(br.getRequest().getHtmlCode(), "fail")) {
-                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown server error", 10 * 60 * 1000l);
+                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown server error", TimeUnit.MINUTES.toMillis(10));
                 }
                 dllink = br.toString();
             }
@@ -355,9 +356,9 @@ public class HighpornNet extends antiDDoSForHost {
     private void handleResponsecodeErrors(final int responsecode) throws PluginException {
         switch (responsecode) {
         case 403:
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", TimeUnit.HOURS.toMillis(1));
         case 404:
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", TimeUnit.HOURS.toMillis(1));
         default:
             break;
         }
@@ -375,9 +376,5 @@ public class HighpornNet extends antiDDoSForHost {
          * and need multiple restarts to complete, even with only 1 simultaneous download!
          */
         return 1;
-    }
-
-    public void getPage(final String page) throws Exception {
-        super.getPage(page);
     }
 }

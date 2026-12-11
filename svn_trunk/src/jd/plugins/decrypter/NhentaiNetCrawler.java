@@ -22,7 +22,6 @@ import java.util.Map;
 
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.components.config.NhentaiNetCrawlerConfig;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
@@ -49,7 +48,7 @@ import jd.plugins.hoster.NhentaiNet;
  * @author raztoki
  *
  */
-@DecrypterPlugin(revision = "$Revision: 52820 $", interfaceVersion = 2, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54331 $", interfaceVersion = 2, names = {}, urls = {})
 public class NhentaiNetCrawler extends PluginForDecrypt {
     public NhentaiNetCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -166,7 +165,7 @@ public class NhentaiNetCrawler extends PluginForDecrypt {
             if (br.getHttpConnection().getResponseCode() == 404) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             }
-            antiDDoSForHost.replaceCloudFlareEmailProtection(br);
+            replaceCloudFlareEmailProtection(br);
             try {
                 String json = br.getRegex("JSON\\.parse\\(\"(\\{.*?)\"\\);").getMatch(0);
                 if (json == null) {
@@ -235,6 +234,27 @@ public class NhentaiNetCrawler extends PluginForDecrypt {
         fp.addLinks(ret);
         // fp.setProperty(LinkCrawler.PACKAGE_ALLOW_MERGE, false);
         return ret;
+    }
+
+    /** Replaces the links of Cloudflare's email protection in the current html code with the decoded text. */
+    private static void replaceCloudFlareEmailProtection(final Browser br) {
+        final Request request = br.getRequest();
+        String html = request.getHtmlCode();
+        while (true) {
+            final String emailProtection = new Regex(html, "(<a\\s*href\\s*=\\s*\"/cdn-cgi/l/email-protection\".*?</a>)").getMatch(0);
+            if (emailProtection == null) {
+                break;
+            }
+            final String encoded = new Regex(emailProtection, "data-cfemail\\s*=\\s*\"([a-fA-F0-9]+)\"").getMatch(0);
+            /* The first byte is the XOR key for all following bytes. */
+            final int key = Integer.parseInt(encoded.substring(0, 2), 16);
+            final StringBuilder decoded = new StringBuilder();
+            for (int n = 2; n < encoded.length() - 1; n += 2) {
+                decoded.append((char) (Integer.parseInt(encoded.substring(n, n + 2), 16) ^ key));
+            }
+            html = html.replace(emailProtection, decoded.toString());
+        }
+        request.setHtmlCode(html);
     }
 
     @Override

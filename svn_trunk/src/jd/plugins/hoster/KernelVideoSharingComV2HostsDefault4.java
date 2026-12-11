@@ -15,15 +15,23 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 package jd.plugins.hoster;
 
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
-import jd.PluginWrapper;
-import jd.plugins.HostPlugin;
-
+import org.appwork.utils.Regex;
 import org.jdownloader.plugins.components.config.KVSConfig;
 
-@HostPlugin(revision = "$Revision: 52834 $", interfaceVersion = 3, names = {}, urls = {})
+import jd.PluginWrapper;
+import jd.http.Browser;
+import jd.nutils.encoding.Encoding;
+import jd.plugins.DownloadLink;
+import jd.plugins.HostPlugin;
+import jd.plugins.PluginException;
+
+@HostPlugin(revision = "$Revision: 54336 $", interfaceVersion = 3, names = {}, urls = {})
 public class KernelVideoSharingComV2HostsDefault4 extends KernelVideoSharingComV2 {
     public KernelVideoSharingComV2HostsDefault4(final PluginWrapper wrapper) {
         super(wrapper);
@@ -34,6 +42,31 @@ public class KernelVideoSharingComV2HostsDefault4 extends KernelVideoSharingComV
         ret.add(new String[] { "watcherotic.com" });
         ret.add(new String[] { "pimpbunny.com" });
         return ret;
+    }
+
+    @Override
+    protected String getDllink(DownloadLink link, Browser br) throws PluginException, IOException {
+        final String props[] = br.getRegex("props\\s*=\\s*\"(\\{.*?\\})\"").getColumn(0);
+        for (String prop : props) {
+            if (!prop.contains("initialSource")) {
+                continue;
+            }
+            prop = Encoding.htmlOnlyDecode(prop);
+            final String urls[] = new Regex(prop, "(https:[^\"]*/get_video/[^\"]+)").getColumn(0);
+            if (urls == null) {
+                continue;
+            }
+            final Map<Integer, String> qualityMap = new HashMap<Integer, String>();
+            for (String url : urls) {
+                final String resolution = new Regex(url, "_(\\d+)p").getMatch(0);
+                qualityMap.put(Integer.parseInt(resolution), url);
+            }
+            final String ret = handleQualitySelection(br, link, qualityMap);
+            if (ret != null) {
+                return ret;
+            }
+        }
+        return super.getDllink(link, br);
     }
 
     public static String[] getAnnotationNames() {
@@ -66,7 +99,6 @@ public class KernelVideoSharingComV2HostsDefault4 extends KernelVideoSharingComV
             return null;
         }
         return KVSConfig.class;
-
     }
 
     @Override

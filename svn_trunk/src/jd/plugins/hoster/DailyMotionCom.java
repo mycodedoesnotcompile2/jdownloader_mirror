@@ -25,6 +25,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.storage.TypeRef;
+import org.appwork.utils.StringUtils;
+import org.jdownloader.controlling.ffmpeg.json.StreamInfo;
+import org.jdownloader.downloader.hls.HLSContent;
+import org.jdownloader.downloader.hls.HLSDownloader;
+import org.jdownloader.downloader.hls.M3U8Playlist;
+import org.jdownloader.gui.translate._GUI;
+import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
+import org.jdownloader.plugins.controller.LazyPlugin;
+
 import jd.PluginWrapper;
 import jd.config.ConfigContainer;
 import jd.config.ConfigEntry;
@@ -49,20 +61,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.decrypter.DailyMotionComDecrypter;
 import jd.utils.locale.JDL;
 
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.storage.TypeRef;
-import org.appwork.utils.StringUtils;
-import org.jdownloader.controlling.ffmpeg.json.StreamInfo;
-import org.jdownloader.downloader.hls.HLSContent;
-import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.downloader.hls.M3U8Playlist;
-import org.jdownloader.gui.translate._GUI;
-import org.jdownloader.plugins.components.hls.HlsContainer;
-import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
-import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
-import org.jdownloader.plugins.controller.LazyPlugin;
-
-@HostPlugin(revision = "$Revision: 54028 $", interfaceVersion = 2, names = { "dailymotion.com" }, urls = { "https?://dailymotion\\.com/video/\\w+" })
+@HostPlugin(revision = "$Revision: 54336 $", interfaceVersion = 2, names = { "dailymotion.com" }, urls = { "https?://dailymotion\\.com/video/\\w+" })
 public class DailyMotionCom extends PluginForHost {
     @Override
     public LazyPlugin.FEATURE[] getFeatures() {
@@ -186,7 +185,8 @@ public class DailyMotionCom extends PluginForHost {
     }
 
     /**
-     * Returns height of this item. </br> -1 = Fallback / audio.
+     * Returns height of this item. </br>
+     * -1 = Fallback / audio.
      */
     public static int getQualityHeight(final DownloadLink link) {
         final int height = link.getIntegerProperty(PROPERTY_QUALITY_HEIGHT, -1);
@@ -242,7 +242,6 @@ public class DailyMotionCom extends PluginForHost {
 
     public static void getM3U8(Plugin plugin, Browser br, final String url) throws Exception {
         final class FakeHeader {
-
             private final String pool   = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
             private final Random random = new Random();
 
@@ -351,25 +350,7 @@ public class DailyMotionCom extends PluginForHost {
         if (hlsContainer == null) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
-        final List<M3U8Playlist> m3u8 = hlsContainer.getM3U8(brc.cloneBrowser());
-        if (m3u8.size() != 1) {
-            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-        }
-        final HLSContent hlsContent = new HLSContent(m3u8.get(0));
-        final List<MEDIA> audioMedias = hlsContainer.getMedia(TYPE.AUDIO, hlsContainer.getAudioGroupID());
-        for (MEDIA audioMedia : audioMedias) {
-            final List<M3U8Playlist> audioM3U8 = audioMedia.loadM3U8(brc.cloneBrowser());
-            if (audioM3U8 == null) {
-                continue;
-            } else if (audioM3U8.size() != 1) {
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-            }
-            logger.info("Add media:" + audioMedia);
-            hlsContent.add(audioMedia, audioM3U8.get(0));
-        }
-        final List<HLSContent> hlsContents = new ArrayList<HLSContent>();
-        hlsContents.add(hlsContent);
-        return hlsContents;
+        return HLSContent.load(brc, hlsContainer, hlsContainer.getMedia().toArray(new MEDIA[0]));
     }
 
     public void handleDownload(final DownloadLink link, final Account account) throws Exception {

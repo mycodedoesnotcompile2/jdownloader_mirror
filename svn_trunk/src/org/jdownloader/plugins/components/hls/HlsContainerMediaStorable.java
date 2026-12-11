@@ -10,9 +10,9 @@ import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
 import org.jdownloader.plugins.components.hls.HlsContainer.MEDIAInterface;
 
 public class HlsContainerMediaStorable implements Storable, MEDIAInterface {
-    public static final TypeRef<HlsContainerStorable> TYPE_REF = new TypeRef<HlsContainerStorable>() {
-                                                               };
-    protected String                                  type     = null;
+    public static final TypeRef<HlsContainerMediaStorable> TYPE_REF = new TypeRef<HlsContainerMediaStorable>() {
+                                                                    };
+    protected String                                       type     = null;
 
     public String getType() {
         return type;
@@ -54,10 +54,24 @@ public class HlsContainerMediaStorable implements Storable, MEDIAInterface {
         this.uri = uri;
     }
 
-    protected String       groupID  = null;
-    protected String       language = null;
-    protected String       name     = null;
-    protected String       uri      = null;
+    public boolean _isEmbedded() {
+        return getUri() == null;
+    }
+
+    protected String groupID  = null;
+    protected String language = null;
+    protected String name     = null;
+    protected String uri      = null;
+    protected int    version  = -1;
+
+    public int getVersion() {
+        return version;
+    }
+
+    public void setVersion(int version) {
+        this.version = version;
+    }
+
     protected List<String> characteristics;
 
     public List<String> getCharacteristics() {
@@ -95,6 +109,7 @@ public class HlsContainerMediaStorable implements Storable, MEDIAInterface {
         this.setCharacteristics(media.getCharacteristics());
         final URL url = media._getAbsoluteURL();
         this.setAbsoluteURL(url == null ? null : url.toExternalForm());
+        this.setVersion(media._getVersion());
     }
 
     @Override
@@ -113,5 +128,10 @@ public class HlsContainerMediaStorable implements Storable, MEDIAInterface {
             return null;
         }
         return new URL(url);
+    }
+
+    @Override
+    public int _getVersion() {
+        return version;
     }
 }

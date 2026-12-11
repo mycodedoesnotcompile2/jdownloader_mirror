@@ -6,10 +6,10 @@ import java.io.RandomAccessFile;
 import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import jd.plugins.download.SparseFile;
-
 import org.appwork.utils.Application;
 import org.appwork.utils.IO;
+
+import jd.plugins.download.SparseFile;
 
 public class BytesMappedFile implements FileBytesCacheFlusher {
     public static interface BytesMappedFileCallback {
@@ -90,6 +90,7 @@ public class BytesMappedFile implements FileBytesCacheFlusher {
     public synchronized boolean close(BytesMappedFileCallback callback) throws IOException {
         if (callBacks.remove(callback) && callBacks.size() == 0) {
             try {
+                final RandomAccessFile raf = this.raf;
                 if (raf != null) {
                     try {
                         raf.getChannel().force(true);
@@ -108,6 +109,7 @@ public class BytesMappedFile implements FileBytesCacheFlusher {
 
     @Override
     public synchronized void flushed() {
+        final RandomAccessFile raf = this.raf;
         if (raf != null && flushFlag) {
             try {
                 if (ioException == null) {
@@ -115,7 +117,7 @@ public class BytesMappedFile implements FileBytesCacheFlusher {
                     onFlushed();
                 }
             } catch (IOException e) {
-                if (this.ioException != null) {
+                if (this.ioException == null) {
                     this.ioException = e;
                 }
             } finally {
@@ -129,11 +131,31 @@ public class BytesMappedFile implements FileBytesCacheFlusher {
         }
     }
 
+    public synchronized boolean reset() throws IOException {
+        final RandomAccessFile raf = this.raf;
+        if (raf == null) {
+            return false;
+        }
+        final IOException ioException = this.ioException;
+        if (ioException != null) {
+            throw ioException;
+        }
+        /* truncate first: if this fails, the map still matches the file */
+        try {
+            raf.setLength(0);
+        } catch (IOException e) {
+            throw this.ioException = e;
+        }
+        bytesMap.reset();
+        return true;
+    }
+
     protected void onFlushed() throws IOException {
     }
 
     @Override
     public synchronized void flush(byte[] writeCache, int writeCachePosition, int length, long fileWritePosition) {
+        final RandomAccessFile raf = this.raf;
         if (raf != null && ioException == null) {
             try {
                 final long skippable = bytesMap.skippable(fileWritePosition, length);

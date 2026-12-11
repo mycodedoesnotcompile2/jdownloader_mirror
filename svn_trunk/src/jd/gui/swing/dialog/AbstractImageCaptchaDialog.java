@@ -455,7 +455,7 @@ public abstract class AbstractImageCaptchaDialog<T> extends AbstractCaptchaDialo
         if (closeAction == null) {
             return;
         }
-        focusButton.getActionMap().put("ESCAPE", new AbstractAction() {
+        final Action guardedCloseAction = new AbstractAction() {
             private static final long serialVersionUID = 1L;
 
             @Override
@@ -465,7 +465,16 @@ public abstract class AbstractImageCaptchaDialog<T> extends AbstractCaptchaDialo
                 }
                 closeAction.actionPerformed(e);
             }
-        });
+        };
+        focusButton.getActionMap().put("ESCAPE", guardedCloseAction);
+        /*
+         * We want the dialog to be closable with ESC as long as the user has not entered anything yet, also while the cursor is in the empty
+         * input field. The focus button is the send button, which is disabled as long as the answer is incomplete (e.g. empty text field).
+         * Swing ignores the key bindings of disabled components, so ESC has to be bound to the root pane as well.
+         */
+        final JRootPane rootPane = getDialog().getRootPane();
+        rootPane.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke("ESCAPE"), "captchaEscape");
+        rootPane.getActionMap().put("captchaEscape", guardedCloseAction);
     }
 
     /** True if the user is typing into a text field (a text captcha input): the rotation keys must not be used then. */

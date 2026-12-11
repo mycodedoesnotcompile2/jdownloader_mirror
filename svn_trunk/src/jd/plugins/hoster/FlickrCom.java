@@ -22,6 +22,7 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -37,6 +38,9 @@ import org.appwork.utils.encoding.Base64;
 import org.appwork.utils.encoding.URLEncode;
 import org.appwork.utils.formatter.TimeFormatter;
 import org.appwork.utils.parser.UrlQuery;
+import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
+import org.jdownloader.controlling.filter.CompiledFiletypeFilter.CompiledFiletypeExtension;
+import org.jdownloader.controlling.filter.CompiledFiletypeFilter.FILETYPE;
 import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
@@ -69,7 +73,7 @@ import jd.plugins.download.HashInfo;
 import jd.plugins.download.raf.HTTPDownloader;
 import jd.utils.JDUtilities;
 
-@HostPlugin(revision = "$Revision: 54297 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
+@HostPlugin(revision = "$Revision: 54328 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
 public class FlickrCom extends PluginForHost {
     public FlickrCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -152,6 +156,7 @@ public class FlickrCom extends PluginForHost {
     public static final String    PROPERTY_ACCOUNT_CSRF                    = "csrf";
     public static final String    PROPERTY_ACCOUNT_USERNAME_INTERNAL       = "username_internal";
     protected static final String PROPERTY_IMAGE_ORIGINAL_DOWNLOAD         = "image_original_download";
+    protected static final String PROPERTY_CONTENT_DISPOSITION_FILENAME    = "content-disposition-filename";
 
     @Override
     public void init() {
@@ -305,6 +310,9 @@ public class FlickrCom extends PluginForHost {
             this.handleConnectionErrors(br, dl.getConnection());
             link.setProperty(getDirecturlProperty(link), downloadURL);
             link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.TRUE);
+            /* The original can have another file extension (e.g. png) than the previously used directurl -> Update filename. */
+            setServerFilenameProperty(link, dl.getConnection());
+            setFilename(this, link);
             return true;
         } catch (final PluginException e) {
             if (e.getLinkStatus() == LinkStatus.ERROR_IP_BLOCKED) {
@@ -383,11 +391,14 @@ public class FlickrCom extends PluginForHost {
         } else {
             directurl = getStoredDirecturl(link);
         }
-        setFilename(this, link);
-        if (!StringUtils.isEmpty(directurl) && !isDownload && link.getVerifiedFileSize() <= 0) {
-            if (!tryOriginalDownload(link, directurl)) {
-                checkDirecturl(link, directurl);
+        try {
+            if (!StringUtils.isEmpty(directurl) && !isDownload && link.getVerifiedFileSize() <= 0) {
+                if (!tryOriginalDownload(link, directurl)) {
+                    checkDirecturl(link, directurl);
+                }
             }
+        } finally {
+            setFilename(this, link);
         }
         return AvailableStatus.TRUE;
     }
@@ -395,9 +406,14 @@ public class FlickrCom extends PluginForHost {
     /** Sets filename according to user preferences. */
     public static void setFilename(Plugin plugin, final DownloadLink link) throws ParseException {
         if (userPrefersServerFilenames() && !isVideo(link)) {
+            final String headerFileName = link.getStringProperty(PROPERTY_CONTENT_DISPOSITION_FILENAME);
+            if (headerFileName != null) {
+                link.setFinalFileName(headerFileName);
+                return;
+            }
             final String directurl = getStoredDirecturl(link);
             final String filenameURL = Plugin.extractFileNameFromURL(directurl);
-            if (filenameURL != null) {
+            if (filenameURL != null && !isScriptFilename(filenameURL)) {
                 link.setFinalFileName(filenameURL);
                 return;
             }
@@ -929,6 +945,21 @@ public class FlickrCom extends PluginForHost {
         return decodedValue.trim();
     }
 
+    /** Returns true for filenames like "photo_download.gne" which are just the name of the server script and not of the file. */
+    private static boolean isScriptFilename(final String filename) {
+        return StringUtils.endsWithCaseInsensitive(filename, ".gne");
+    }
+
+    /** Stores the filename given by the server or removes a previously stored one if the server did not provide a usable filename. */
+    private void setServerFilenameProperty(final DownloadLink link, final URLConnectionAdapter con) {
+        final String filename = getFileNameFromConnection(con);
+        if (filename == null || isScriptFilename(filename)) {
+            link.removeProperty(PROPERTY_CONTENT_DISPOSITION_FILENAME);
+        } else {
+            link.setProperty(PROPERTY_CONTENT_DISPOSITION_FILENAME, filename);
+        }
+    }
+
     /**
      * Opens a connection to the given directurl and sets filesize/hash information. </br>
      * Returns true if the directurl is valid. </br>
@@ -940,10 +971,20 @@ public class FlickrCom extends PluginForHost {
         try {
             final Browser brc = br.cloneBrowser();
             brc.setFollowRedirects(true);
-            con = brc.openGetConnection(directurl);
+            con = brc.openHeadConnection(directurl);
+            if (!this.looksLikeDownloadableContent(con)) {
+                /*
+                 * A HEAD response has no body but handleConnectionErrors needs it to detect e.g. IP bans or outdated signatures -> Repeat
+                 * as GET request.
+                 */
+                logger.info("HEAD request returned no downloadable content (response code " + con.getResponseCode() + ") --> Fallback to GET request: " + directurl);
+                con.disconnect();
+                con = brc.openGetConnection(directurl);
+            }
             this.handleConnectionErrors(brc, con);
             final HashInfo hash = HTTPDownloader.getHashInfoFromHeaders(getLogger(), con);
             link.setHashInfo(hash);
+            setServerFilenameProperty(link, con);
             if (con.getCompleteContentLength() > 0) {
                 if (con.isContentDecoded()) {
                     link.setDownloadSize(con.getCompleteContentLength());
@@ -959,7 +1000,7 @@ public class FlickrCom extends PluginForHost {
             }
             throw e;
         } finally {
-            /* con is null if openGetConnection threw an Exception. */
+            /* con is null if opening the first connection threw an Exception. */
             if (con != null) {
                 con.disconnect();
             }
@@ -1201,11 +1242,17 @@ public class FlickrCom extends PluginForHost {
         formattedFilename = formattedFilename.replace("*date*", formattedDate);
         formattedFilename = formattedFilename.replace("*date_taken*", formattedDateTaken);
         formattedFilename = formattedFilename.replace("*media*", link.getStringProperty(PROPERTY_MEDIA_TYPE, customStringForEmptyTags));
-        final String url = getStoredDirecturl(link);
-        /* Important: Check for /photo_download.gne otherwise getFileNameExtensionFromURL will return .gne as extension */
-        String extension = (url != null && !StringUtils.containsIgnoreCase(url, "/photo_download.gne")) ? getFileNameExtensionFromURL(url) : null;
+        String extension = getFileNameExtensionFromString(link.getStringProperty(PROPERTY_CONTENT_DISPOSITION_FILENAME));
         if (StringUtils.isEmpty(extension)) {
-            extension = link.getStringProperty(PROPERTY_EXT, defaultPhotoExt);
+            final String url = getStoredDirecturl(link);
+            /* Important: Check for /photo_download.gne otherwise getFileNameExtensionFromURL will return .gne as extension */
+            final String extensionFromURL = getFileNameExtensionFromURL(url, null);
+            final CompiledFiletypeExtension fileTypeExtension = CompiledFiletypeFilter.getExtensionsFilterInterface(extensionFromURL);
+            if (fileTypeExtension != null && EnumSet.of(FILETYPE.IMAGE, FILETYPE.VIDEO).contains(fileTypeExtension.getFILETYPE())) {
+                extension = extensionFromURL;
+            } else {
+                extension = link.getStringProperty(PROPERTY_EXT, defaultPhotoExt);
+            }
         }
         String title = link.getStringProperty(PROPERTY_TITLE, customStringForEmptyTags);
         if (StringUtils.endsWithCaseInsensitive(title, extension)) {
@@ -1563,6 +1610,8 @@ public class FlickrCom extends PluginForHost {
         /* Allow upper code to change to a different preferred quality whenever user resets DownloadLink. */
         link.removeProperty(PROPERTY_QUALITY);
         link.removeProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD);
+        /* Belongs to the directurl of the previously used quality. */
+        link.removeProperty(PROPERTY_CONTENT_DISPOSITION_FILENAME);
     }
 
     @Override

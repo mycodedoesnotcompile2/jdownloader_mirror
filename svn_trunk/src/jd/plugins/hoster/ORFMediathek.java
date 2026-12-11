@@ -16,11 +16,19 @@
 package jd.plugins.hoster;
 
 import java.text.DecimalFormat;
-import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.TimeZone;
+
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.utils.StringUtils;
+import org.jdownloader.downloader.hls.HLSContent;
+import org.jdownloader.downloader.hls.HLSDownloader;
+import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
+import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
 import jd.config.ConfigContainer;
@@ -42,17 +50,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.decrypter.OrfAt;
 
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.utils.StringUtils;
-import org.jdownloader.downloader.hls.HLSContent;
-import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.downloader.hls.M3U8Playlist;
-import org.jdownloader.plugins.components.hls.HlsContainer;
-import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
-import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
-import org.jdownloader.plugins.controller.LazyPlugin;
-
-@HostPlugin(revision = "$Revision: 54028 $", interfaceVersion = 3, names = { "orf.at" }, urls = { "" })
+@HostPlugin(revision = "$Revision: 54336 $", interfaceVersion = 3, names = { "orf.at" }, urls = { "" })
 public class ORFMediathek extends PluginForHost {
     private static final String TYPE_AUDIO                                                 = "(?i)https?://ooe\\.orf\\.at/radio/stories/(\\d+)/";
     /* Variables related to plugin settings */
@@ -316,7 +314,8 @@ public class ORFMediathek extends PluginForHost {
         }
         if (System.currentTimeMillis() - link.getLongProperty(PROPERTY_AGE_RESTRICTED_LAST_RECRAWL_TIMESTAMP, 0) < 30 * 60 * 1000) {
             /**
-             * Recrawl has just happened and we were still unable to download the item :( </br> This should never happen!
+             * Recrawl has just happened and we were still unable to download the item :( </br>
+             * This should never happen!
              */
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Jugendschutz-Recrawl fehlgeschlagen Grund 1", 10 * 60 * 1000l);
         }
@@ -431,11 +430,6 @@ public class ORFMediathek extends PluginForHost {
             if (selected == null) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, "Failed to find selected quality");
             }
-            final List<M3U8Playlist> m3u8 = selected.getM3U8(brc.cloneBrowser());
-            if (m3u8.size() != 1) {
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-            }
-            final HLSContent hlsContent = new HLSContent(m3u8.get(0));
             /*
              * Find audio track; important: 2026-07-15: Atm our system can only handle one audio track, adding multiple audio tracks will
              * lead to error "Segment X not loaded" right before download completion.
@@ -454,18 +448,7 @@ public class ORFMediathek extends PluginForHost {
             }
             final boolean wantsAudiodeskription = getPluginConfig().getIntegerProperty(SETTING_SELECTED_AUDIO_TRACK, SETTING_SELECTED_AUDIO_TRACK_default) == 1;
             final MEDIA selectedAudioMedia = wantsAudiodeskription && audiodeskriptionAudioMedia != null ? audiodeskriptionAudioMedia : defaultAudioMedia;
-            if (selectedAudioMedia != null) {
-                final List<M3U8Playlist> audioM3U8 = selectedAudioMedia.loadM3U8(brc.cloneBrowser());
-                if (audioM3U8 == null) {
-                    logger.info("Failed to load selected audio track: " + selectedAudioMedia);
-                } else if (audioM3U8.size() != 1) {
-                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-                }
-                logger.info("Add media:" + selectedAudioMedia);
-                hlsContent.add(selectedAudioMedia, audioM3U8.get(0));
-            }
-            final List<HLSContent> hlsContents = new ArrayList<HLSContent>();
-            hlsContents.add(hlsContent);
+            final List<HLSContent> hlsContents = HLSContent.load(this.br.cloneBrowser(), selected, selectedAudioMedia);
             dl = new HLSDownloader(link, brc, hlsContents);
             dl.startDownload();
         } else if (isHLSSingleStream(link)) {

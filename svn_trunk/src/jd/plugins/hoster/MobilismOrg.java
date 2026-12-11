@@ -20,10 +20,12 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
+import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.formatter.TimeFormatter;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -40,10 +42,12 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.MultiHosterManagement;
+import jd.plugins.components.UserAgents;
 
-@HostPlugin(revision = "$Revision: 50303 $", interfaceVersion = 3, names = { "mobilism.org" }, urls = { "" })
-public class MobilismOrg extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54312 $", interfaceVersion = 3, names = { "mobilism.org" }, urls = { "" })
+public class MobilismOrg extends PluginForHost {
     /* Tags: Script vinaget.us */
     private static final String          WEBSITE_BASE        = "https://mblservices.org";
     private static final String          NORESUME            = "mobilismorg_NORESUME";
@@ -63,18 +67,18 @@ public class MobilismOrg extends antiDDoSForHost {
         return "https://forum.mobilism.org/";
     }
 
-    @Override
-    protected Browser prepBrowser(final Browser prepBr, final String host) {
-        if (!(browserPrepped.containsKey(prepBr) && browserPrepped.get(prepBr) == Boolean.TRUE)) {
-            super.prepBrowser(prepBr, host);
-            prepBr.addAllowedResponseCodes(new int[] { 401 });
-        }
-        return prepBr;
-    }
+    private static AtomicReference<String> USER_AGENT = new AtomicReference<String>();
 
     @Override
-    protected boolean useRUA() {
-        return true;
+    public Browser createNewBrowserInstance() {
+        final Browser br = super.createNewBrowserInstance();
+        if (USER_AGENT.get() == null) {
+            /* Keep the same User-Agent for all instances because login sessions can be bound to it. */
+            USER_AGENT.compareAndSet(null, UserAgents.stringUserAgent());
+        }
+        br.getHeaders().put(HTTPConstants.HEADER_REQUEST_USER_AGENT, USER_AGENT.get());
+        br.addAllowedResponseCodes(new int[] { 401 });
+        return br;
     }
 
     @Override
@@ -113,7 +117,7 @@ public class MobilismOrg extends antiDDoSForHost {
             throw new PluginException(LinkStatus.ERROR_RETRY);
         } else if (!this.looksLikeDownloadableContent(dl.getConnection())) {
             br.followConnection(true);
-            mhm.handleErrorGeneric(account, link, "unknowndlerror", 10, 5 * 60 * 1000l);
+            mhm.handleErrorGeneric(account, link, "unknowndlerror", 10, TimeUnit.MINUTES.toMillis(5));
         }
         link.setProperty(this.getHost() + "directlink", dl.getConnection().getURL().toString());
         this.dl.startDownload();
@@ -134,14 +138,14 @@ public class MobilismOrg extends antiDDoSForHost {
             /* request creation of downloadlink */
             login(account, true);
             br.setFollowRedirects(true);
-            getPage(WEBSITE_BASE + "/amember/downloader/downloader/app/bindex3.php?dl=" + Encoding.urlEncode(link.getDefaultPlugin().buildExternalDownloadURL(link, this)));
+            br.getPage(WEBSITE_BASE + "/amember/downloader/downloader/app/bindex3.php?dl=" + Encoding.urlEncode(link.getDefaultPlugin().buildExternalDownloadURL(link, this)));
             final String regex_dllink = "(https?://[^\"]+/downloader/app/files/[^\"]+)\"";
             dllink = br.getRegex(regex_dllink).getMatch(0);
             if (dllink == null) {
                 dllink = br.getRegex("Download: <a href=\"([^<>\"]+)\"").getMatch(0);
             }
             if (dllink == null) {
-                mhm.handleErrorGeneric(account, link, "Failed to find final downloadurl", 10, 5 * 60 * 1000l);
+                mhm.handleErrorGeneric(account, link, "Failed to find final downloadurl", 10, TimeUnit.MINUTES.toMillis(5));
             }
             /* TODO: Check if this is still required */
             // final Form d3 = br.getFormbyActionRegex(".*/amember/downloader/downloader/app/bindex3\\.php.*");
@@ -210,7 +214,7 @@ public class MobilismOrg extends antiDDoSForHost {
         final AccountInfo ai = new AccountInfo();
         login(account, true);
         if (!br.getURL().contains("/amember/member")) {
-            this.getPage("/amember/member");
+            br.getPage("/amember/member");
         }
         if (br.getURL().contains("/amember/no-access/") && br.containsHTML("<title>Access Denied</title>")) {
             throw new PluginException(LinkStatus.ERROR_PREMIUM, "\r\nUnsupported account type", PluginException.VALUE_ID_PREMIUM_DISABLE);
@@ -225,7 +229,7 @@ public class MobilismOrg extends antiDDoSForHost {
         if (supportedHosts != null) {
             supported.addAll(Arrays.asList(supportedHosts));
         }
-        getPage("https://forum." + this.getHost() + "/filehosts.xml");
+        br.getPage("https://forum." + this.getHost() + "/filehosts.xml");
         supportedHosts = br.getRegex("host url=\"([A-Za-z0-9\\-\\.]+)\"").getColumn(0);
         if (supportedHosts != null) {
             supported.addAll(Arrays.asList(supportedHosts));
@@ -264,7 +268,7 @@ public class MobilismOrg extends antiDDoSForHost {
                 }
             }
             logger.info("Performing full login");
-            getPage(WEBSITE_BASE + "/amember/login");
+            br.getPage(WEBSITE_BASE + "/amember/login");
             final Form login = br.getFormbyProperty("name", "login");
             if (login == null) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -274,7 +278,7 @@ public class MobilismOrg extends antiDDoSForHost {
             /* json with these, html and standard redirect without! */
             br.getHeaders().put("Accept", "*/*");
             br.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-            submitForm(login);
+            br.submitForm(login);
             br.getHeaders().put("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
             br.getHeaders().put("X-Requested-With", null);
             /* E.g. successful response: {"ok":true,"url":"\/amember\/member"} */
@@ -300,7 +304,7 @@ public class MobilismOrg extends antiDDoSForHost {
             logger.info("Processing login2...");
             login2.put("username", Encoding.urlEncode(account.getUser()));
             login2.put("password", Encoding.urlEncode(account.getPass()));
-            this.submitForm(login2);
+            br.submitForm(login2);
             if (br.containsHTML(">\\s*The username or password is incorrect")) {
                 /* Do not throw exception here although downloads will very likely fail... */
                 logger.warning("Login2 seems to have failed");

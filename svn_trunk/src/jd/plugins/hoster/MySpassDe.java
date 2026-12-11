@@ -27,8 +27,10 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
+import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
+import org.jdownloader.downloader.hls.HLSContent;
 import org.jdownloader.downloader.hls.HLSDownloader;
 import org.jdownloader.plugins.components.hls.HlsContainer;
 import org.jdownloader.plugins.controller.LazyPlugin;
@@ -47,20 +49,20 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 53803 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54324 $", interfaceVersion = 3, names = {}, urls = {})
 public class MySpassDe extends PluginForHost {
     public MySpassDe(PluginWrapper wrapper) {
         super(wrapper);
         setConfigElements();
     }
 
-    private String                               dllink                  = null;
-    private static AtomicReference<String>       token                   = new AtomicReference<String>(null);
-    private static AtomicReference<String>       cdn                     = new AtomicReference<String>(null);
-    private static AtomicLong                    timestampTokenRefreshed = new AtomicLong(0);
-    private static AtomicLong                    timestampCDNRefreshed   = new AtomicLong(0);
-    private static final Pattern                 PATH_OLD                = Pattern.compile("/player\\?video=(\\d+)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern                 PATH_NEW                = Pattern.compile("/player/.*?([a-z0-9-]+)/(\\d+)(\\?|$)", Pattern.CASE_INSENSITIVE); // 2025-04-10
+    private String                         dllink                  = null;
+    private static AtomicReference<String> token                   = new AtomicReference<String>(null);
+    private static AtomicReference<String> cdn                     = new AtomicReference<String>(null);
+    private static AtomicLong              timestampTokenRefreshed = new AtomicLong(0);
+    private static AtomicLong              timestampCDNRefreshed   = new AtomicLong(0);
+    private static final Pattern           PATH_OLD                = Pattern.compile("/player\\?video=(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern           PATH_NEW                = Pattern.compile("/player/.*?([a-z0-9-]+)/(\\d+)(\\?|$)", Pattern.CASE_INSENSITIVE); // 2025-04-10
 
     @Override
     public LazyPlugin.FEATURE[] getFeatures() {
@@ -179,6 +181,12 @@ public class MySpassDe extends PluginForHost {
                     brc.getPage(jsurl);
                     if (freshCDN == null) {
                         freshCDN = brc.getRegex("uri:\\s*`(https?://[^/,]*?)\\$").getMatch(0);
+                        if (freshCDN == null) {
+                            freshCDN = brc.getRegex("d\\s*=\\s*`(https?://[^/,\\$`]+)").getMatch(0);
+                        }
+                        if (freshCDN == null) {
+                            freshCDN = brc.getRegex("contentUrl\\s*:\\s*`(https?://[^/,\\$`]+)").getMatch(0);
+                        }
                     }
                     if (freshToken == null) {
                         freshToken = brc.getRegex("Bearer ([a-f0-9]{256})").getMatch(0);
@@ -268,28 +276,26 @@ public class MySpassDe extends PluginForHost {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
         if (dllink.contains(".m3u8")) {
+            checkFFmpeg(link, "Download a HLS Stream");
             br.getPage(dllink);
-            final String url_hls;
             if (br.containsHTML("#EXT-X-PLAYLIST-TYPE:VOD")) {
                 /* Single HLS stream */
-                url_hls = br.getURL();
+                dl = new HLSDownloader(link, br, br.getURL());
             } else {
                 final HlsContainer hlsbest = HlsContainer.findBestVideoByBandwidth(HlsContainer.getHlsQualities(this.br));
-                url_hls = hlsbest.getStreamURL();
+                final List<HLSContent> hlsContent = HLSContent.load(br, hlsbest);
+                dl = new HLSDownloader(link, br, hlsContent);
             }
-            checkFFmpeg(link, "Download a HLS Stream");
-            dl = new HLSDownloader(link, br, url_hls);
-            dl.startDownload();
         } else {
             /* 2017-02-04: Without the Range Header we'll be limited to ~100 KB/s */
             link.setProperty(DirectHTTP.PROPERTY_ServerComaptibleForByteRangeRequest, true);
             br.getHeaders().put(OPEN_RANGE_REQUEST);
             /* Workaround for old downloadcore bug that can lead to incomplete files */
-            br.getHeaders().put("Accept-Encoding", "identity");
+            br.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "identity");
             dl = jd.plugins.BrowserAdapter.openDownload(br, link, dllink, false, 1);
             handleConnectionErrors(br, dl.getConnection());
-            dl.startDownload();
         }
+        dl.startDownload();
     }
 
     private void setConfigElements() {

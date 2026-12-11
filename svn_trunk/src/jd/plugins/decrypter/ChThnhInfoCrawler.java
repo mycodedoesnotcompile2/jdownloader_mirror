@@ -20,7 +20,6 @@ import java.util.ArrayList;
 
 import jd.PluginWrapper;
 import jd.controlling.ProgressController;
-import jd.http.Browser;
 import jd.nutils.encoding.Encoding;
 import jd.parser.html.HTMLSearch;
 import jd.plugins.CryptedLink;
@@ -31,13 +30,11 @@ import jd.plugins.LinkStatus;
 import jd.plugins.Plugin;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
-import jd.plugins.PluginForHost;
 import jd.plugins.hoster.DirectHTTP;
-import jd.utils.JDUtilities;
 
 import org.appwork.utils.formatter.SizeFormatter;
 
-@DecrypterPlugin(revision = "$Revision: 49242 $", interfaceVersion = 2, names = { "chauthanh.info" }, urls = { "https?://[\\w\\.]*?chauthanh\\.info/(animeDownload/anime/.*?|\\w+/view/[^/]+)\\.html" })
+@DecrypterPlugin(revision = "$Revision: 54312 $", interfaceVersion = 2, names = { "chauthanh.info" }, urls = { "https?://[\\w\\.]*?chauthanh\\.info/(animeDownload/anime/.*?|\\w+/view/[^/]+)\\.html" })
 public class ChThnhInfoCrawler extends PluginForDecrypt {
     public ChThnhInfoCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -49,7 +46,7 @@ public class ChThnhInfoCrawler extends PluginForDecrypt {
         final ArrayList<DownloadLink> ret = new ArrayList<DownloadLink>();
         String addedurl = param.getCryptedUrl().replaceFirst("http://", "https://");
         br.setFollowRedirects(true);
-        getPage(addedurl);
+        br.getPage(addedurl);
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         } else if (br.containsHTML("(?i)>\\s*Licensed, no download available\\s*<")) {
@@ -133,26 +130,5 @@ public class ChThnhInfoCrawler extends PluginForDecrypt {
     @Override
     public boolean hasCaptcha(CryptedLink link, jd.plugins.Account acc) {
         return false;
-    }
-
-    private PluginForHost plugin = null;
-
-    private void getPage(final String parameter) throws Exception {
-        getPage(br, parameter);
-    }
-
-    private void getPage(final Browser br, final String parameter) throws Exception {
-        loadPlugin();
-        ((jd.plugins.hoster.ChThnhInfo) plugin).setBrowser(br);
-        ((jd.plugins.hoster.ChThnhInfo) plugin).getPage(parameter);
-    }
-
-    public void loadPlugin() {
-        if (plugin == null) {
-            plugin = JDUtilities.getPluginForHost("chauthanh.info");
-            if (plugin == null) {
-                throw new IllegalStateException(getHost() + " hoster plugin not found!");
-            }
-        }
     }
 }

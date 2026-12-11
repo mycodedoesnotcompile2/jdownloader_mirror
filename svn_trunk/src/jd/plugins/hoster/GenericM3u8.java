@@ -28,8 +28,10 @@ import org.jdownloader.downloader.hls.HLSDownloader;
 import org.jdownloader.downloader.hls.HLSPluginBrowser;
 import org.jdownloader.downloader.hls.M3U8Playlist;
 import org.jdownloader.plugins.components.config.GenericM3u8DecrypterConfig;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
 import org.jdownloader.plugins.components.hls.HlsContainer.StreamCodec;
-import org.jdownloader.plugins.config.PluginJsonConfig;
+import org.jdownloader.plugins.components.hls.HlsContainerMediaStorable;
+import org.jdownloader.plugins.components.hls.HlsContainerStorable;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -44,7 +46,7 @@ import jd.plugins.Plugin;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54238 $", interfaceVersion = 3, names = { "M3u8" }, urls = { "m3u8s?://.+" })
+@HostPlugin(revision = "$Revision: 54324 $", interfaceVersion = 3, names = { "M3u8" }, urls = { "m3u8s?://.+" })
 public class GenericM3u8 extends PluginForHost {
     public static final String  PRESET_NAME_PROPERTY               = "preSetName";
     private static final String DEPRECATED_NAME_PROPERTY           = "deprecatedName";
@@ -56,9 +58,6 @@ public class GenericM3u8 extends PluginForHost {
     public static final String  PROPERTY_M3U8_CODECS               = "m3u8_codecs";
     public static final String  PROPERTY_FFMPEG_CODECS             = "ffmpeg_codecs";
     public static final String  PROPERTY_M3U8_NAME                 = "m3u8_name";
-    public static final String  PROPERTY_M3U8_AUDIO_GROUP          = "m3u8_audio_group";
-    public static final String  PROPERTY_M3U8_AUDIO_LNG            = "m3u8_audio_lng";
-    public static final String  PROPERTY_M3U8_AUDIO_NAME           = "m3u8_audio_name";
     public static final String  PROPERTY_DURATION_ESTIMATED_MILLIS = "duration_estimated_millis";
     public static final String  PROPERTY_CUSTOM_HOST               = "PROPERTY_CUSTOM_HOST";
 
@@ -233,7 +232,7 @@ public class GenericM3u8 extends PluginForHost {
         }
         String assumedFileExtension = null;
         final String codecsString = link.getStringProperty(PROPERTY_M3U8_CODECS, link.getStringProperty(PROPERTY_FFMPEG_CODECS, null));
-        String audioq = null;
+        String audioCodec = null;
         boolean hasVideoCodec = false;
         boolean hasAudioCodec = false;
         if (codecsString != null) {
@@ -248,8 +247,8 @@ public class GenericM3u8 extends PluginForHost {
                         break;
                     case AUDIO:
                         hasAudioCodec = true;
-                        if (audioq == null) {
-                            audioq = streamCodec.getCodec().getCodecName();
+                        if (audioCodec == null) {
+                            audioCodec = streamCodec.getCodec().getCodecName();
                         }
                         if (assumedFileExtension == null) {
                             assumedFileExtension = streamCodec.getCodec().getDefaultExtension();
@@ -271,34 +270,81 @@ public class GenericM3u8 extends PluginForHost {
             }
             details.append(videoHeight).append("p");
         }
-        if (audioq != null) {
-            if (details.length() > 0) {
-                details.append("_");
-            }
-            details.append(audioq);
-        }
-        final String audioLng = link.getStringProperty(PROPERTY_M3U8_AUDIO_LNG);
-        if (StringUtils.isNotEmpty(audioLng)) {
-            if (details.length() > 0) {
-                details.append("_");
-            }
-            details.append(audioLng);
-        }
-        final String audioName = link.getStringProperty(PROPERTY_M3U8_AUDIO_NAME);
-        if (StringUtils.isNotEmpty(audioName)) {
-            if (details.length() > 0) {
-                if (StringUtils.isNotEmpty(audioLng)) {
-                    details.append("-");
-                } else {
-                    details.append("_");
+        final HlsContainerStorable linkContainer = HlsContainerStorable.restoreFrom(link);
+        audio: {
+            final StringBuilder audioDetails = new StringBuilder();
+            if (linkContainer != null) {
+                for (HlsContainerMediaStorable media : linkContainer.getMedia(TYPE.AUDIO, linkContainer.getAudioGroup())) {
+                    final String audioLng = media.getLanguage();
+                    if (StringUtils.isNotEmpty(audioLng)) {
+                        if (audioDetails.length() > 0) {
+                            audioDetails.append("_");
+                        }
+                        audioDetails.append(audioLng);
+                    }
+                    final String audioName = media.getName();
+                    if (StringUtils.isNotEmpty(audioName)) {
+                        if (audioDetails.length() > 0) {
+                            if (StringUtils.isNotEmpty(audioLng)) {
+                                audioDetails.append("-");
+                            } else {
+                                audioDetails.append("_");
+                            }
+                        }
+                        audioDetails.append(audioName);
+                    }
                 }
             }
-            details.append(audioName);
+            if (audioDetails.length() > 0) {
+                if (details.length() > 0) {
+                    details.append("_");
+                }
+                details.append("audio=");
+                if (audioCodec != null) {
+                    details.append(audioCodec).append("_");
+                }
+                details.append(audioDetails);
+            } else if (audioCodec != null) {
+                if (details.length() > 0) {
+                    details.append("_");
+                }
+                details.append(audioCodec);
+            }
+        }
+        subtitle: if (linkContainer != null) {
+            final StringBuilder subtitleDetails = new StringBuilder();
+            for (HlsContainerMediaStorable media : linkContainer.getMedia(TYPE.SUBTITLES, linkContainer.getSubtitlesGroup())) {
+                final String subtitleLng = media.getLanguage();
+                if (StringUtils.isNotEmpty(subtitleLng)) {
+                    if (subtitleDetails.length() > 0) {
+                        subtitleDetails.append("_");
+                    }
+                    subtitleDetails.append(subtitleLng);
+                }
+                final String subtitleName = media.getName();
+                if (StringUtils.isNotEmpty(subtitleName)) {
+                    if (subtitleDetails.length() > 0) {
+                        if (StringUtils.isNotEmpty(subtitleLng)) {
+                            subtitleDetails.append("-");
+                        } else {
+                            subtitleDetails.append("_");
+                        }
+                    }
+                    subtitleDetails.append(subtitleName);
+                }
+            }
+            if (subtitleDetails.length() > 0) {
+                if (details.length() > 0) {
+                    details.append("_");
+                }
+                details.append("sub=");
+                details.append(subtitleDetails);
+            }
         }
         if (details.length() > 0) {
             name += " (" + details + ")";
         }
-        if (bandwidth > 0 && ((videoHeight <= 0 && audioq == null) || PluginJsonConfig.get(GenericM3u8DecrypterConfig.class).isAddBandwidthValueToFilenames())) {
+        if (bandwidth > 0 && ((videoHeight <= 0 && audioCodec == null) || plugin.get(GenericM3u8DecrypterConfig.class).isAddBandwidthValueToFilenames())) {
             name += "_bw_" + bandwidth;
         }
         if (assumedFileExtension == null) {

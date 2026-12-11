@@ -18,7 +18,6 @@ package jd.plugins.download.raf;
 import java.awt.Color;
 import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
@@ -31,6 +30,22 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.storage.config.JsonConfig;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.formatter.TimeFormatter;
+import org.appwork.utils.logging2.LogInterface;
+import org.appwork.utils.logging2.LogSource;
+import org.appwork.utils.net.HTTPHeader;
+import org.appwork.utils.net.httpconnection.HTTPConnectionUtils;
+import org.appwork.utils.os.CrossSystem;
+import org.jdownloader.plugins.DownloadPluginProgress;
+import org.jdownloader.plugins.SkipReason;
+import org.jdownloader.plugins.SkipReasonException;
+import org.jdownloader.settings.GeneralSettings;
+import org.jdownloader.translate._JDT;
+import org.jdownloader.updatev2.InternetConnectionSettings;
 
 import jd.controlling.downloadcontroller.DiskSpaceReservation;
 import jd.controlling.downloadcontroller.DownloadSession;
@@ -55,22 +70,6 @@ import jd.plugins.download.HashResult;
 import jd.plugins.download.raf.BytesMappedFile.BytesMappedFileCallback;
 import jd.plugins.download.raf.FileBytesMap.FileBytesMapView;
 import jd.plugins.download.raf.HTTPChunk.ERROR;
-
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.storage.config.JsonConfig;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.formatter.TimeFormatter;
-import org.appwork.utils.logging2.LogInterface;
-import org.appwork.utils.logging2.LogSource;
-import org.appwork.utils.net.HTTPHeader;
-import org.appwork.utils.net.httpconnection.HTTPConnectionUtils;
-import org.appwork.utils.os.CrossSystem;
-import org.jdownloader.plugins.DownloadPluginProgress;
-import org.jdownloader.plugins.SkipReason;
-import org.jdownloader.plugins.SkipReasonException;
-import org.jdownloader.settings.GeneralSettings;
-import org.jdownloader.translate._JDT;
-import org.jdownloader.updatev2.InternetConnectionSettings;
 
 public class HTTPDownloader extends DownloadInterface implements FileBytesCacheFlusher, BytesMappedFileCallback {
     public static enum STATEFLAG {
@@ -465,7 +464,7 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
      * @return
      * @throws IOException
      */
-    protected URLConnectionAdapter openConnection(Boolean requestRangeIfPossible) throws IOException {
+    protected URLConnectionAdapter openConnection(Boolean requestRangeIfPossible) throws IOException, PluginException {
         final boolean tryRangeRequest = tryRangeRequest() && !Boolean.FALSE.equals(requestRangeIfPossible);
         final List<ChunkRange> unMarkedAreas = chunkStrategy.getUnMarkedAreas();
         final long verifiedFileSize = downloadable.getVerifiedFileSize();
@@ -500,6 +499,9 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
                 initialRequest = browser.getRequest();
             }
             if (connection.getRequest().getLocation() != null) {
+                if (followRedirect) {
+                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                }
                 return connection;
             }
             if (connection.getResponseCode() == 200 || connection.getResponseCode() == 206) {
@@ -514,7 +516,7 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
             }
             return connection;
         } else {
-            HTTPHeader removed;
+            final HTTPHeader removed;
             if ((removed = initialRequest.getHeaders().remove(HTTPConstants.HEADER_REQUEST_RANGE)) != null) {
                 logger.info("Override Header:" + removed);
             }
@@ -913,15 +915,11 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
                 final long compareSize = fileBytesMap.getFinalSize();
                 final long expectedSize = contentLength >= 0 ? contentLength : verifiedFileSize;
                 if (fileBytesMap.getMarkedBytes() > 0 && expectedSize >= 0 && fileBytesMap.getSize() > expectedSize) {
-                    /* The remote file changed (e.g. got replaced by a smaller one): the old partial data is useless, restart from scratch */
+                    /*
+                     * The remote file changed (e.g. got replaced by a smaller one): the old partial data is useless, restart from scratch
+                     */
                     logger.warning("sizeMissmatch of BytesMappedFile(" + fileBytesMap.getSize() + ") and expected size(" + expectedSize + "): reset BytesMappedFile");
-                    fileBytesMap.reset();
-                    final RandomAccessFile partFileRaf = new RandomAccessFile(outputPartFile, "rw");
-                    try {
-                        partFileRaf.setLength(0);
-                    } finally {
-                        partFileRaf.close();
-                    }
+                    lockedBytesMappedFile.reset();
                     BytesMappedFileManager.getInstance().write(lockedBytesMappedFile);
                 }
                 if (fileBytesMap.getMarkedBytes() > 0) {

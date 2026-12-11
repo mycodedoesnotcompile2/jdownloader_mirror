@@ -89,7 +89,7 @@ if (description != null) {
 
 ## Shared Plugin State (Cross-Instance Variables)
 
-**Scope:** this rule applies **only to plugin classes** — a class that *is* a plugin or *extends* a plugin class (`PluginForHost` / `PluginForDecrypt`, or a base that extends one, e.g. `antiDDoSForHost`, `UseNet`). It does **not** apply to:
+**Scope:** this rule applies **only to plugin classes** — a class that *is* a plugin or *extends* a plugin class (`PluginForHost` / `PluginForDecrypt`, or a base that extends one, e.g. `XFileSharingProBasic`, `UseNet`). It does **not** apply to:
 
 - core/framework classes in `jd.plugins.*` that are not plugins (e.g. `DownloadLink`, `LinkInfo`, `DownloadInterface`) — they are loaded by the normal class loader, so their `static` fields are already shared and stay `static final`;
 - helper or UI classes that merely *reference* or *use* a plugin but neither are a plugin nor extend a plugin class (e.g. a `jd.plugins.components.*` `AbstractToolBarAction`) — the same applies, keep `static final`.

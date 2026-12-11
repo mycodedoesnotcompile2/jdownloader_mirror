@@ -36,11 +36,9 @@ import jd.plugins.FilePackage;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
-import jd.plugins.PluginForHost;
 import jd.plugins.hoster.DirectHTTP;
-import jd.utils.JDUtilities;
 
-@DecrypterPlugin(revision = "$Revision: 54102 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54312 $", interfaceVersion = 3, names = {}, urls = {})
 public class HighpornNetCrawler extends PluginForDecrypt {
     public HighpornNetCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -107,7 +105,7 @@ public class HighpornNetCrawler extends PluginForDecrypt {
         final ArrayList<DownloadLink> ret = new ArrayList<DownloadLink>();
         final String contenturl = param.getCryptedUrl().replaceFirst("(?i)www\\.", "");
         final String videoid = new Regex(contenturl, this.getSupportedLinks()).getMatch(0);
-        getPage(contenturl);
+        br.getPage(contenturl);
         if (!this.canHandle(br.getURL())) {
             logger.info("Redirect to external website: " + br.getURL());
             ret.add(this.createDownloadlink(br.getURL()));
@@ -226,12 +224,6 @@ public class HighpornNetCrawler extends PluginForDecrypt {
         }
         fp.addLinks(ret);
         return ret;
-    }
-
-    private void getPage(final String parameter) throws Exception {
-        final PluginForHost plugin = JDUtilities.getPluginForHost("highporn.net");
-        plugin.setBrowser(br);
-        ((jd.plugins.hoster.HighpornNet) plugin).getPage(parameter);
     }
 
     public static boolean isOffline(final Browser br) {

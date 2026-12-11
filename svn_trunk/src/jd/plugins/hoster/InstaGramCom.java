@@ -62,7 +62,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.decrypter.InstaGramComDecrypter;
 
-@HostPlugin(revision = "$Revision: 54192 $", interfaceVersion = 4, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54315 $", interfaceVersion = 4, names = {}, urls = {})
 @PluginDependencies(dependencies = { InstaGramComDecrypter.class })
 public class InstaGramCom extends PluginForHost {
     @SuppressWarnings("deprecation")
@@ -621,11 +621,16 @@ public class InstaGramCom extends PluginForHost {
         return true;
     }
 
+    /** Returns true if given URL is the login page e.g. because Instagram redirected an anonymous visitor to it. */
+    public static boolean isLoginRequired(final String url) {
+        return StringUtils.containsIgnoreCase(url, "/accounts/login");
+    }
+
     public static void checkErrors(Plugin plugin, final Browser br) throws PluginException, AccountInvalidException {
         /* Old trait */
         // if (br.getURL().matches("https?://[^/]+/accounts/login/\\?next=.*")) {
         /* New trait 2020-11-26 */
-        if (br.getURL() != null && br.getURL().matches("https?://[^/]+/accounts/login.*")) {
+        if (isLoginRequired(br.getURL())) {
             throw new AccountRequiredException();
         } else if (br.getURL() != null && br.getURL().matches("https?://[^/]+/challenge/.*")) {
             handleLoginChallenge(plugin, br);

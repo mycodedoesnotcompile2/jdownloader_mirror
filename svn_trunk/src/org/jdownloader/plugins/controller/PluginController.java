@@ -57,9 +57,7 @@ public abstract class PluginController<T extends Plugin> {
     static {
         IGNORELIST.add("YoutubeDashConfigPanel");
         IGNORELIST.add("YoutubeHelper");
-        IGNORELIST.add("K2SApi");
-        IGNORELIST.add("antiDDoSForHost");
-    }
+        IGNORELIST.add("K2SApi");    }
 
     protected static byte[] getFileHashBytes(InputStream is, final MessageDigest md, final byte[] mdCache) throws IOException {
         try {

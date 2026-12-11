@@ -314,7 +314,14 @@ public class CompiledFiletypeFilter {
         TTXT, // MPEG-4 Timed Text
         TTML, // Timed Text Markup Language
         SMI, // SAMI
-        VTT, // WebVTT
+        VTT {
+            private final Pattern pattern = Pattern.compile("(?i)text/vtt");
+
+            @Override
+            public int matchesMimeType(String mimeType) {
+                return CompiledFiletypeFilter.matchesMimeType(pattern, mimeType);
+            }
+        }, // WebVTT
         SUB;// VobSub
 
         private final Pattern  pattern;

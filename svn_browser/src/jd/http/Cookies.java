@@ -34,6 +34,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import jd.http.Cookie.ImportCookie;
@@ -399,8 +400,62 @@ public class Cookies {
     }
 
     /**
+     * One cookie of the "Netscape HTTP Cookie File" format: domain, includeSubdomains, path, secure, expiry, name and value, separated by
+     * tabs. A record ends at a line break or at the spaces in front of the next record, because single line input fields (e.g. password
+     * fields) replace line breaks with spaces.
+     */
+    private static final Pattern NETSCAPE_COOKIE = Pattern.compile("(?<!\\S)(?:#HttpOnly_)?([^\\s#]+)\t(TRUE|FALSE)\t(/[^\t\r\n]*)\t(TRUE|FALSE)\t(\\d{1,15})\t([^\t\r\n]+)\t([^\t\r\n]*?)(?=[\t ]*(?:[\r\n]|$)| +(?:#HttpOnly_)?[^\\s#]+\t(?:TRUE|FALSE)\t)");
+
+    /**
+     * Parses cookies in "Netscape HTTP Cookie File" format, e.g. exported via browser addon 'Cookie-Editor':
+     * https://github.com/Moustachauve/cookie-editor
+     *
+     * @return null if the given string does not contain any cookie in this format
+     */
+    private static Cookies parseCookiesFromNetscapeString(final String str) {
+        final Cookies ret = new Cookies();
+        final Matcher matcher = NETSCAPE_COOKIE.matcher(str);
+        while (matcher.find()) {
+            final String domain = matcher.group(1);
+            final String value = matcher.group(7);
+            if (StringUtils.isEmpty(value)) {
+                continue;
+            }
+            final ImportCookie cookie = new ImportCookie();
+            cookie.setPath(matcher.group(3));
+            cookie.setDomain(domain);
+            cookie.setHost(domain);
+            cookie.setKey(matcher.group(6));
+            cookie.setValue(value);
+            final boolean secure = "TRUE".equals(matcher.group(4));
+            cookie.setSecure(secure);
+            if (secure) {
+                cookie.setProtocol(Cookie.SECURE_HTTPS);
+            }
+            final boolean hostOnly = "FALSE".equals(matcher.group(2));
+            if (hostOnly && domain.startsWith(".")) {
+                DebugMode.debugger();
+            }
+            cookie.setHostOnly(hostOnly);
+            /* Expiry is given in seconds, 0 means session cookie. */
+            final long expiry = Long.parseLong(matcher.group(5));
+            cookie.setExpireDate(expiry > 0 ? expiry * 1000l : -1);
+            if (!cookie.isValid()) {
+                LogV3.warning("Invalid cookie:" + cookie);
+                continue;
+            }
+            ret.add(cookie);
+        }
+        if (ret.isEmpty()) {
+            return null;
+        } else {
+            return ret;
+        }
+    }
+
+    /**
      * Parses exported cookies from other applications. 2020-04-30: So far supported formats: Chrome/Opera addon editthiscookie.com ||
-     * Firefox: FlagThisCookie: https://github.com/jrie/flagCookies
+     * Firefox: FlagThisCookie: https://github.com/jrie/flagCookies || Netscape HTTP Cookie File
      */
     public static Cookies parseCookiesFromJsonString(final String str, final LogInterface logger) {
         return Cookies.parseCookiesFromObject(str, logger);
@@ -425,9 +480,9 @@ public class Cookies {
             }
         }
         if (input instanceof String) {
-            final String jsonStr = input.toString();
-            if (jsonStr == null || !jsonStr.matches("(?s)^\\s*\\{.*\\}\\s*$") && !jsonStr.matches("(?s)^\\s*\\[.*\\]\\s*$")) {
-                return null;
+            final String jsonStr = (String) input;
+            if (!jsonStr.matches("(?s)^\\s*\\{.*\\}\\s*$") && !jsonStr.matches("(?s)^\\s*\\[.*\\]\\s*$")) {
+                return parseCookiesFromNetscapeString(jsonStr);
             }
             try {
                 input = JSonStorage.restoreFromString(jsonStr, TypeRef.OBJECT);
@@ -438,6 +493,8 @@ public class Cookies {
                 }
                 return null;
             }
+        } else if (input instanceof CharSequence) {
+            return parseCookiesFromObject(input.toString(), logger, customParser);
         }
         final class BooleanHelper {
             Boolean convert(Object value) {
@@ -895,8 +952,8 @@ public class Cookies {
         }
         if (url != null) {
             /*
-             * Only sort if an url is given, BEST_MATCH_COMPARATOR (custom cookie first, longest path, hostOnly, longest domain) is about the
-             * cookie that would be sent to this url. Without url the result keeps the insertion order, so get(key) may return a server
+             * Only sort if an url is given, BEST_MATCH_COMPARATOR (custom cookie first, longest path, hostOnly, longest domain) is about
+             * the cookie that would be sent to this url. Without url the result keeps the insertion order, so get(key) may return a server
              * cookie even if a custom/manual cookie with the same key exists.
              */
             Collections.sort(ret, BEST_MATCH_COMPARATOR);

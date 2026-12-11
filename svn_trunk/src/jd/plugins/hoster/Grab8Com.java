@@ -19,17 +19,20 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
+import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.SizeFormatter;
 import org.appwork.utils.formatter.TimeFormatter;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -38,6 +41,7 @@ import jd.config.ConfigEntry;
 import jd.config.Property;
 import jd.controlling.AccountController;
 import jd.http.Browser;
+import jd.http.Cookie;
 import jd.http.URLConnectionAdapter;
 import jd.nutils.encoding.Encoding;
 import jd.parser.Regex;
@@ -52,8 +56,10 @@ import jd.plugins.LinkStatus;
 import jd.plugins.MultiHostHost;
 import jd.plugins.MultiHostHost.MultihosterHostStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 import jd.plugins.components.MultiHosterManagement;
 import jd.plugins.components.PluginJSonUtils;
+import jd.plugins.components.UserAgents;
 import jd.utils.locale.JDL;
 
 /**
@@ -62,8 +68,8 @@ import jd.utils.locale.JDL;
  * @author raztoki
  *
  */
-@HostPlugin(revision = "$Revision: 50772 $", interfaceVersion = 3, names = { "grab8.com", "prem.link" }, urls = { "https?://(?:\\w+\\.)?grab8.com/dl\\.php\\?id=(\\d+)", "https?://(?:\\w+\\.)?prem.link/dl\\.php\\?id=(\\d+)" })
-public class Grab8Com extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54312 $", interfaceVersion = 3, names = { "grab8.com", "prem.link" }, urls = { "https?://(?:\\w+\\.)?grab8.com/dl\\.php\\?id=(\\d+)", "https?://(?:\\w+\\.)?prem.link/dl\\.php\\?id=(\\d+)" })
+public class Grab8Com extends PluginForHost {
     private static final String          CLEAR_DOWNLOAD_HISTORY         = "CLEAR_DOWNLOAD_HISTORY";
     private final boolean                default_clear_download_history = false;
     /* Connection limits */
@@ -81,31 +87,27 @@ public class Grab8Com extends antiDDoSForHost {
         setConfigElements();
     }
 
+    private static AtomicReference<String> USER_AGENT = new AtomicReference<String>();
+
     @Override
     public Browser createNewBrowserInstance() {
         final Browser br = super.createNewBrowserInstance();
         br.setFollowRedirects(true);
+        if (USER_AGENT.get() == null) {
+            /* Keep the same User-Agent for all instances because login sessions can be bound to it. */
+            USER_AGENT.compareAndSet(null, UserAgents.stringUserAgent());
+        }
+        br.getHeaders().put(HTTPConstants.HEADER_REQUEST_USER_AGENT, USER_AGENT.get());
+        br.setConnectTimeout((int) TimeUnit.MINUTES.toMillis(3));
+        br.setReadTimeout((int) TimeUnit.MINUTES.toMillis(3));
+        /* 524: Origin web server timed out, handled in login. */
+        br.setAllowedResponseCodes(524);
         return br;
     }
 
     @Override
     public String getAGBLink() {
         return "https://" + getHost() + "/";
-    }
-
-    @Override
-    protected boolean useRUA() {
-        return true;
-    }
-
-    @Override
-    protected Browser prepBrowser(final Browser prepBr, final String host) {
-        if (!(browserPrepped.containsKey(prepBr) && browserPrepped.get(prepBr) == Boolean.TRUE)) {
-            super.prepBrowser(prepBr, host);
-            prepBr.setConnectTimeout(180 * 1000);
-            prepBr.setReadTimeout(180 * 1000);
-        }
-        return prepBr;
     }
 
     @Override
@@ -138,7 +140,7 @@ public class Grab8Com extends antiDDoSForHost {
         login(account, true, false);
         URLConnectionAdapter con = null;
         try {
-            con = openAntiDDoSRequestConnection(br, br.createHeadRequest(link.getDownloadURL()));
+            con = br.openRequestConnection(br.createHeadRequest(link.getDownloadURL()));
             if (con.isContentDisposition() && con.isOK()) {
                 link.setName(getFileNameFromConnection(con));
                 if (con.isContentDecoded()) {
@@ -197,7 +199,7 @@ public class Grab8Com extends antiDDoSForHost {
         final String url = link.getDefaultPlugin().buildExternalDownloadURL(link, this);
         String dllink = checkDirectLink(link, account.getHoster() + "directlink");
         if (dllink == null) {
-            getPage("https://" + getHost() + "/");
+            getPageChecked(br, "https://" + getHost() + "/");
             postAPISafe("/ajax/action.php", "action=getlink&link=" + Encoding.urlEncode(url));
             dllink = PluginJSonUtils.getJsonValue(ajax, "linkdown");
             if (isTransload()) {
@@ -208,9 +210,9 @@ public class Grab8Com extends antiDDoSForHost {
                 if ("captcha".equalsIgnoreCase(PluginJSonUtils.getJsonValue(ajax, "status"))) {
                     // {"status":"captcha","message":"","cid":17021,"src":"http:\/\/p7.grab8.com\/new\/images\/depfile.com_captcha.png?rand=4137","server":"http:\/\/p7.grab8.com\/new\/","link":"https:\/\/depfile.com\/uid","runtime":3.5580089092255}
                     // the multihoster is trying to pass the captcha back to this user.... we don't want a bar of that
-                    mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "captcha", 10, 5 * 60 * 1000l);
+                    mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "captcha", 10, TimeUnit.MINUTES.toMillis(5));
                 } else {
-                    mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "dllinknull", 50, 2 * 60 * 1000l);
+                    mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "dllinknull", 50, TimeUnit.MINUTES.toMillis(2));
                 }
             }
         }
@@ -252,7 +254,7 @@ public class Grab8Com extends antiDDoSForHost {
             // seems to be same host as what's used for download and tstatus requests.
             final String server = PluginJSonUtils.getJson(ajax, "server");
             if (transloadUrl == null || key == null) {
-                mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "transload1_unknown_failure", 50, 2 * 60 * 1000l);
+                mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "transload1_unknown_failure", 50, TimeUnit.MINUTES.toMillis(2));
             }
             // some counter
             int counter = 1;
@@ -285,7 +287,7 @@ public class Grab8Com extends antiDDoSForHost {
             // some uid/hash
             final String key = PluginJSonUtils.getJson(ajax, "key");
             if (key == null) {
-                mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "transload2_unknown_failure", 50, 2 * 60 * 1000l);
+                mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "transload2_unknown_failure", 50, TimeUnit.MINUTES.toMillis(2));
             }
             // some counter
             int counter = 1;
@@ -295,7 +297,7 @@ public class Grab8Com extends antiDDoSForHost {
                 sleep(waitInt, downloadLink);
                 // either the link is done, or it's not... no feeedback from what I can tell.
                 dllink = getDllinkFromAccount(key);
-                if (!inValidate(dllink)) {
+                if (!StringUtils.isEmpty(dllink)) {
                     return dllink;
                 }
                 logger.info("Transloading Wait: " + (waitInt / 1000l) + " seconds wait, " + ((++counter * waitInt) / 1000l) + " Total seconds waited @ Unknown % complete");
@@ -314,29 +316,29 @@ public class Grab8Com extends antiDDoSForHost {
 
     private String getDllinkFromAccount(final String key) throws Exception {
         final Browser br = this.br.cloneBrowser();
-        getPage(br, "/account");
+        getPageChecked(br, "/account");
         String filter = br.getRegex("<a [^>]*\\W+class=(?:'|\")linkfile-" + key + "[^>]+>").getMatch(-1);
         if (filter == null) {
             filter = br.getRegex("<a [^>]*\\W+data-key=(?:'|\")" + key + "\\1[^>]+>").getMatch(-1);
         }
         if (filter == null) {
-            mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "filter_null", 50, 2 * 60 * 1000l);
+            mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "filter_null", 50, TimeUnit.MINUTES.toMillis(2));
         }
         final String dllink = new Regex(filter, "href=('|\")((?!#).*?)\\1").getMatch(1);
-        if (!inValidate(dllink)) {
+        if (!StringUtils.isEmpty(dllink)) {
             return dllink;
         }
         // error handling can be within table (lame)
         filter = br.getRegex("<tr>\\s*<td align=\"center\">.*?" + Pattern.quote(filter) + ".*?</tr>").getMatch(-1);
         if (filter == null) {
-            mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "filter_null_2", 50, 2 * 60 * 1000l);
+            mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "filter_null_2", 50, TimeUnit.MINUTES.toMillis(2));
         }
         // user account or multihoster account? we will assume account.
         if (new Regex(filter, "filesize bigger than left traffic").matches()) {
             // delete the file??
-            mhm.putError(currAcc, currDownloadLink, 1 * 60 * 60 * 1000l, "No daily traffic left for this host");
+            mhm.putError(currAcc, currDownloadLink, TimeUnit.HOURS.toMillis(1), "No daily traffic left for this host");
         } else if (new Regex(filter, "<span class=\"text-danger\">").matches()) {
-            mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "getdllinkfromaccount_unknown_failure", 50, 2 * 60 * 1000l);
+            mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "getdllinkfromaccount_unknown_failure", 50, TimeUnit.MINUTES.toMillis(2));
         }
         return null;
     }
@@ -356,11 +358,11 @@ public class Grab8Com extends antiDDoSForHost {
                     if (br.getURL().endsWith("/404")) {
                         throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
                     }
-                    mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "unknowndlerror", 50, 2 * 60 * 1000l);
+                    mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "unknowndlerror", 50, TimeUnit.MINUTES.toMillis(2));
                 }
                 br.followConnection();
                 handleErrors(br);
-                mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "unknowndlerror", 50, 2 * 60 * 1000l);
+                mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "unknowndlerror", 50, TimeUnit.MINUTES.toMillis(2));
             }
             try {
                 if (this.dl.startDownload()) {
@@ -397,7 +399,7 @@ public class Grab8Com extends antiDDoSForHost {
         try {
             final Browser del = br.cloneBrowser();
             loadCookies(account, del);
-            getPage(del, "https://" + getHost() + "/account");
+            getPageChecked(del, "https://" + getHost() + "/account");
             String md5 = null;
             // find the md5checksum
             final String[] results = br.getRegex("<a id=\"link-[a-f0-9]{32}.*?></a>").getColumn(-1);
@@ -485,8 +487,8 @@ public class Grab8Com extends antiDDoSForHost {
                 return currAcc.getAccountInfo();
             } else if (cachedLogin && loadCookies(account, br)) {
                 try {
-                    getPage(br, "https://" + getHost() + "/");
-                    getPage(br, "https://" + getHost() + "/account");
+                    getPageChecked(br, "https://" + getHost() + "/");
+                    getPageChecked(br, "https://" + getHost() + "/account");
                     if (br.getHttpConnection().getResponseCode() == 524) {
                         // The connection to the origin web server was made, but the origin web server timed out before responding.
                         // <title>grab8.com | 524: A timeout occurred</title>
@@ -502,7 +504,7 @@ public class Grab8Com extends antiDDoSForHost {
             }
             if (needFreshLogin) {
                 account.clearCookies("");
-                getPage(br, "https://" + getHost() + "/");
+                getPageChecked(br, "https://" + getHost() + "/");
                 // find the form
                 final Form login = br.getFormByInputFieldKeyValue("username", null);
                 if (login == null) {
@@ -549,7 +551,7 @@ public class Grab8Com extends antiDDoSForHost {
                     }
                 }
                 // following ensures account is premium still, and expire time/hosts are set.
-                getPage(br, "https://" + getHost() + "/account");
+                getPageChecked(br, "https://" + getHost() + "/account");
             }
             if (br.containsHTML("You are currently a FREE User")) {
                 // this code is when user adds prem.link account to grab8 it will give you this error message. It's not that free
@@ -574,7 +576,7 @@ public class Grab8Com extends antiDDoSForHost {
                 account.setType(AccountType.FREE);
             }
             // get hostmap from /hosts, this shows if host is available to free mode and if its up and down...
-            getPage(br, "/hosts");
+            getPageChecked(br, "/hosts");
             final List<MultiHostHost> supportedhosts = new ArrayList<MultiHostHost>();
             final String[] tableRow = br.getRegex("<tr>\\s*<(?:!--<)?td>.*?</tr>").getColumn(-1);
             freeAccount = account.getType() == AccountType.FREE;
@@ -601,7 +603,11 @@ public class Grab8Com extends antiDDoSForHost {
             ai.setMultiHostSupportV2(this, supportedhosts);
             account.setProperty("name", Encoding.urlEncode(currAcc.getUser()));
             account.setProperty("pass", Encoding.urlEncode(currAcc.getPass()));
-            account.setProperty("cookies", fetchCookies(br, getHost()));
+            final HashMap<String, String> cookies = new HashMap<String, String>();
+            for (final Cookie cookie : br.getCookies(getHost()).getCookies()) {
+                cookies.put(cookie.getKey(), cookie.getValue());
+            }
+            account.setProperty("cookies", cookies);
             // load cookies to this.br
             loadCookies(account, this.br);
             return ai;
@@ -673,7 +679,7 @@ public class Grab8Com extends antiDDoSForHost {
         ajax = br.cloneBrowser();
         ajax.getHeaders().put("Accept", "application/json, text/javascript, */*; q=0.01");
         ajax.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-        getPage(ajax, url);
+        getPageChecked(ajax, url);
         handleErrors(ajax);
     }
 
@@ -685,7 +691,7 @@ public class Grab8Com extends antiDDoSForHost {
         ajax = br.cloneBrowser();
         ajax.getHeaders().put("Accept", "application/json, text/javascript, */*; q=0.01");
         ajax.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-        postPage(ajax, accesslink, postdata);
+        ajax.postPage(accesslink, postdata);
         handleErrors(ajax);
     }
 
@@ -693,15 +699,14 @@ public class Grab8Com extends antiDDoSForHost {
         ajax = br.cloneBrowser();
         ajax.getHeaders().put("Accept", "application/json, text/javascript, */*; q=0.01");
         ajax.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-        submitForm(ajax, form);
+        ajax.submitForm(form);
         handleErrors(ajax);
     }
 
-    @Override
-    protected void getPage(Browser ibr, String page) throws Exception {
-        super.getPage(ibr, page);
+    private void getPageChecked(final Browser ibr, final String page) throws Exception {
+        ibr.getPage(page);
         if (ibr.getRedirectLocation() != null) {
-            if (!Browser.getHost(br.getRedirectLocation()).equals(this.getHost())) {
+            if (!Browser.getHost(ibr.getRedirectLocation()).equals(this.getHost())) {
                 // problem
                 logger.warning("problem with hoster redirecting to another domain");
                 throw new PluginException(LinkStatus.ERROR_FATAL);
@@ -722,7 +727,7 @@ public class Grab8Com extends antiDDoSForHost {
                 throw new PluginException(LinkStatus.ERROR_CAPTCHA);
             } else if (StringUtils.containsIgnoreCase(error, "No premium account working")) {
                 logger.warning("'No premium account working' --> Host is temporarily disabled");
-                mhm.putError(this.currAcc, this.currDownloadLink, 1 * 60 * 60 * 1000l, "No premium account working");
+                mhm.putError(this.currAcc, this.currDownloadLink, TimeUnit.HOURS.toMillis(1), "No premium account working");
             } else if (StringUtils.containsIgnoreCase(error, "username or password is incorrect") || StringUtils.containsIgnoreCase(error, "Username or Password is invalid")) {
                 /* Invalid logindata */
                 if ("de".equalsIgnoreCase(System.getProperty("user.language"))) {
@@ -734,17 +739,17 @@ public class Grab8Com extends antiDDoSForHost {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             } else if (StringUtils.containsIgnoreCase(error, "the daily download limit of")) {
                 logger.warning("Exceeded daily limit of host");
-                mhm.putError(this.currAcc, this.currDownloadLink, 1 * 60 * 60 * 1000l, "Daily download limit reached");
+                mhm.putError(this.currAcc, this.currDownloadLink, TimeUnit.HOURS.toMillis(1), "Daily download limit reached");
             } else if (StringUtils.containsIgnoreCase(error, "Host limit of")) {
                 final String time = new Regex(error, "\\((.*?) remaining to get next link").getMatch(0);
                 if (time != null) {
                     mhm.putError(this.currAcc, this.currDownloadLink, parseTime(time), "Host limit reached");
                 }
                 logger.warning("Handling broken!");
-                mhm.putError(this.currAcc, this.currDownloadLink, 20 * 60 * 1000l, "Host limit reached");
+                mhm.putError(this.currAcc, this.currDownloadLink, TimeUnit.MINUTES.toMillis(20), "Host limit reached");
             } else if (StringUtils.containsIgnoreCase(error, "Error generating link") || StringUtils.containsIgnoreCase(error, "Get link download error")) {
                 logger.warning("'Get link' error");
-                mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "getlinkerror", 10, 2 * 60 * 1000l);
+                mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "getlinkerror", 10, TimeUnit.MINUTES.toMillis(2));
             } else if (StringUtils.equalsIgnoreCase(error, "Login to generate link")) {
                 logger.warning("apparently cookies are no longer valid");
                 currAcc.setProperty("cookies", Property.NULL);
@@ -752,7 +757,7 @@ public class Grab8Com extends antiDDoSForHost {
             } else {
                 /* Unknown error */
                 logger.warning("Unknown API error");
-                mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "unknownAPIerror", 50, 2 * 60 * 1000l);
+                mhm.handleErrorGeneric(this.currAcc, this.currDownloadLink, "unknownAPIerror", 50, TimeUnit.MINUTES.toMillis(2));
             }
         }
     }
@@ -767,22 +772,22 @@ public class Grab8Com extends antiDDoSForHost {
         String tmpmin = new Regex(time, "(\\d+)\\s+minutes?").getMatch(0);
         String tmpsec = new Regex(time, "(\\d+)\\s+seconds?").getMatch(0);
         long years = 0, days = 0, hours = 0, minutes = 0, seconds = 0;
-        if (!inValidate(tmpYears)) {
+        if (!StringUtils.isEmpty(tmpYears)) {
             years = Integer.parseInt(tmpYears);
         }
-        if (!inValidate(tmpdays)) {
+        if (!StringUtils.isEmpty(tmpdays)) {
             days = Integer.parseInt(tmpdays);
         }
-        if (!inValidate(tmphrs)) {
+        if (!StringUtils.isEmpty(tmphrs)) {
             hours = Integer.parseInt(tmphrs);
         }
-        if (!inValidate(tmpmin)) {
+        if (!StringUtils.isEmpty(tmpmin)) {
             minutes = Integer.parseInt(tmpmin);
         }
-        if (!inValidate(tmpsec)) {
+        if (!StringUtils.isEmpty(tmpsec)) {
             seconds = Integer.parseInt(tmpsec);
         }
-        final long expires = ((years * 86400000 * 365) + (days * 86400000) + (hours * 3600000) + (minutes * 60000) + (seconds * 1000));
+        final long expires = TimeUnit.DAYS.toMillis(years * 365 + days) + TimeUnit.HOURS.toMillis(hours) + TimeUnit.MINUTES.toMillis(minutes) + TimeUnit.SECONDS.toMillis(seconds);
         return expires;
     }
 

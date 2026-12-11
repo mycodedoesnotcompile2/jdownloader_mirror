@@ -20,13 +20,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 
 import jd.PluginWrapper;
 import jd.http.Browser;
@@ -47,9 +47,10 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 53220 $", interfaceVersion = 2, names = {}, urls = {})
-public class LiveMixTapesCom extends antiDDoSForHost {
+@HostPlugin(revision = "$Revision: 54312 $", interfaceVersion = 2, names = {}, urls = {})
+public class LiveMixTapesCom extends PluginForHost {
     private static final String               TYPE_REDIRECTLINK             = "https?://(www\\.)?livemixtap\\.es/[a-z0-9]+";
     private static final String               TYPE_DIRECTLINK               = "https?://club\\.livemixtapes\\.com/play/\\d+";
     private static final String               TYPE_ALBUM                    = "https?://(?:www\\.)?livemixtapes\\.com/download/\\d+.*?";
@@ -126,15 +127,13 @@ public class LiveMixTapesCom extends antiDDoSForHost {
     }
 
     @Override
-    protected Browser prepBrowser(final Browser prepBr, final String host) {
-        if ((browserPrepped.containsKey(prepBr) && browserPrepped.get(prepBr) == Boolean.TRUE)) {
-            return prepBr;
-        }
-        loadAntiCaptchaCookies(prepBr, host);
-        prepBr.getHeaders().put("Accept-Encoding", "gzip, deflate, br");
-        prepBr.getHeaders().put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.61 Safari/537.36");
-        prepBr.setFollowRedirects(true);
-        return super.prepBrowser(prepBr, host);
+    public Browser createNewBrowserInstance() {
+        final Browser br = super.createNewBrowserInstance();
+        loadAntiCaptchaCookies(br, getHost());
+        br.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "gzip, deflate, br");
+        br.getHeaders().put(HTTPConstants.HEADER_REQUEST_USER_AGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.61 Safari/537.36");
+        br.setFollowRedirects(true);
+        return br;
     }
 
     protected void loadAntiCaptchaCookies(final Browser prepBr, final String host) {
@@ -196,7 +195,7 @@ public class LiveMixTapesCom extends antiDDoSForHost {
                 }
             }
         } else {
-            getPage(link.getPluginPatternMatcher());
+            br.getPage(link.getPluginPatternMatcher());
             if (isUserVerifyNeeded() && !isDownload) {
                 logger.info("Cannot do linkcheck because of antiddos captcha");
                 return AvailableStatus.UNCHECKABLE;
@@ -239,7 +238,7 @@ public class LiveMixTapesCom extends antiDDoSForHost {
                 if (isAccountRequired()) {
                     if (account != null) {
                         /* Should never happen */
-                        throw new AccountUnavailableException("Session expired?", 2 * 60 * 1000l);
+                        throw new AccountUnavailableException("Session expired?", TimeUnit.MINUTES.toMillis(2));
                     } else {
                         throw new AccountRequiredException();
                     }

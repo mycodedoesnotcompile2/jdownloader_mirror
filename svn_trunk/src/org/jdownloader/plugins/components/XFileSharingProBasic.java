@@ -53,12 +53,13 @@ import org.appwork.utils.net.httpconnection.HTTPConnectionUtils;
 import org.jdownloader.captcha.v2.CaptchaHosterHelperInterface;
 import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.AbstractCloudflareTurnstileCaptcha;
 import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.CaptchaHelperHostPluginCloudflareTurnstile;
+import org.jdownloader.captcha.v2.challenge.hcaptcha.AbstractHCaptcha;
 import org.jdownloader.captcha.v2.challenge.hcaptcha.CaptchaHelperHostPluginHCaptcha;
+import org.jdownloader.captcha.v2.challenge.recaptcha.v2.AbstractRecaptchaV2;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
 import org.jdownloader.captcha.v2.challenge.stringcaptcha.BasicCaptchaChallenge;
 import org.jdownloader.downloader.hls.HLSContent;
 import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.downloader.hls.M3U8Playlist;
 import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.plugins.components.config.XFSConfig;
 import org.jdownloader.plugins.components.config.XFSConfigVideo;
@@ -67,8 +68,6 @@ import org.jdownloader.plugins.components.config.XFSConfigVideo.PreferredDownloa
 import org.jdownloader.plugins.components.config.XFSConfigVideo.PreferredStreamQuality;
 import org.jdownloader.plugins.components.hls.HlsContainer;
 import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
-import org.jdownloader.plugins.components.hls.HlsContainerMediaStorable;
-import org.jdownloader.plugins.components.hls.HlsContainerStorable;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.plugins.controller.host.LazyHostPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
@@ -105,9 +104,10 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
+import jd.plugins.components.UserAgents;
 
-@HostPlugin(revision = "$Revision: 54291 $", interfaceVersion = 2, names = {}, urls = {})
-public abstract class XFileSharingProBasic extends antiDDoSForHost implements DownloadConnectionVerifier {
+@HostPlugin(revision = "$Revision: 54336 $", interfaceVersion = 2, names = {}, urls = {})
+public abstract class XFileSharingProBasic extends PluginForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
         // this.enablePremium(super.getPurchasePremiumURL());
@@ -858,15 +858,96 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         return getContentURL(link);
     }
 
-    @Override
+    protected final WeakHashMap<Browser, Boolean> browserPrepped     = new WeakHashMap<Browser, Boolean>();
+    private static Map<String, String>            RANDOM_USER_AGENTS = new HashMap<String, String>();
+
+    /** Use random User-Agent header? */
+    protected boolean useRUA() {
+        return false;
+    }
+
+    /** Applies the default browser settings, only once per Browser instance. */
     public Browser prepBrowser(final Browser prepBr, final String host) {
-        if (!(this.browserPrepped.containsKey(prepBr) && this.browserPrepped.get(prepBr) == Boolean.TRUE)) {
-            super.prepBrowser(prepBr, host);
-            /* Define custom browser headers and preferred language */
+        if (!Boolean.TRUE.equals(this.browserPrepped.get(prepBr))) {
+            if (useRUA()) {
+                String userAgent = null;
+                synchronized (RANDOM_USER_AGENTS) {
+                    userAgent = RANDOM_USER_AGENTS.get(getHost());
+                    if (userAgent == null) {
+                        userAgent = UserAgents.stringUserAgent();
+                        RANDOM_USER_AGENTS.put(getHost(), userAgent);
+                    }
+                }
+                prepBr.getHeaders().put(HTTPConstants.HEADER_REQUEST_USER_AGENT, userAgent);
+            }
+            prepBr.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT_LANGUAGE, "en-gb, en;q=0.8");
+            prepBr.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT_CHARSET, null);
+            prepBr.getHeaders().put(HTTPConstants.HEADER_REQUEST_PRAGMA, null);
+            /* Define preferred language */
             prepBr.setCookie(getMainPage(), "lang", "english");
             prepBr.setAllowedResponseCodes(new int[] { 500 });
+            this.browserPrepped.put(prepBr, Boolean.TRUE);
         }
         return prepBr;
+    }
+
+    protected void getPage(final String page) throws Exception {
+        getPage(br, page);
+    }
+
+    protected void getPage(final Browser ibr, final String page) throws Exception {
+        sendRequest(ibr, ibr.createGetRequest(page));
+    }
+
+    protected void postPage(final String page, final String postData) throws Exception {
+        postPage(br, page, postData);
+    }
+
+    protected void postPage(final Browser ibr, final String page, final String postData) throws Exception {
+        sendRequest(ibr, ibr.createPostRequest(page, postData));
+    }
+
+    protected void submitForm(final Form form) throws Exception {
+        submitForm(br, form);
+    }
+
+    protected void submitForm(final Browser ibr, final Form form) throws Exception {
+        sendRequest(ibr, ibr.createFormRequest(form));
+    }
+
+    /** Override to run a task after every getPage/postPage/submitForm/sendRequest call. */
+    protected void runPostRequestTask(final Browser ibr) throws Exception {
+    }
+
+    protected URLConnectionAdapter openRequestConnection(final Browser ibr, final Request request) throws Exception {
+        prepBrowser(ibr, Browser.getHost(request.getUrl()));
+        ibr.openRequestConnection(request);
+        ibr.checkForBlockedByAfterLoadConnection(ibr.getRequest());
+        return ibr.getHttpConnection();
+    }
+
+    protected boolean containsRecaptchaV2Class(final Browser br) {
+        return br != null && AbstractRecaptchaV2.containsRecaptchaV2Class(br);
+    }
+
+    protected boolean containsRecaptchaV2Class(final String string) {
+        return AbstractRecaptchaV2.containsRecaptchaV2Class(string);
+    }
+
+    protected boolean containsRecaptchaV2Class(final Form form) {
+        return form != null && AbstractRecaptchaV2.containsRecaptchaV2Class(form);
+    }
+
+    protected boolean containsHCaptcha(final Browser br) {
+        return br != null && AbstractHCaptcha.containsHCaptcha(br);
+    }
+
+    protected boolean containsHCaptcha(final String string) {
+        return AbstractHCaptcha.containsHCaptcha(string);
+    }
+
+    protected boolean containsHCaptcha(final Form form) {
+        return form != null && AbstractHCaptcha.containsHCaptcha(form);
     }
 
     /**
@@ -934,8 +1015,33 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         }
     }
 
+    protected boolean looksLikeDownloadRequest(Request request) {
+        if (request == null) {
+            return false;
+        }
+        final URL url = request.getURL();
+        if (url.getPort() != url.getDefaultPort()) {
+            /*
+             * for example https://s5155.katfile.com:183/d/
+             */
+            return true;
+        }
+        final String host = url.getHost();
+        if (host.matches("^s\\d+\\..+$")) {
+            /*
+             * for example https://s5155.katfile.com:183/d/
+             */
+            return true;
+        }
+        return false;
+    }
+
     protected String getMainPage(final Browser br) {
-        final Request request = br != null ? br.getRequest() : null;
+        Request request = br != null ? br.getRequest() : null;
+        if (looksLikeDownloadRequest(request)) {
+            /* do not use request from download as it might be CDN server */
+            request = null;
+        }
         final String host;
         if (request != null) {
             /* Has a browser request been done before? Use this domain as it could e.g. differ from the plugin set main domain. */
@@ -1200,7 +1306,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         }
         URLConnectionAdapter con = null;
         try {
-            con = openAntiDDoSRequestConnection(br, request);
+            con = openRequestConnection(br, request);
             if (this.looksLikeDownloadableContent(con)) {
                 final long completeContentLength = con.getCompleteContentLength();
                 if (setFilesize && completeContentLength > 0) {
@@ -2974,7 +3080,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
          * handling. <br>
          * This issue may have solved in newer XFS versions so we might be able to remove this extra wait in the long run.
          */
-        this.sleep(getDllinkViaOfficialVideoDownloadExtraWaittimeSeconds() * 1000l, link);
+        this.sleep(TimeUnit.SECONDS.toMillis(getDllinkViaOfficialVideoDownloadExtraWaittimeSeconds()), link);
         getPage(br, "/dl?op=download_orig&id=" + this.getFUIDFromURL(link) + "&mode=" + chosenVideoQualityStr + "&hash=" + videoHash);
         /* 2019-08-29: This Form may sometimes be given e.g. deltabit.co */
         final Form download1 = br.getFormByInputFieldKeyValue("op", "download1");
@@ -3607,7 +3713,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 request = br2.createGetRequest(directurl);
             }
             request.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "identity");
-            con = openAntiDDoSRequestConnection(br2, request);
+            con = openRequestConnection(br2, request);
             if (con.getResponseCode() == 503) {
                 /* 503 too many connections: URL is valid but we can't use it at this moment. */
                 throwException = true;
@@ -4361,9 +4467,17 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
 
     private final ThreadLocal<WeakHashMap<Browser, Boolean>> correctBrowserMap = new ThreadLocal<WeakHashMap<Browser, Boolean>>();
 
-    @Override
-    protected void sendRequest(Browser br, Request request) throws Exception {
-        super.sendRequest(br, request);
+    protected void sendRequest(final Browser br, final Request request) throws Exception {
+        prepBrowser(br, Browser.getHost(request.getUrl()));
+        final URLConnectionAdapter con = br.openRequestConnection(request);
+        try {
+            /* Also read the content of error pages, response codes are evaluated by the plugins. */
+            final int responseCode = con.getResponseCode();
+            br.followConnection(responseCode != 502 && responseCode != 542);
+        } finally {
+            con.disconnect();
+        }
+        runPostRequestTask(br);
         detectWebsiteXFS5(br);
         if (wasCorrectBrowserFlagSet(br)) {
             correctBR(br);
@@ -4435,7 +4549,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             return;
         }
         logger.info("Waiting final waittime: " + waitSeconds);
-        sleep(waitSeconds * 1000l, link);
+        sleep(TimeUnit.SECONDS.toMillis(waitSeconds), link);
     }
 
     /**
@@ -4663,7 +4777,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             if (tmphrs == null && tmpmin == null && tmpsec == null && tmpdays == null) {
                 /* This should not happen! This is an indicator of developer-failure! */
                 logger.info("Waittime RegExes seem to be broken - using default waittime");
-                waittime = 60 * 60 * 1000;
+                waittime = (int) TimeUnit.HOURS.toMillis(1);
             } else {
                 int minutes = 0, seconds = 0, hours = 0, days = 0;
                 if (tmphrs != null) {
@@ -4698,12 +4812,12 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
              * files per 24 hours
              */
             /* Typically '>You have reached the maximum limit 150 files in 24 hours' */
-            ipBlockedOrAccountLimit(link, account, limitBasedOnNumberofFilesAndTime, 15 * 60 * 1000l);
+            ipBlockedOrAccountLimit(link, account, limitBasedOnNumberofFilesAndTime, TimeUnit.MINUTES.toMillis(15));
         } else if (StringUtils.containsIgnoreCase(html, "You're using all download slots for IP")) {
-            ipBlockedOrAccountLimit(link, account, "You're using all download slots for IP...", 5 * 60 * 1000l);
+            ipBlockedOrAccountLimit(link, account, "You're using all download slots for IP...", TimeUnit.MINUTES.toMillis(5));
         } else if (StringUtils.containsIgnoreCase(html, "Error happened when generating Download Link")) {
             /* Rare issue */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Error happened when generating Download Link'", 10 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Error happened when generating Download Link'", TimeUnit.MINUTES.toMillis(10));
         }
         /** Error handling for premiumonly links */
         final String premiumOnlyMessage = getPremiumOnlyErrorMessage(br);
@@ -4713,9 +4827,9 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             throw new AccountRequiredException();
         } else if (new Regex(html, "(?i)>\\s*Expired download session").patternFind()) {
             /* Rare error */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Expired download session'", 10 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'Expired download session'", TimeUnit.MINUTES.toMillis(10));
         } else if (isServerUnderMaintenance(br)) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server is under maintenance", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server is under maintenance", TimeUnit.MINUTES.toMillis(30));
         } else if (isOffline(link, br)) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -4723,11 +4837,11 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         /* Videohoster */
         if (new Regex(html, "(?i)>\\s*Video is processing now").patternFind()) {
             /* E.g. '<div id="over_player_msg">Video is processing now. <br>Conversion stage: <span id='enc_pp'>...</span></div>' */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Not (yet) downloadable: Video is still being encoded or broken", 10 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Not (yet) downloadable: Video is still being encoded or broken", TimeUnit.MINUTES.toMillis(10));
         } else if (br.containsHTML(">\\s*Downloads disabled for this file")) {
             throw new PluginException(LinkStatus.ERROR_FATAL, "Uploader has disabled downloads for this file");
         } else if (br.containsHTML(">\\s*Downloads are disabled for your country")) {
-            throw new PluginException(LinkStatus.ERROR_FATAL, "Downloads are disabled for your country", 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_FATAL, "Downloads are disabled for your country", TimeUnit.MINUTES.toMillis(60));
         } else if (br.containsHTML(">\\s*File was locked by administrator")) {
             throw new PluginException(LinkStatus.ERROR_FATAL, "File was locked by administrator");
         } else if (new Regex(html, ">\\s*Couldn't generate direct link").patternFind()) {
@@ -4747,14 +4861,14 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             } else {
                 accountErrorMsg = String.format("Go to %s/?op=my_account and enter your e-mail in order to be able to use this account!", this.getHost());
             }
-            throw new AccountUnavailableException(accountErrorMsg, 10 * 60 * 1000l);
+            throw new AccountUnavailableException(accountErrorMsg, TimeUnit.MINUTES.toMillis(10));
         }
         checkResponseCodeErrors(br.getHttpConnection());
     }
 
     protected void checkErrorsLoginWebsite(final Browser br, final Account account) throws Exception {
         if (isServerUnderMaintenance(br)) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server is under maintenance", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server is under maintenance", TimeUnit.MINUTES.toMillis(30));
         }
     }
 
@@ -4773,9 +4887,9 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         final boolean isHTML = br.isHtml();
         if (account != null && br.getHttpConnection().getResponseCode() == 200 && isHTML && !this.isLoggedin(br)) {
             /* TODO: Maybe add a better check e.g. access mainpage and check loggedin state */
-            throw new AccountUnavailableException("Session expired?", 5 * 60 * 1000l);
+            throw new AccountUnavailableException("Session expired?", TimeUnit.MINUTES.toMillis(5));
         }
-        final long waitMillis = 5 * 60 * 1000l;
+        final long waitMillis = TimeUnit.MINUTES.toMillis(5);
         String website_error = br.getRegex("class=\"[^\"]*(?:err|alert-danger)[^\"]*\"[^>]*>([^<]+)<").getMatch(0);
         if (!StringUtils.isEmpty(website_error)) {
             website_error = Encoding.htmlDecode(website_error).trim();
@@ -4822,20 +4936,20 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         }
         final long responsecode = con.getResponseCode();
         if (responsecode == 403) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", TimeUnit.MINUTES.toMillis(5));
         } else if (responsecode == 404) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", TimeUnit.MINUTES.toMillis(5));
         } else if (responsecode == 416) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 416", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 416", TimeUnit.MINUTES.toMillis(5));
         } else if (responsecode == 500) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 500", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 500", TimeUnit.MINUTES.toMillis(5));
         } else if (responsecode == 503) {
             exception503ConnectionLimitReached();
         }
     }
 
     private void exception503ConnectionLimitReached() throws PluginException {
-        throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Server error 503 connection limit reached", 15 * 60 * 1000l);
+        throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Server error 503 connection limit reached", TimeUnit.MINUTES.toMillis(15));
     }
 
     /**
@@ -4849,14 +4963,14 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
     protected void checkServerErrors(Browser br, String html, final DownloadLink link, final Account account) throws PluginException {
         if (new Regex(html, "^(No file|error_nofile|Not Found|No such file)$").patternFind()) {
             /* Possibly dead file but it is supposed to be online so let's wait and retry! */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'No file'", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'No file'", TimeUnit.MINUTES.toMillis(30));
         } else if (new Regex(html, "^Wrong IP$").patternFind()) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error: 'Wrong IP'", 2 * 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error: 'Wrong IP'", TimeUnit.HOURS.toMillis(2));
         } else if (new Regex(html, "^Expired$").patternFind()) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error: 'Expired'", 2 * 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error: 'Expired'", TimeUnit.HOURS.toMillis(2));
         } else if (new Regex(html, "(^File Not Found$|<h1>404 Not Found</h1>)").patternFind()) {
             /* most likely result of generated link that has expired -raztoki */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", TimeUnit.MINUTES.toMillis(30));
         }
     }
 
@@ -5874,7 +5988,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                     logger.info("Login failed after attempts: " + login_counter);
                     if (getCorrectBR(br).contains("op=resend_activation")) {
                         /* User entered correct logindata but hasn't activated his account yet. */
-                        throw new AccountUnavailableException("\r\nYour account has not yet been activated!\r\nActivate it via the URL you received via E-Mail and try again!", 5 * 60 * 1000l);
+                        throw new AccountUnavailableException("\r\nYour account has not yet been activated!\r\nActivate it via the URL you received via E-Mail and try again!", TimeUnit.MINUTES.toMillis(5));
                     } else if (containsInvalidLoginsMessage(br)) {
                         if ("de".equalsIgnoreCase(System.getProperty("user.language"))) {
                             throw new AccountInvalidException("\r\nUngültiger Benutzername/Passwort!\r\nDu bist dir sicher, dass dein eingegebener Benutzername und Passwort stimmen? Versuche folgendes:\r\n1. Falls dein Passwort Sonderzeichen enthält, ändere es (entferne diese) und versuche es erneut!\r\n2. Gib deine Zugangsdaten per Hand (ohne kopieren/einfügen) ein.");
@@ -6185,30 +6299,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
                 }
             }
             checkFFmpeg(link, "Download a HLS Stream");
-            final List<M3U8Playlist> m3u8 = downloadContainer.getM3U8(br.cloneBrowser());
-            if (m3u8.size() != 1) {
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-            }
-            final HLSContent hlsContent = new HLSContent(m3u8.get(0));
-            final HlsContainerStorable linkContainer = HlsContainerStorable.restoreFrom(link);
-            if (linkContainer != null) {
-                for (HlsContainerMediaStorable lookup : linkContainer.getMedia()) {
-                    final MEDIA media = downloadContainer.findMEDIA(lookup);
-                    if (media == null) {
-                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-                    }
-                    final List<M3U8Playlist> audioM3U8 = media.loadM3U8(br.cloneBrowser());
-                    if (audioM3U8 == null || audioM3U8.size() != 1) {
-                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-                    }
-                    hlsContent.add(media, audioM3U8.get(0));
-                }
-            } else if (downloadContainer.getMedia().size() > 0) {
-                /* TODO: add support here */
-                DebugMode.debugger();
-            }
-            final List<HLSContent> hlsContents = new ArrayList<HLSContent>();
-            hlsContents.add(hlsContent);
+            final List<HLSContent> hlsContents = HLSContent.load(this.br.cloneBrowser(), downloadContainer, downloadContainer.getMedia().toArray(new MEDIA[0]));
             dl = new HLSDownloader(link, br, hlsContents);
             try {
                 fixFilenameHLSDownload(link);
@@ -6873,7 +6964,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         private static final long serialVersionUID = 1L;
 
         public APIUnavailableException() {
-            super("API does not allow download | Contact support of this website", 5 * 60 * 1000l);
+            super("API does not allow download | Contact support of this website", TimeUnit.MINUTES.toMillis(5));
         }
     }
 
@@ -6886,8 +6977,8 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
          * 2019-10-31: TODO: Add support for more errorcodes e.g. downloadlimit reached, premiumonly, password protected, wrong password,
          * wrong captcha. [PW protected + captcha protected download handling is not yet implemented serverside]
          */
-        final long defaultWaitAccount = 3 * 60 * 1000;
-        final long defaultWaitMillis = 3 * 60 * 1000;
+        final long defaultWaitAccount = TimeUnit.MINUTES.toMillis(3);
+        final long defaultWaitMillis = TimeUnit.MINUTES.toMillis(3);
         Map<String, Object> entries = null;
         try {
             entries = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
@@ -7083,7 +7174,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             logger.log(e);
             checkServerErrors(br, getDownloadLink(), getCurrentAccount());
             checkResponseCodeErrors(br.getHttpConnection());
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Invalid server response", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Invalid server response", TimeUnit.MINUTES.toMillis(5));
         }
     }
 
@@ -7172,7 +7263,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         } else if (view == null && response.get("redirect") == null) {
             checkErrorsXFS5(br, response, link, account);
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown server response", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown server response", TimeUnit.MINUTES.toMillis(5));
         }
         return AvailableStatus.TRUE;
     }
@@ -7388,7 +7479,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             params2FA.put("token", token);
             response = callWebsiteXFS5(br, "g2fa_check", params2FA);
         } else if (response.get("sms") != null) {
-            throw new AccountUnavailableException("Login requires SMS verification which is not supported. Login via browser and then try again.", 30 * 60 * 1000l);
+            throw new AccountUnavailableException("Login requires SMS verification which is not supported. Login via browser and then try again.", TimeUnit.MINUTES.toMillis(30));
         }
         if (!isLoggedinXFS5(br)) {
             final String message = getErrorMessageXFS5(response);
@@ -7405,7 +7496,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
         final Map<String, Object> boot = getBootXFS5(br);
         final Map<String, Object> user = getMapXFS5(boot, "user");
         if (user == null) {
-            throw new AccountUnavailableException("Session expired", 1 * 60 * 1000l);
+            throw new AccountUnavailableException("Session expired", TimeUnit.MINUTES.toMillis(1));
         }
         final AccountInfo ai = new AccountInfo();
         /* Space total field: disk_space_gb */
@@ -7559,7 +7650,7 @@ public abstract class XFileSharingProBasic extends antiDDoSForHost implements Do
             /* Only check the start of the path as the redirect can also be the final downloadurl which contains the filename. */
             if (new Regex(redirect, "^(https?://[^/]+)?/login([./?#]|$)").patternFind()) {
                 if (account != null) {
-                    throw new AccountUnavailableException("Session expired", 1 * 60 * 1000l);
+                    throw new AccountUnavailableException("Session expired", TimeUnit.MINUTES.toMillis(1));
                 }
                 /* Free or premium account required */
                 throw new AccountRequiredException();

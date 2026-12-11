@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.TimeUnit;
 
 import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.net.protocol.http.HTTPConstants.ResponseCode;
@@ -44,7 +45,6 @@ import org.jdownloader.auth.AuthenticationInfo.Type;
 import org.jdownloader.auth.Login;
 import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
 import org.jdownloader.plugins.SkipReasonException;
-import org.jdownloader.plugins.components.antiDDoSForHost;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.plugins.controller.PluginClassLoader;
 import org.jdownloader.plugins.controller.PluginClassLoader.PluginClassLoaderChild;
@@ -97,9 +97,9 @@ import jd.utils.locale.JDL;
 /**
  * TODO: remove after next big update of core to use the public static methods!
  */
-@HostPlugin(revision = "$Revision: 54264 $", interfaceVersion = 2, names = { "DirectHTTP", "http links" }, urls = { "directhttp://.+",
+@HostPlugin(revision = "$Revision: 54314 $", interfaceVersion = 2, names = { "DirectHTTP", "http links" }, urls = { "directhttp://.+",
         "https?(viajd)?://[^/]+/.*\\.((jdeatme|3gp|7zip|7z|abr|ac3|ace|aiff|aifc|aif|ai|au|avi|avif|appimage|apk|azw3|azw|adf|asc|bin|ape|ass|bmp|bat|bz2|cbr|csv|cab|cbz|ccf|chm|cr2|cso|cue|cpio|cvd|c\\d{2,4}|chd|dta|deb|diz|divx|djvu|dlc|dmg|dms|doc|docx|dot|dx2|eps|epub|exe|ff|flv|flac|f4v|gsd|gif|gpg|gpx|gz|gp|gguf|hqx|iwd|idx|iso|ipa|ipsw|java|jar|jpe?g|jp2|load|lha|lzh|m2ts|m4v|m4a|md5|midi?|mkv|mp2|mo3|mp3|mp4|mobi|mov|movie|mpeg|mpe|mpg|mpq|msi|msu|msp|mv|mws|nfo|npk|nsf|oga|ogg|ogm|ogv|otrkey|par2|pak|pkg|png|pdf|pptx?|ppsx?|ppz|pdb|pot|psd|ps|qt|rmvb|rm|rar|ra|rev|rnd|rpm|run|rsdf|reg|rtf|shnf|sh(?!tml)|ssa|smi|sig|sub|srt|snd|sfv|sfx|swf|swc|sid|sit|safetensors|tar\\.(gz|bz2|xz)|tar|tgz|tiff?|ts|txt|viv|vivo|vob|vtt|webm|webp|wav|wad|wmv|wma|wpt|xla|xls|xpi|xtm|zeno|zip|[r-z]\\d{2}|_?[_a-z]{2}|\\d{1,4}$)(\\.\\d{1,4})?(?=\\?|$|#|\"|\r|\n|;))" })
-public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVerifier {
+public class DirectHTTP extends PluginForHost implements DownloadConnectionVerifier {
     public static final String  ENDINGS                                      = "\\.(jdeatme|3gp|7zip|7z|abr|ac3|ace|aiff|aifc|aif|ai|au|avi|avif|appimage|apk|azw3|azw|adf|asc|ape|bin|ass|bmp|bat|bz2|cbr|csv|cab|cbz|ccf|chm|cr2|cso|cue|cpio|cvd|c\\d{2,4}|chd|dta|deb|diz|divx|djvu|dlc|dmg|dms|doc|docx|dot|dx2|eps|epub|exe|ff|flv|flac|f4v|gsd|gif|gpg|gpx|gz|gp|gguf|hqx|iwd|idx|iso|ipa|ipsw|java|jar|jpe?g|jp2|load|lha|lzh|m2ts|m4v|m4a|md5|midi?|mkv|mp2|mo3|mp3|mp4|mobi|mov|movie|mpeg|mpe|mpg|mpq|msi|msu|msp|mv|mws|nfo|npk|nfs|oga|ogg|ogm|ogv|otrkey|par2|pak|pkg|png|pdf|pptx?|ppsx?|ppz|pdb|pot|psd|ps|qt|rmvb|rm|rar|ra|rev|rnd|rpm|run|rsdf|reg|rtf|shnf|sh(?!tml)|ssa|smi|sig|sub|srt|snd|sfv|sfx|swf|swc|sid|sit|safetensors|tar\\.(gz|bz2|xz)|tar|tgz|tiff?|ts|txt|viv|vivo|vob|vtt|webm|webp|wav|wad|wmv|wma|wpt|xla|xls|xpi|xtm|zeno|zip|[r-z]\\d{2}|_?[_a-z]{2}|\\d{1,4}(?=\\?|$|#|\"|\r|\n|;))";
     public static final String  NORESUME                                     = "nochunkload";
     public static final String  NOCHUNKS                                     = "nochunk";
@@ -403,7 +403,7 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
         final Set<String> optionSet = getOptionSet(downloadLink);
         logger.info("OptionSet:" + optionSet);
         if (this.requestFileInformation(downloadLink, 0, optionSet) == AvailableStatus.UNCHECKABLE) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, 15 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, TimeUnit.MINUTES.toMillis(15));
         }
         final Cookies cookies = br.getCookies(getDownloadURL(downloadLink));
         br.setCurrentURL(null);
@@ -489,7 +489,7 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
                 throw new PluginException(LinkStatus.ERROR_RETRY);
             } else if (dl.getConnection().getResponseCode() >= 500) {
                 followURLConnection(br, dl.getConnection());
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, 15 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, TimeUnit.MINUTES.toMillis(15));
             } else if ((dl.getConnection().getResponseCode() == 200 || dl.getConnection().getResponseCode() == 206) && dl.getConnection().getCompleteContentLength() == -1 && downloadLink.getVerifiedFileSize() > 0) {
                 logger.info("Workaround for missing Content-Length!");
                 dl.getConnection().disconnect();
@@ -614,6 +614,23 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
         return prepareConnection(br, downloadLink, 1, requestType, optionSet);
     }
 
+    @Override
+    public Browser createNewBrowserInstance() {
+        final Browser br = super.createNewBrowserInstance();
+        br.addAllowedResponseCodes(new int[] { 429, 503, 504, 520, 521, 522, 523, 524, 525 });
+        br.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT_LANGUAGE, "en-gb, en;q=0.8");
+        br.getHeaders().put(HTTPConstants.HEADER_REQUEST_ACCEPT_CHARSET, null);
+        br.getHeaders().put(HTTPConstants.HEADER_REQUEST_PRAGMA, null);
+        return br;
+    }
+
+    private URLConnectionAdapter openConnection(final Browser br, final Request request) throws IOException {
+        br.openRequestConnection(request);
+        /* Throws BlockedByException which is handled separately by this plugin. */
+        br.checkForBlockedByAfterLoadConnection(br.getRequest());
+        return br.getHttpConnection();
+    }
+
     private final String SESSION_TRUST_HEAD    = "SESSION_TRUST_HEAD";
     private final String SESSION_AUTHORIZATION = "SESSION_AUTHORIZATION";
 
@@ -649,18 +666,18 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
                 if (downloadLink.getStringProperty("post", null) != null || "POST".equals(requestType)) {
                     // PROPERTY_REQUEST_TYPE is set to POST
                     request = updateRequest(downloadLink, br.createPostRequest(downloadURL, downloadLink.getStringProperty("post", null)));
-                    urlConnection = openAntiDDoSRequestConnection(br, request);
+                    urlConnection = openConnection(br, request);
                 } else if ("GET".equals(requestType)) {
                     // PROPERTY_REQUEST_TYPE is set to GET
                     request = updateRequest(downloadLink, br.createGetRequest(downloadURL));
-                    urlConnection = openAntiDDoSRequestConnection(br, request);
+                    urlConnection = openConnection(br, request);
                 } else if (!Boolean.FALSE.equals(trustHeadRequest) && "HEAD".equals(requestType)) {
                     // PROPERTY_REQUEST_TYPE is set to HEAD or preferHeadRequest
                     request = updateRequest(downloadLink, br.createHeadRequest(downloadURL));
-                    urlConnection = openAntiDDoSRequestConnection(br, request);
+                    urlConnection = openConnection(br, request);
                 } else {
                     request = updateRequest(downloadLink, br.createGetRequest(downloadURL));
-                    urlConnection = openAntiDDoSRequestConnection(br, request);
+                    urlConnection = openConnection(br, request);
                 }
                 final ResponseCode responseCode = ResponseCode.get(urlConnection.getResponseCode());
                 if (responseCode != null) {
@@ -705,7 +722,7 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
                 if (request != null && RequestMethod.HEAD.equals(request.getRequestMethod())) {
                     /* some servers do not allow head requests */
                     try {
-                        urlConnection = openAntiDDoSRequestConnection(br, updateRequest(downloadLink, br.createGetRequest(downloadURL)));
+                        urlConnection = openConnection(br, updateRequest(downloadLink, br.createGetRequest(downloadURL)));
                         downloadLink.setProperty(PROPERTY_REQUEST_TYPE, "GET");
                         putSessionValue(downloadLink, SESSION_TRUST_HEAD, Boolean.FALSE);
                         return urlConnection;
@@ -904,16 +921,16 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
         final String waitSecondsStr = br.getRequest().getResponseHeader(HTTPConstants.HEADER_RESPONSE_RETRY_AFTER);
         final int waitSeconds = Math.max(1, waitSecondsStr != null && waitSecondsStr.matches("^\\s*\\d+\\s*$") ? Integer.parseInt(waitSecondsStr.trim()) : -1);
         final String host = getHost(downloadLink, null, true);
-        final int requestInterval = Math.min(waitSeconds * 1000, 3000) + 1000;
+        final int requestInterval = (int) TimeUnit.SECONDS.toMillis(Math.min(waitSeconds, 3) + 1);
         logger.info("Auto set session requestInterval:" + host + "->" + requestInterval);
         Browser.setRequestIntervalLimitGlobal(host, true, requestInterval);
         if (waitSeconds < 5 || ((Thread.currentThread() instanceof SingleDownloadController) && waitSeconds < 60)) {
-            sleep(waitSeconds * 1000l, downloadLink);
+            sleep(TimeUnit.SECONDS.toMillis(waitSeconds), downloadLink);
             urlConnection = this.prepareConnection(this.br, downloadLink, optionSet);
         }
         if (HTTPConstants.ResponseCode.TOO_MANY_REQUESTS.matches(urlConnection.getResponseCode())) {
             followURLConnection(br, urlConnection);
-            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Error 429 rate limit reached", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Error 429 rate limit reached", TimeUnit.MINUTES.toMillis(5));
         }
         return urlConnection;
     }
@@ -1115,7 +1132,7 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
                 case GATEWAY_TIMEOUT:
                 case REQUEST_TIMEOUT:
                     followURLConnection(br, urlConnection);
-                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, urlConnection.getResponseCode() + "-" + urlConnection.getResponseMessage(), 15 * 60 * 1000l);
+                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, urlConnection.getResponseCode() + "-" + urlConnection.getResponseMessage(), TimeUnit.MINUTES.toMillis(15));
                 case SUCCESS_OK:
                     if (Boolean.FALSE.equals(verifyDownloadableContent(null, urlConnection))) {
                         followURLConnection(br, urlConnection);
@@ -1415,7 +1432,7 @@ public class DirectHTTP extends antiDDoSForHost implements DownloadConnectionVer
             if (e instanceof BlockedByException) {
                 throw e;
             } else {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Network problem: " + message, 30 * 60 * 1000l, e);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Network problem: " + message, TimeUnit.MINUTES.toMillis(30), e);
             }
         } catch (final Exception e) {
             this.logger.log(e);
