@@ -63,6 +63,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 import java.util.regex.Matcher;
@@ -555,22 +556,55 @@ public class ReflectionUtils {
         }
     }
 
+    private static final WeakHashMap<Class<?>, Map<String, Boolean>> ISINSTANCEOFCACHE = new WeakHashMap<Class<?>, Map<String, Boolean>>();
+
     public static boolean isInstanceOf(final String className, final Class<?> clazz) {
+        synchronized (ISINSTANCEOFCACHE) {
+            final Map<String, Boolean> cache = ISINSTANCEOFCACHE.get(clazz);
+            final Boolean isInstanceOf;
+            if (cache != null && (isInstanceOf = cache.get(className)) != null) {
+                return isInstanceOf.booleanValue();
+            }
+        }
         Class<?> walk = clazz;
         while (walk != null) {
             if (walk.getName().equals(className)) {
+                synchronized (ISINSTANCEOFCACHE) {
+                    Map<String, Boolean> cache = ISINSTANCEOFCACHE.get(clazz);
+                    if (cache == null) {
+                        cache = new HashMap<String, Boolean>();
+                        ISINSTANCEOFCACHE.put(clazz, cache);
+                    }
+                    cache.put(className, true);
+                }
                 return true;
             } else {
                 final Class<?>[] interfaces = walk.getInterfaces();
                 if (interfaces.length > 0) {
                     for (final Class<?> intf : interfaces) {
                         if (isInstanceOf(className, intf)) {
+                            synchronized (ISINSTANCEOFCACHE) {
+                                Map<String, Boolean> cache = ISINSTANCEOFCACHE.get(clazz);
+                                if (cache == null) {
+                                    cache = new HashMap<String, Boolean>();
+                                    ISINSTANCEOFCACHE.put(clazz, cache);
+                                }
+                                cache.put(className, true);
+                            }
                             return true;
                         }
                     }
                 }
                 walk = walk.getSuperclass();
             }
+        }
+        synchronized (ISINSTANCEOFCACHE) {
+            Map<String, Boolean> cache = ISINSTANCEOFCACHE.get(clazz);
+            if (cache == null) {
+                cache = new HashMap<String, Boolean>();
+                ISINSTANCEOFCACHE.put(clazz, cache);
+            }
+            cache.put(className, false);
         }
         return false;
     }
@@ -781,10 +815,9 @@ public class ReflectionUtils {
     }
 
     /**
-     * Collects annotations of the given types from {@code element}. Uses
-     * {@link AnnotatedElement#getAnnotationsByType(Class)}, which unwraps {@link java.lang.annotation.Repeatable} containers.
-     * Prefer this over {@link AnnotatedElement#getAnnotations()} when the sought types are known: {@code getAnnotations()} returns the
-     * container annotation instead of the repeated instances.
+     * Collects annotations of the given types from {@code element}. Uses {@link AnnotatedElement#getAnnotationsByType(Class)}, which
+     * unwraps {@link java.lang.annotation.Repeatable} containers. Prefer this over {@link AnnotatedElement#getAnnotations()} when the
+     * sought types are known: {@code getAnnotations()} returns the container annotation instead of the repeated instances.
      *
      * @param element
      *            method, field, class, …

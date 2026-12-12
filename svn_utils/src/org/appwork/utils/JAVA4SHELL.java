@@ -147,6 +147,9 @@ public enum JAVA4SHELL {
                 return JAVA4SHELL.SAFE_JAVA;
             }
         }
+        if (version.isMinimum(JavaVersion.JVM_28_0)) {
+            return JAVA4SHELL.SAFE_JAVA;
+        }
         return null;
     }
 

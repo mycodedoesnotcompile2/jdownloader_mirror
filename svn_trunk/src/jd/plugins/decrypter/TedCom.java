@@ -4,32 +4,37 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Random;
+
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.utils.Regex;
+import org.appwork.utils.StringUtils;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
+import org.jdownloader.plugins.components.hls.HlsContainerMediaStorable;
+import org.jdownloader.plugins.components.hls.HlsContainerStorable;
+import org.jdownloader.plugins.components.youtube.YoutubeHelper;
+import org.jdownloader.scripting.JavaScriptEngineFactory;
 
 import jd.PluginWrapper;
 import jd.config.SubConfiguration;
 import jd.controlling.ProgressController;
 import jd.controlling.linkcrawler.LinkCrawler;
 import jd.http.Browser;
-import jd.http.Request;
-import jd.parser.Regex;
 import jd.plugins.CryptedLink;
 import jd.plugins.DecrypterException;
 import jd.plugins.DecrypterPlugin;
+import jd.plugins.DecrypterRetryException;
+import jd.plugins.DecrypterRetryException.RetryReason;
 import jd.plugins.DownloadLink;
 import jd.plugins.FilePackage;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
+import jd.plugins.hoster.DirectHTTP;
 
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.utils.StringUtils;
-import org.jdownloader.plugins.components.youtube.YoutubeHelper;
-import org.jdownloader.scripting.JavaScriptEngineFactory;
-
-@DecrypterPlugin(revision = "$Revision: 53513 $", interfaceVersion = 2, names = { "ted.com" }, urls = { "https?://(?:www\\.)?ted\\.com/(talks/(?:lang/[a-zA-Z\\-]+/)?[\\w_]+|[\\w_]+\\?language=\\w+|playlists/\\d+/[^/]+)" })
+@DecrypterPlugin(revision = "$Revision: 54342 $", interfaceVersion = 2, names = { "ted.com" }, urls = { "https?://(?:www\\.)?ted\\.com/(talks/(?:lang/[a-zA-Z\\-]+/)?[\\w_]+|[\\w_]+\\?language=\\w+|playlists/\\d+/[^/]+)" })
 public class TedCom extends PluginForDecrypt {
     public TedCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -37,7 +42,6 @@ public class TedCom extends PluginForDecrypt {
 
     private static final String     TYPE_PLAYLIST  = "https?://(?:www\\.)?ted\\.com/playlists/\\d+/[^/]+";
     private static final String     TYPE_VIDEO     = "https?://(?:www\\.)?ted\\.com/talks/(?:(?:lang/[a-zA-Z\\-]+/)?\\w+|[\\w_]+\\?language=\\w+)";
-
     private ArrayList<DownloadLink> decryptedLinks = new ArrayList<DownloadLink>();
     private String                  parameter      = null;
     private SubConfiguration        cfg            = null;
@@ -163,20 +167,16 @@ public class TedCom extends PluginForDecrypt {
                     decryptedLinks.add(createDownloadlink(uri));
                 }
             }
-            if (false && decryptedLinks.size() > 0) {
-                return;
-            }
             /* All streaming resources */
             /* TODO: Check for official downloads */
             final Map<String, Object> resources = (Map<String, Object>) videoPlayerData.get("resources");
-            final List<Map<String, Object>> httpStreams = (List<Map<String, Object>>) resources.get("h264");
-            final Map<String, Object> hls = (Map<String, Object>) videoPlayerData.get("hls");
             final String title = (String) videoData.get("title");
             final FilePackage fp = FilePackage.getInstance();
             fp.setName(title);
             final String tedID = videoData.get("id").toString();
             String url_mp3 = null;
             long filesize_mp3 = 0;
+            final List<Map<String, Object>> httpStreams = (List<Map<String, Object>>) resources.get("h264");
             if (httpStreams != null && !httpStreams.isEmpty()) {
                 for (final Map<String, Object> httpStream : httpStreams) {
                     final String bitrate = httpStream.get("bitrate").toString();
@@ -192,104 +192,26 @@ public class TedCom extends PluginForDecrypt {
                     dl.setFinalFileName(finalName);
                     dl.setProperty("finalfilename", finalName);
                     dl.setLinkID(finalName);
-                    dl._setFilePackage(fp);
-                    dl.setContentUrl(parameter);
-                    foundVideoLinks.put(bitrate, dl);
-                }
-            } else if (false) {
-                final Map http_stream_url_list = null;
-                final Iterator<Entry<String, Object>> iteratorAvailableQualities = http_stream_url_list.entrySet().iterator();
-                while (iteratorAvailableQualities.hasNext()) {
-                    final Entry<String, Object> currentObject = iteratorAvailableQualities.next();
-                    if ("hls".equals(currentObject.getKey())) {
-                        // TODO: check after HLS support
-                        continue;
-                    }
-                    final String qualityKey = currentObject.getKey();
-                    final Map<String, Object> tmp;
-                    if (currentObject.getValue() instanceof List) {
-                        tmp = (Map<String, Object>) ((List<Object>) currentObject.getValue()).get(0);
-                    } else {
-                        tmp = (Map<String, Object>) currentObject.getValue();
-                    }
-                    final long filesize = JavaScriptEngineFactory.toLong(tmp.get("filesize_bytes"), 0);
-                    String url_http = (String) tmp.get("uri");
-                    if (url_http == null) {
-                        url_http = (String) tmp.get("file");
-                        if (url_http == null) {
-                            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-                        }
-                    }
-                    if (qualityKey.equalsIgnoreCase("audio-podcast")) {
-                        /* Audio download user selection is handled below. */
-                        filesize_mp3 = filesize;
-                        url_mp3 = url_http;
-                        break;
-                    } else if (!formats.containsKey(qualityKey)) {
-                        /* Allow unknown qualities */
-                        // continue;
-                    }
-                    final DownloadLink dl = createDownloadlink("decrypted://decryptedtedcom.com/" + System.currentTimeMillis() + new Random().nextInt(100000));
-                    dl.setProperty("directlink", url_http);
-                    dl.setProperty("type", "video");
-                    dl.setProperty("selectedvideoquality", qualityKey);
-                    if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.CHECKFAST_VIDEOS, false)) {
-                        dl.setAvailable(true);
-                    }
-                    final String[] vidinfo = formats.get(qualityKey);
-                    /* Get format-String for filename */
-                    String formatString = "";
-                    if (vidinfo != null) {
-                        // TODO: check after HLS support
-                        final String videoCodec = vidinfo[0];
-                        final String videoBitrate = vidinfo[1];
-                        final String videoResolution = vidinfo[2];
-                        final String audioCodec = vidinfo[3];
-                        final String audioBitrate = vidinfo[4];
-                        if (videoCodec != null) {
-                            formatString += videoCodec + "_";
-                        }
-                        if (videoResolution != null) {
-                            formatString += videoResolution + "_";
-                        }
-                        if (videoBitrate != null) {
-                            formatString += videoBitrate + "_";
-                        }
-                        if (audioCodec != null) {
-                            formatString += audioCodec + "_";
-                        }
-                        if (audioBitrate != null) {
-                            formatString += audioBitrate;
-                        }
-                        if (formatString.endsWith("_")) {
-                            formatString = formatString.substring(0, formatString.lastIndexOf("_"));
-                        }
-                    }
-                    final String finalName = title + "_" + formatString + ".mp4";
-                    dl.setFinalFileName(finalName);
-                    dl.setProperty("finalfilename", finalName);
-                    dl.setLinkID(finalName);
-                    dl._setFilePackage(fp);
-                    dl.setContentUrl(parameter);
-                    if (filesize > 0) {
-                        dl.setDownloadSize(filesize);
-                        dl.setAvailable(true);
-                    }
-                    foundVideoLinks.put(qualityKey, dl);
-                }
-            }
-            /* Add user selected video qualities */
-            final Iterator<Entry<String, String[]>> it = formats.entrySet().iterator();
-            while (it.hasNext()) {
-                final Entry<String, String[]> videntry = it.next();
-                final String internalname = videntry.getKey();
-                final DownloadLink dl = foundVideoLinks.get(internalname);
-                if (dl != null && cfg.getBooleanProperty(internalname, true)) {
                     decryptedLinks.add(dl);
                 }
             }
-            // TODO: check after HLS support
-            decryptedLinks.addAll(foundVideoLinks.values());
+            final String hlsMaster = (String) JavaScriptEngineFactory.walkJson(resources, "hls/stream");
+            final List<DownloadLink> hlsLinks = new ArrayList<DownloadLink>();
+            if (hlsMaster != null) {
+                final Browser brc = br.cloneBrowser();
+                brc.getPage(hlsMaster);
+                hlsLinks.addAll(GenericM3u8Decrypter.parseM3U8(this, hlsMaster, brc, null, null, title));
+                final Iterator<DownloadLink> it = hlsLinks.iterator();
+                while (it.hasNext()) {
+                    final DownloadLink next = it.next();
+                    final HlsContainerStorable hlsContainer = HlsContainerStorable.restoreFrom(next);
+                    final List<HlsContainerMediaStorable> audio = hlsContainer.getMedia(TYPE.AUDIO, hlsContainer.getAudioGroup());
+                    if (!"high".equals(audio.get(0).getName())) {
+                        /* filter out low/medium audio quality and only keep high */
+                        it.remove();
+                    }
+                }
+            }
             if (url_mp3 != null && cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_MP3, false)) {
                 final DownloadLink dl = createDownloadlink("decrypted://decryptedtedcom.com/" + System.currentTimeMillis() + new Random().nextInt(100000));
                 final String finalName = title + "_mp3.mp3";
@@ -308,188 +230,184 @@ public class TedCom extends PluginForDecrypt {
                 decryptedLinks.add(dl);
             }
             /** Decrypt subtitles */
-            final List<Map<String, Object>> subtitles = (List<Map<String, Object>>) videoPlayerData.get("languages");
-            if (subtitles != null && hls != null) {
-                final String[][] allSubtitleValues = { { "sq", "Albanian" }, { "ar", "Arabic" }, { "hy", "Armenian" }, { "az", "Azerbaijani" }, { "bn", "Bengali" }, { "bg", "Bulgarian" }, { "zh-cn", "Chinese, Simplified" }, { "zh-tw", "Chinese, Traditional" }, { "hr", "Croatian" }, { "cs", "Czech" }, { "da", "Danish" }, { "nl", "Dutch" }, { "en", "English" }, { "et", "Estonian" }, { "fi", "Finnish" }, { "fr", "French" }, { "ka", "Georgian" }, { "de", "German" }, { "el", "Greek" }, { "he", "Hebrew" }, { "hu", "Hungarian" }, { "id", "Indonesian" }, { "it", "Italian" }, { "ja", "Japanese" }, { "ko", "Korean" }, { "ku", "Kurdish" }, { "lt", "Lithuanian" }, { "mk", "Macedonian" }, { "ms", "Malay" }, { "nb", "Norwegian Bokmal" }, { "fa", "Persian" }, { "pl", "Polish" }, { "pt", "Portuguese" }, { "pt-br", "Portuguese, Brazilian" }, { "ro", "Romanian" }, { "ru", "Russian" },
-                        { "sr", "Serbian" }, { "sk", "Slovak" }, { "sl", "Slovenian" }, { "es", "Spanish" }, { "sv", "Swedish" }, { "th", "Thai" }, { "tr", "Turkish" }, { "uk", "Ukrainian" }, { "vi", "Vietnamese" } };
-                final ArrayList<String[]> selectedSubtitles = new ArrayList<String[]>();
-                final LinkedHashMap<String, String> foundSubtitles = new LinkedHashMap();
-                if (subtitleText != null) {
-                    final String[] availableSubtitles = new Regex(subtitleText, "value=\"([a-z\\-]{2,5})\">").getColumn(0);
-                    for (final String currentSubtitle : availableSubtitles) {
-                        foundSubtitles.put(currentSubtitle, Request.getLocation("/talks/subtitles/id/" + tedID + "/lang/" + currentSubtitle + "/format/srt", br.getRequest()));
-                    }
-                } else {
-                    // back ported for JSON
-                    final String hlsMetadataURL = (String) hls.get("metadata");
-                    final String project_masterID = new Regex(hlsMetadataURL, "project_masters/(\\d+)").getMatch(0);
-                    if (project_masterID == null) {
-                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-                    }
-                    for (final Map<String, Object> subtitle : subtitles) {
-                        // assume its the lower case one from the code below.
-                        final String langCode = subtitle.get("languageCode").toString();
-                        foundSubtitles.put(langCode, "https://hls.ted.com/project_masters/" + project_masterID + "/subtitles/" + langCode + "/full.vtt");
-                    }
-                }
+            if (hlsLinks.size() > 0) {
+                final List<String> selectedSubtitles;
                 if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_ALL_AVAILABLE_SUBTITLES, false)) {
-                    for (final String[] subtitleValue : allSubtitleValues) {
-                        selectedSubtitles.add(subtitleValue);
-                    }
+                    selectedSubtitles = null;
                 } else {
+                    selectedSubtitles = new ArrayList<String>();
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_ALBANIAN, false)) {
-                        selectedSubtitles.add(new String[] { "sq", "Albanian" });
+                        selectedSubtitles.add("sq");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_ARABIC, false)) {
-                        selectedSubtitles.add(new String[] { "ar", "Arabic" });
+                        selectedSubtitles.add("ar");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_ARMENIAN, false)) {
-                        selectedSubtitles.add(new String[] { "hy", "Armenian" });
+                        selectedSubtitles.add("hy");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_AZERBAIJANI, false)) {
-                        selectedSubtitles.add(new String[] { "az", "Azerbaijani" });
+                        selectedSubtitles.add("az");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_BENGALI, false)) {
-                        selectedSubtitles.add(new String[] { "bn", "Bengali" });
+                        selectedSubtitles.add("bn");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_BULGARIAN, false)) {
-                        selectedSubtitles.add(new String[] { "bg", "Bulgarian" });
+                        selectedSubtitles.add("bg");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_CHINESE_SIMPLIFIED, false)) {
-                        selectedSubtitles.add(new String[] { "zh-cn", "Chinese, Simplified" });
+                        selectedSubtitles.add("zh-cn");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_CHINESE_TRADITIONAL, false)) {
-                        selectedSubtitles.add(new String[] { "zh-tw", "Chinese, Traditional" });
+                        selectedSubtitles.add("zh-tw");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_CROATIAN, false)) {
-                        selectedSubtitles.add(new String[] { "hr", "Croatian" });
+                        selectedSubtitles.add("hr");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_CZECH, false)) {
-                        selectedSubtitles.add(new String[] { "cs", "Czech" });
+                        selectedSubtitles.add("cs");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_DANISH, false)) {
-                        selectedSubtitles.add(new String[] { "da", "Danish" });
+                        selectedSubtitles.add("da");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_DUTCH, false)) {
-                        selectedSubtitles.add(new String[] { "nl", "Dutch" });
+                        selectedSubtitles.add("nl");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_ENGLISH, false)) {
-                        selectedSubtitles.add(new String[] { "en", "English" });
+                        selectedSubtitles.add("en");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_ESTONIAN, false)) {
-                        selectedSubtitles.add(new String[] { "et", "Estonian" });
+                        selectedSubtitles.add("et");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_FINNISH, false)) {
-                        selectedSubtitles.add(new String[] { "fi", "Finnish" });
+                        selectedSubtitles.add("fi");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_FRENCH, false)) {
-                        selectedSubtitles.add(new String[] { "fr", "French" });
+                        selectedSubtitles.add("fr");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_GEORGIAN, false)) {
-                        selectedSubtitles.add(new String[] { "ka", "Georgian" });
+                        selectedSubtitles.add("ka");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_GERMAN, false)) {
-                        selectedSubtitles.add(new String[] { "de", "German" });
+                        selectedSubtitles.add("de");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_GREEK, false)) {
-                        selectedSubtitles.add(new String[] { "el", "Greek" });
+                        selectedSubtitles.add("el");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_HEBREW, false)) {
-                        selectedSubtitles.add(new String[] { "he", "Hebrew" });
+                        selectedSubtitles.add("he");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_HUNGARIAN, false)) {
-                        selectedSubtitles.add(new String[] { "hu", "Hungarian" });
+                        selectedSubtitles.add("hu");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_INDONESIAN, false)) {
-                        selectedSubtitles.add(new String[] { "id", "Indonesian" });
+                        selectedSubtitles.add("id");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_ITALIAN, false)) {
-                        selectedSubtitles.add(new String[] { "it", "Italian" });
+                        selectedSubtitles.add("it");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_JAPANESE, false)) {
-                        selectedSubtitles.add(new String[] { "ja", "Japanese" });
+                        selectedSubtitles.add("ja");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_KOREAN, false)) {
-                        selectedSubtitles.add(new String[] { "ko", "Korean" });
+                        selectedSubtitles.add("ko");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_KURDISH, false)) {
-                        selectedSubtitles.add(new String[] { "ku", "Kurdish" });
+                        selectedSubtitles.add("ku");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_LITHUANIAN, false)) {
-                        selectedSubtitles.add(new String[] { "lt", "Lithuanian" });
+                        selectedSubtitles.add("lt");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_MACEDONIAN, false)) {
-                        selectedSubtitles.add(new String[] { "mk", "Macedonian" });
+                        selectedSubtitles.add("mk");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_MALAY, false)) {
-                        selectedSubtitles.add(new String[] { "ms", "Malay" });
+                        selectedSubtitles.add("ms");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_NORWEGIAN_BOKMAL, false)) {
-                        selectedSubtitles.add(new String[] { "nb", "Norwegian Bokmal" });
+                        selectedSubtitles.add("nb");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_PERSIAN, false)) {
-                        selectedSubtitles.add(new String[] { "fa", "Persian" });
+                        selectedSubtitles.add("fa");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_POLISH, false)) {
-                        selectedSubtitles.add(new String[] { "pl", "Polish" });
+                        selectedSubtitles.add("pl");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_PORTUGUESE, false)) {
-                        selectedSubtitles.add(new String[] { "pt", "Portuguese" });
+                        selectedSubtitles.add("pt");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_PORTUGUESE_BRAZILIAN, false)) {
-                        selectedSubtitles.add(new String[] { "pt-br", "Portuguese, Brazilian" });
+                        selectedSubtitles.add("pt-br");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_ROMANIAN, false)) {
-                        selectedSubtitles.add(new String[] { "ro", "Romanian" });
+                        selectedSubtitles.add("ro");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_RUSSIAN, false)) {
-                        selectedSubtitles.add(new String[] { "ru", "Russian" });
+                        selectedSubtitles.add("ru");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_SERBIAN, false)) {
-                        selectedSubtitles.add(new String[] { "sr", "Serbian" });
+                        selectedSubtitles.add("sr");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_SLOVAK, false)) {
-                        selectedSubtitles.add(new String[] { "sk", "Slovak" });
+                        selectedSubtitles.add("sk");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_SLOVENIAN, false)) {
-                        selectedSubtitles.add(new String[] { "sl", "Slovenian" });
+                        selectedSubtitles.add("sl");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_SPANISH, false)) {
-                        selectedSubtitles.add(new String[] { "es", "Spanish" });
+                        selectedSubtitles.add("es");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_SWEDISH, false)) {
-                        selectedSubtitles.add(new String[] { "sv", "Swedish" });
+                        selectedSubtitles.add("sv");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_THAI, false)) {
-                        selectedSubtitles.add(new String[] { "th", "Thai" });
+                        selectedSubtitles.add("th");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_TURKISH, false)) {
-                        selectedSubtitles.add(new String[] { "tr", "Turkish" });
+                        selectedSubtitles.add("tr");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_UKRAINIAN, false)) {
-                        selectedSubtitles.add(new String[] { "uk", "Ukrainian" });
+                        selectedSubtitles.add("uk");
                     }
                     if (cfg.getBooleanProperty(jd.plugins.hoster.TedCom.GRAB_SUBTITLE_VIETNAMESE, false)) {
-                        selectedSubtitles.add(new String[] { "vi", "Vietnamese" });
+                        selectedSubtitles.add("vi");
                     }
                 }
-                // Find available qualities and add them to the decrypted links
-                for (final String[] selectedSubtitle : selectedSubtitles) {
-                    final String foundSubtitleDirectLink = foundSubtitles.get(selectedSubtitle[0]);
-                    if (foundSubtitleDirectLink != null) {
-                        final String subtitleName = selectedSubtitle[1];
-                        final DownloadLink dl = createDownloadlink("decrypted://decryptedtedcom.com/" + System.currentTimeMillis() + new Random().nextInt(100000));
-                        final String finalName = title + "_subtitle_" + subtitleName + ".vtt";
-                        dl.setFinalFileName(finalName);
-                        dl.setProperty("finalfilename", finalName);
-                        dl.setProperty("directlink", foundSubtitleDirectLink);
-                        dl.setProperty("type", "subtitle");
-                        dl.setAvailable(true);
-                        fp.add(dl);
-                        dl.setContentUrl(parameter);
-                        decryptedLinks.add(dl);
+                final String projectMastersID = new Regex(hlsMaster, "/project_masters/(\\d+)").getMatch(0);
+                for (DownloadLink hlsLink : hlsLinks) {
+                    final HlsContainerStorable hlsContainer = HlsContainerStorable.restoreFrom(hlsLink);
+                    final List<HlsContainerMediaStorable> subtitles = hlsContainer.getMedia(TYPE.SUBTITLES, hlsContainer.getSubtitlesGroup());
+                    if (subtitles.size() == 0) {
+                        decryptedLinks.add(hlsLink);
+                        continue;
+                    }
+                    for (HlsContainerMediaStorable subtitle : subtitles) {
+                        if (selectedSubtitles == null || selectedSubtitles.contains(subtitle.getLanguage().toLowerCase(Locale.ROOT))) {
+                            decryptedLinks.add(hlsLink);
+                            if (projectMastersID != null) {
+                                final DownloadLink subtitlevtt = createDownloadlink("https://hls.ted.com/project_masters/" + projectMastersID + "/subtitles/" + subtitle.getLanguage().toLowerCase(Locale.ROOT) + "/full.vtt");
+                                subtitlevtt.setAvailable(true);
+                                subtitlevtt.setProperty(DirectHTTP.PROPERTY_CUSTOM_HOST, getHost());
+                                final String finalName = title + "_subtitle_" + subtitle.getName() + ".vtt";
+                                subtitlevtt.setFinalFileName(finalName);
+                                subtitlevtt.setProperty(DirectHTTP.FIXNAME, finalName);
+                                subtitlevtt.setContentUrl(parameter);
+                                decryptedLinks.add(subtitlevtt);
+                            }
+                        }
                     }
                 }
+                final Iterator<DownloadLink> it = hlsLinks.iterator();
+                while (it.hasNext()) {
+                    final DownloadLink next = it.next();
+                    /* TODO: remove unwanted qualities */
+                }
+                if (decryptedLinks.size() == 0 && hlsLinks.size() > 0) {
+                    throw new DecrypterRetryException(RetryReason.PLUGIN_SETTINGS);
+                }
+            }
+            for (DownloadLink decryptedLink : decryptedLinks) {
+                decryptedLink.setContentUrl(parameter);
+                fp.add(decryptedLink);
             }
         }
     }

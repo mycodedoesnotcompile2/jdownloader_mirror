@@ -22,7 +22,6 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -40,7 +39,6 @@ import org.appwork.utils.formatter.TimeFormatter;
 import org.appwork.utils.parser.UrlQuery;
 import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
 import org.jdownloader.controlling.filter.CompiledFiletypeFilter.CompiledFiletypeExtension;
-import org.jdownloader.controlling.filter.CompiledFiletypeFilter.FILETYPE;
 import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
@@ -73,7 +71,7 @@ import jd.plugins.download.HashInfo;
 import jd.plugins.download.raf.HTTPDownloader;
 import jd.utils.JDUtilities;
 
-@HostPlugin(revision = "$Revision: 54328 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
+@HostPlugin(revision = "$Revision: 54340 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
 public class FlickrCom extends PluginForHost {
     public FlickrCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -1248,7 +1246,7 @@ public class FlickrCom extends PluginForHost {
             /* Important: Check for /photo_download.gne otherwise getFileNameExtensionFromURL will return .gne as extension */
             final String extensionFromURL = getFileNameExtensionFromURL(url, null);
             final CompiledFiletypeExtension fileTypeExtension = CompiledFiletypeFilter.getExtensionsFilterInterface(extensionFromURL);
-            if (fileTypeExtension != null && EnumSet.of(FILETYPE.IMAGE, FILETYPE.VIDEO).contains(fileTypeExtension.getFILETYPE())) {
+            if (fileTypeExtension != null && (CompiledFiletypeFilter.VideoExtensions.MP4.isSameExtensionGroup(fileTypeExtension) || CompiledFiletypeFilter.ImageExtensions.PNG.isSameExtensionGroup(fileTypeExtension))) {
                 extension = extensionFromURL;
             } else {
                 extension = link.getStringProperty(PROPERTY_EXT, defaultPhotoExt);
