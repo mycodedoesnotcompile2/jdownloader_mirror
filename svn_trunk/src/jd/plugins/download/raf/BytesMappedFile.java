@@ -88,44 +88,45 @@ public class BytesMappedFile implements FileBytesCacheFlusher {
     }
 
     public synchronized boolean close(BytesMappedFileCallback callback) throws IOException {
-        if (callBacks.remove(callback) && callBacks.size() == 0) {
-            try {
-                final RandomAccessFile raf = this.raf;
-                if (raf != null) {
-                    try {
-                        raf.getChannel().force(true);
-                    } finally {
-                        raf.close();
-                    }
-                }
-                return true;
-            } finally {
-                ioException = null;
-                raf = null;
-            }
+        if (!callBacks.remove(callback) || callBacks.size() > 0) {
+            return false;
         }
-        return false;
+        try {
+            final RandomAccessFile raf = this.raf;
+            if (raf != null) {
+                try {
+                    raf.getChannel().force(true);
+                } finally {
+                    raf.close();
+                }
+            }
+            return true;
+        } finally {
+            ioException = null;
+            raf = null;
+        }
     }
 
     @Override
     public synchronized void flushed() {
         final RandomAccessFile raf = this.raf;
-        if (raf != null && flushFlag) {
-            try {
-                if (ioException == null) {
-                    raf.getChannel().force(true);
-                    onFlushed();
-                }
-            } catch (IOException e) {
-                if (this.ioException == null) {
-                    this.ioException = e;
-                }
-            } finally {
-                flushFlag = false;
-                for (BytesMappedFileCallback callback : callBacks) {
-                    if (callback != null) {
-                        callback.onFlush(this, this.ioException);
-                    }
+        if (raf == null || !flushFlag) {
+            return;
+        }
+        try {
+            if (ioException == null) {
+                raf.getChannel().force(true);
+                onFlushed();
+            }
+        } catch (IOException e) {
+            if (this.ioException == null) {
+                this.ioException = e;
+            }
+        } finally {
+            flushFlag = false;
+            for (BytesMappedFileCallback callback : callBacks) {
+                if (callback != null) {
+                    callback.onFlush(this, this.ioException);
                 }
             }
         }
@@ -156,21 +157,25 @@ public class BytesMappedFile implements FileBytesCacheFlusher {
     @Override
     public synchronized void flush(byte[] writeCache, int writeCachePosition, int length, long fileWritePosition) {
         final RandomAccessFile raf = this.raf;
-        if (raf != null && ioException == null) {
-            try {
-                final long skippable = bytesMap.skippable(fileWritePosition, length);
-                if (skippable < length) {
-                    final int cachePosition = writeCachePosition + (int) skippable;
-                    final int writeLength = length - (int) skippable;
-                    final long filePosition = fileWritePosition + skippable;
-                    raf.seek(filePosition);
-                    raf.write(writeCache, cachePosition, writeLength);
-                    bytesMap.mark(filePosition, writeLength);
-                    flushFlag = true;
-                }
-            } catch (IOException e) {
-                ioException = e;
+        if (raf == null || ioException != null) {
+            return;
+        }
+        try {
+            final long skippable = bytesMap.skippable(fileWritePosition, length);
+            if (skippable >= length) {
+                return;
             }
+            final int cachePosition = writeCachePosition + (int) skippable;
+            final int writeLength = length - (int) skippable;
+            final long filePosition = fileWritePosition + skippable;
+            raf.seek(filePosition);
+            raf.write(writeCache, cachePosition, writeLength);
+            bytesMap.mark(filePosition, writeLength);
+            flushFlag = true;
+        } catch (IOException e) {
+            ioException = e;
+            /* flushed() only informs the callbacks if flushFlag is set, also needed if the first write already fails */
+            flushFlag = true;
         }
     }
 }

@@ -106,7 +106,7 @@ import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 import jd.plugins.components.UserAgents;
 
-@HostPlugin(revision = "$Revision: 54336 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54349 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XFileSharingProBasic extends PluginForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
@@ -2075,6 +2075,8 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
     }
 
     public String[] scanInfo(final String html, final String[] fileInfo) {
+        fileInfo[0] = null;
+        fileInfo[1] = null;
         final DownloadLink link = this.getDownloadLink();
         final String urlFUID = this.getFUIDFromURL(link);
         String quotedFUID = null;
@@ -2292,7 +2294,13 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
                 filesizeWithUnit = new Regex(html, "class\\s*=\\s*\"statd\"\\s*>\\s*size\\s*</span>\\s*<span>\\s*([0-9\\.]+\\s*[MBTGK]+)\\s*<").getMatch(0);
             }
             if (this.supports_availablecheck_filesize_html() && StringUtils.isEmpty(filesizeWithUnit)) {
-                filesizeWithUnit = scanGenericFileSize(html);
+                String htmlForGenericFileSizeScan = html;
+                if (filename != null) {
+                    /* remove everything that should not be part of generic file size scan */
+                    htmlForGenericFileSizeScan = htmlForGenericFileSizeScan.replaceAll(Pattern.quote(filename), "REMOVED_FILENAME");
+                    htmlForGenericFileSizeScan = htmlForGenericFileSizeScan.replaceAll(Pattern.quote(Encoding.htmlOnlyDecode(filename)), "REMOVED_FILENAME");
+                }
+                filesizeWithUnit = scanGenericFileSize(htmlForGenericFileSizeScan);
             }
         }
         fileInfo[0] = filename;
@@ -2309,10 +2317,15 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
     }
 
     protected String scanGenericFileSize(final String html) {
+        /* remove everything that should not be part of generic file size scan */
+        String htmlForGenericFileSizeScan = html;
+        htmlForGenericFileSizeScan = htmlForGenericFileSizeScan.replaceAll("<title[^>]*>[^<]*</title>", "REMOVED_TITLE");
+        htmlForGenericFileSizeScan = htmlForGenericFileSizeScan.replaceAll("<meta[^>]*>[^<]*</meta>", "REMOVED_META");
+        htmlForGenericFileSizeScan = htmlForGenericFileSizeScan.replaceAll("<meta[^>]*>", "REMOVED_META");
         // sync with YetiShareCore.scanInfo- Generic failover
-        String ret = new Regex(html, "(?:>\\s*|\\(\\s*|\"\\s*|\\[\\s*|\\s+)([0-9\\.]+(?:\\s+|\\&nbsp;)?(bytes)(?!ps|/s|\\w|\\s*Storage|\\s*Disk|\\s*Space|\\s*traffic))").getMatch(0);
+        String ret = new Regex(htmlForGenericFileSizeScan, "(?:>\\s*|\\(\\s*|\"\\s*|\\[\\s*|\\s+)([0-9\\.]+(?:\\s+|\\&nbsp;)?(bytes)(?!ps|/s|\\w|\\s*Storage|\\s*Disk|\\s*Space|\\s*traffic))").getMatch(0);
         if (StringUtils.isEmpty(ret)) {
-            ret = new Regex(html, "(?:>\\s*|\\(\\s*|\"\\s*|\\[\\s*|\\s+)([0-9\\.]+(?:\\s+|\\&nbsp;)?(TB|GB|MB|KB)(?!ps|/s|\\w|\\s*Storage|\\s*Disk|\\s*Space|\\s*traffic))").getMatch(0);
+            ret = new Regex(htmlForGenericFileSizeScan, "(?:>\\s*|\\(\\s*|\"\\s*|\\[\\s*|\\s+)([0-9\\.]+(?:\\s+|\\&nbsp;)?(TB|GB|MB|KB)(?!ps|/s|\\w|\\s*Storage|\\s*Disk|\\s*Space|\\s*traffic))").getMatch(0);
         }
         return ret;
     }
@@ -2424,7 +2437,21 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
                         /* Add URL-encoded newline */
                         sb.append("%0A");
                     }
-                    sb.append(URLEncode.encodeURIComponent(this.getNormalizedDownloadURL(link)));
+                    final String url = this.getNormalizedDownloadURL(link);
+                    /**
+                     * 2026-12-14: Down below is a workaround for URLs containing already url-encoded file names. <br>
+                     * If we double-encode them, XFS mass-linkchecker will declare them as offline. By removing the url-encoded part of the
+                     * link, we can avoid this problem. <br>
+                     * TODO: implement proper fix
+                     */
+                    final String url_without_filename = new Regex(url, "(https?://[^/]+/[a-z0-9]{12})/.+").getMatch(0);
+                    final String url_for_linkcheck;
+                    if (url_without_filename != null) {
+                        url_for_linkcheck = url_without_filename;
+                    } else {
+                        url_for_linkcheck = url;
+                    }
+                    sb.append(URLEncode.encodeURIComponent(url_for_linkcheck));
                 }
                 {
                     /* Check if the mass-linkchecker works and which check-type we have to use */
@@ -5097,6 +5124,10 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
                 logger.info("No apikey found");
                 break obtainAccountInfoFromAPI;
             }
+            final String oldApikey = this.getAPIKeyFromAccount(account);
+            if (oldApikey != null && !oldApikey.equals(apikey)) {
+                logger.info("API key has changed | old: " + oldApikey + " | new: " + apikey);
+            }
             this.setAPIKey(account, br2, apikey);
             logger.info("Trying to get AccountInfo via account API: " + apikey);
             /* Save apikey for later usage */
@@ -6743,17 +6774,18 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
                     } else {
                         apiDownloadsPossible = Boolean.FALSE;
                     }
-                } catch (APIUnavailableException e) {
+                } catch (final APIUnavailableException e) {
                     logger.log(e);
                     apiDownloadsPossible = Boolean.FALSE;
                 } catch (final PluginException e) {
-                    logger.log(e);
                     if (e.getLinkStatus() == LinkStatus.ERROR_FILE_NOT_FOUND) {
                         /**
                          * Typically this happens when downloads are not possible via API: <br>
                          */
                         /* {"server_time":"2023-11-30 15:53:33","status":404,"msg":"no file"} */
                         apiDownloadsPossible = Boolean.TRUE;
+                    } else {
+                        logger.log(e);
                     }
                 } catch (final InterruptedException e) {
                     throw e;
@@ -7817,7 +7849,6 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
              * "application/octet-stream" (e.g. filejoker) or "text/html". Check the content so that real files with a size of 7 bytes are
              *
              * not rejected.
-             *
              */
             // filejoker
             // HTTP/1.1 200 OK

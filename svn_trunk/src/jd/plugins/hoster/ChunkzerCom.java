@@ -17,6 +17,7 @@ package jd.plugins.hoster;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -52,7 +53,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54322 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54347 $", interfaceVersion = 3, names = {}, urls = {})
 public class ChunkzerCom extends PluginForHost {
     public ChunkzerCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -98,8 +99,11 @@ public class ChunkzerCom extends PluginForHost {
     private static final String  PROPERTY_MAXCHUNKS          = "maxchunks";
     private static final String  PROPERTY_DIRECTURL          = "directurl";
     private static final String  PROPERTY_SUFFIX_TIMESTAMP   = "_timestamp";
-    /* According to the API docs, a download URL is valid for 30 minutes. */
+    private static final String  PROPERTY_SUFFIX_LAST_STOP   = "_last_stop";
+    /* A download URL has to be started within 30 minutes, a started one keeps working for 30 minutes after it last stopped... */
     private static final long    DIRECTURL_LIFETIME_MILLIS   = TimeUnit.MINUTES.toMillis(30);
+    /* ...but at most this long past the deadline to start it. */
+    private static final long    DIRECTURL_MAX_RESUME_MILLIS = TimeUnit.HOURS.toMillis(48);
     /* Account property: Set once extraTrafficLeft was seen above 0. */
     private static final String  PROPERTY_EXTRA_TRAFFIC_SEEN = "extra_traffic_seen";
     private static final Pattern PATTERN_FILE                = Pattern.compile("/[fve]/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})", Pattern.CASE_INSENSITIVE);
@@ -407,7 +411,14 @@ public class ChunkzerCom extends PluginForHost {
             /* Keep the URL to be able to resume without requesting a new one. */
             storeDirecturl(link, account, directurl);
         }
-        dl.startDownload();
+        final String lastStopProperty = getDirecturlProperty(account) + PROPERTY_SUFFIX_LAST_STOP;
+        /* -1 = started but not stopped yet. It stays if JDownloader gets killed while downloading. */
+        link.setProperty(lastStopProperty, -1l);
+        try {
+            dl.startDownload();
+        } finally {
+            link.setProperty(lastStopProperty, System.currentTimeMillis());
+        }
     }
 
     /** The download URL depends on the plan (speed), so there is one per account type. */
@@ -417,27 +428,59 @@ public class ChunkzerCom extends PluginForHost {
 
     private void storeDirecturl(final DownloadLink link, final Account account, final String directurl) {
         link.setProperty(getDirecturlProperty(account), directurl);
-        /* Wall clock: The timestamp has to stay comparable after a restart. */
+        /* The timestamp has to stay comparable after a restart. */
         link.setProperty(getDirecturlProperty(account) + PROPERTY_SUFFIX_TIMESTAMP, System.currentTimeMillis());
+        link.removeProperty(getDirecturlProperty(account) + PROPERTY_SUFFIX_LAST_STOP);
     }
 
-    /** Returns null if there is no stored download URL or if it is expired. */
+    /**
+     * Returns the stored download URL of this link and account type, or null if there is none or if it is expired. </br>
+     * How long a download URL works depends on whether a download has been started on it:
+     * <ul>
+     * <li>never started: until the deadline to start it</li>
+     * <li>started: until 30 minutes after the download last stopped, at most 48 hours past that deadline</li>
+     * </ul>
+     * This is only what the client expects, the server has the last word: It answers 401 or 403 if a URL no longer works.
+     */
     private String getStoredDirecturl(final DownloadLink link, final Account account) {
         final String url = link.getStringProperty(getDirecturlProperty(account));
         if (url == null) {
+            /* Nothing stored or removed because it did not work anymore */
             return null;
         }
-        /* "e" = expire timestamp in milliseconds. If it is missing, go by the time the URL was stored. */
+        /*
+         * The URL parameter "e" is the deadline to start a download, in milliseconds (13 digits). It is not the end of the URL: A started
+         * download may go on past it. If it is missing, assume 30 minutes from the time the URL was stored.
+         */
         final String expireParameter = new Regex(url, "[?&]e=(\\d{13})(?:&|$)").getMatch(0);
-        final long expiresAt;
+        final long startDeadline;
         if (expireParameter != null) {
-            expiresAt = Long.parseLong(expireParameter);
+            startDeadline = Long.parseLong(expireParameter);
         } else {
-            expiresAt = link.getLongProperty(getDirecturlProperty(account) + PROPERTY_SUFFIX_TIMESTAMP, 0) + DIRECTURL_LIFETIME_MILLIS;
+            startDeadline = link.getLongProperty(getDirecturlProperty(account) + PROPERTY_SUFFIX_TIMESTAMP, 0) + DIRECTURL_LIFETIME_MILLIS;
         }
-        if (System.currentTimeMillis() >= expiresAt) {
+        /* Time at which the last download on this URL stopped: 0 = never started, -1 = started but the stop has not been recorded. */
+        final long lastStop = link.getLongProperty(getDirecturlProperty(account) + PROPERTY_SUFFIX_LAST_STOP, 0);
+        final long expiresAt;
+        if (lastStop == 0) {
+            /* Never started -> Only the deadline counts */
+            expiresAt = startDeadline;
+        } else if (lastStop == -1) {
+            /*
+             * The download is running right now or JDownloader got killed while it was running. Time of the stop is unknown: Keep the URL as
+             * long as possible, trying an expired one does no harm.
+             */
+            expiresAt = startDeadline + DIRECTURL_MAX_RESUME_MILLIS;
+        } else {
+            /* Stopped, e.g. paused -> 30 minutes to resume it, but never longer than the absolute maximum */
+            expiresAt = Math.min(lastStop + DIRECTURL_LIFETIME_MILLIS, startDeadline + DIRECTURL_MAX_RESUME_MILLIS);
+        }
+        /* Expired URLs are not removed here: A new one overwrites them, see storeDirecturl. */
+        final long timeLeft = expiresAt - System.currentTimeMillis();
+        if (timeLeft <= 0) {
             return null;
         } else {
+            logger.info("Should still be valid until " + new Date(expiresAt) + " | Time left: " + TimeFormatter.formatMilliSeconds(timeLeft, 0));
             return url;
         }
     }
@@ -445,6 +488,7 @@ public class ChunkzerCom extends PluginForHost {
     private void removeDirecturl(final DownloadLink link, final Account account) {
         link.removeProperty(getDirecturlProperty(account));
         link.removeProperty(getDirecturlProperty(account) + PROPERTY_SUFFIX_TIMESTAMP);
+        link.removeProperty(getDirecturlProperty(account) + PROPERTY_SUFFIX_LAST_STOP);
     }
 
     /** Tries to continue with the stored download URL. Returns false if there is none or it can no longer be used (it is removed then). */

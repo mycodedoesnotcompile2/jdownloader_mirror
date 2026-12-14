@@ -13,18 +13,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import jd.http.Browser;
+import jd.plugins.DownloadLink;
+import jd.plugins.LinkStatus;
+import jd.plugins.PluginException;
+import jd.plugins.hoster.GenericM3u8;
+
 import org.appwork.exceptions.WTFException;
 import org.appwork.utils.DebugMode;
 import org.appwork.utils.Regex;
 import org.appwork.utils.StringUtils;
 import org.jdownloader.downloader.hls.M3U8Playlist;
 import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
-
-import jd.http.Browser;
-import jd.plugins.DownloadLink;
-import jd.plugins.LinkStatus;
-import jd.plugins.PluginException;
-import jd.plugins.hoster.GenericM3u8;
 
 public class HlsContainer {
     private final static int VERSION = 2;
@@ -518,7 +518,7 @@ public class HlsContainer {
         return ret;
     }
 
-    private static <T extends MEDIAInterface> List<T> filterMedia(List<T> media, TYPE type, final String groupID) {
+    public static <T extends MEDIAInterface> List<T> filterMedia(List<T> media, TYPE type, final String groupID) {
         final List<T> ret = new ArrayList<T>();
         if (media == null || media.size() == 0) {
             return ret;
@@ -1121,54 +1121,54 @@ public class HlsContainer {
         setPropertiesOnDownloadLink(link, getMedia());
     }
 
-    public void setPropertiesOnDownloadLink(final DownloadLink link, final List<HlsContainer.MEDIA> mediaList) throws IOException {
+    public void setPropertiesOnDownloadLink(final DownloadLink link, final List<? extends HlsContainer.MEDIAInterface> mediaList) throws IOException {
         if (mediaList != null) {
-            setPropertiesOnDownloadLink(link, mediaList.toArray(new HlsContainer.MEDIA[0]));
+            setPropertiesOnDownloadLink(link, mediaList.toArray(new HlsContainer.MEDIAInterface[0]));
         } else {
-            setPropertiesOnDownloadLink(link, new HlsContainer.MEDIA[0]);
+            setPropertiesOnDownloadLink(link, new HlsContainer.MEDIAInterface[0]);
         }
     }
 
-    public void setPropertiesOnDownloadLink(final DownloadLink link, final HlsContainer.MEDIA... mediaList) throws IOException {
+    public void setPropertiesOnDownloadLink(final DownloadLink link, final HlsContainer.MEDIAInterface... mediaList) throws IOException {
         oldVariant: {// old variant to store information
-            if (this.getWidth() > 0) {
-                link.setProperty(GenericM3u8.PROPERTY_WIDTH, this.getWidth());
-            } else {
-                link.removeProperty(GenericM3u8.PROPERTY_WIDTH);
-            }
-            if (this.getHeight() > 0) {
-                link.setProperty(GenericM3u8.PROPERTY_HEIGHT, this.getHeight());
-            } else {
-                link.removeProperty(GenericM3u8.PROPERTY_HEIGHT);
-            }
-            if (this.getFramerate() > 0) {
-                link.setProperty(GenericM3u8.PROPERTY_FRAME_RATE, this.getFramerate());
-            } else {
-                link.removeProperty(GenericM3u8.PROPERTY_FRAME_RATE);
-            }
-            if (this.getBandwidth() > 0) {
-                link.setProperty(GenericM3u8.PROPERTY_BANDWIDTH, this.getBandwidth());
-            } else {
-                link.removeProperty(GenericM3u8.PROPERTY_BANDWIDTH);
-            }
-            if (this.getAverageBandwidth() > 0) {
-                link.setProperty(GenericM3u8.PROPERTY_BANDWIDTH_AVERAGE, this.getAverageBandwidth());
-            } else {
-                link.removeProperty(GenericM3u8.PROPERTY_BANDWIDTH_AVERAGE);
-            }
-            link.setProperty(GenericM3u8.PROPERTY_M3U8_NAME, this.getName());
-            link.setProperty(GenericM3u8.PROPERTY_M3U8_CODECS, this.getCodecs());
+        if (this.getWidth() > 0) {
+            link.setProperty(GenericM3u8.PROPERTY_WIDTH, this.getWidth());
+        } else {
+            link.removeProperty(GenericM3u8.PROPERTY_WIDTH);
         }
-        newVariant: {
-            // new variant to store the information
-            final HlsContainerStorable containerStorable = new HlsContainerStorable(this);
-            for (HlsContainer.MEDIA mediaEntry : mediaList) {
-                if (mediaEntry == null) {
-                    continue;
-                }
-                containerStorable.getMedia().add(new HlsContainerMediaStorable(mediaEntry));
-            }
-            containerStorable.writeTo(link);
+        if (this.getHeight() > 0) {
+            link.setProperty(GenericM3u8.PROPERTY_HEIGHT, this.getHeight());
+        } else {
+            link.removeProperty(GenericM3u8.PROPERTY_HEIGHT);
         }
+        if (this.getFramerate() > 0) {
+            link.setProperty(GenericM3u8.PROPERTY_FRAME_RATE, this.getFramerate());
+        } else {
+            link.removeProperty(GenericM3u8.PROPERTY_FRAME_RATE);
+        }
+        if (this.getBandwidth() > 0) {
+            link.setProperty(GenericM3u8.PROPERTY_BANDWIDTH, this.getBandwidth());
+        } else {
+            link.removeProperty(GenericM3u8.PROPERTY_BANDWIDTH);
+        }
+        if (this.getAverageBandwidth() > 0) {
+            link.setProperty(GenericM3u8.PROPERTY_BANDWIDTH_AVERAGE, this.getAverageBandwidth());
+        } else {
+            link.removeProperty(GenericM3u8.PROPERTY_BANDWIDTH_AVERAGE);
+        }
+        link.setProperty(GenericM3u8.PROPERTY_M3U8_NAME, this.getName());
+        link.setProperty(GenericM3u8.PROPERTY_M3U8_CODECS, this.getCodecs());
+    }
+    newVariant: {
+        // new variant to store the information
+        final HlsContainerStorable containerStorable = new HlsContainerStorable(this);
+        for (HlsContainer.MEDIAInterface mediaEntry : mediaList) {
+            if (mediaEntry == null) {
+                continue;
+            }
+            containerStorable.getMedia().add(new HlsContainerMediaStorable(mediaEntry));
+        }
+        containerStorable.writeTo(link);
+    }
     }
 }

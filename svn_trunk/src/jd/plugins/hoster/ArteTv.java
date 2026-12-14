@@ -19,12 +19,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-import org.appwork.utils.StringUtils;
-import org.jdownloader.downloader.hls.HLSContent;
-import org.jdownloader.downloader.hls.HLSDownloader;
-import org.jdownloader.plugins.components.hls.HlsContainerStorable;
-import org.jdownloader.plugins.controller.LazyPlugin;
-
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.URLConnectionAdapter;
@@ -35,7 +29,13 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54239 $", interfaceVersion = 3, names = { "arte.tv" }, urls = { "" })
+import org.appwork.utils.StringUtils;
+import org.jdownloader.downloader.hls.HLSContent;
+import org.jdownloader.downloader.hls.HLSDownloader;
+import org.jdownloader.plugins.components.hls.HlsContainerStorable;
+import org.jdownloader.plugins.controller.LazyPlugin;
+
+@HostPlugin(revision = "$Revision: 54346 $", interfaceVersion = 3, names = { "arte.tv" }, urls = { "" })
 public class ArteTv extends PluginForHost {
     @SuppressWarnings("deprecation")
     public ArteTv(PluginWrapper wrapper) {
@@ -57,9 +57,8 @@ public class ArteTv extends PluginForHost {
         final String directurl = getDirectURL(link);
         if (directurl != null) {
             return directurl;
-        } else {
-            return super.getPluginContentURL(link);
         }
+        return super.getPluginContentURL(link);
     }
 
     @Override
@@ -75,7 +74,11 @@ public class ArteTv extends PluginForHost {
             try {
                 handleConnectionErrors(br, con);
                 if (con.getCompleteContentLength() > 0) {
-                    link.setVerifiedFileSize(con.getCompleteContentLength());
+                    if (con.isContentDecoded()) {
+                        link.setDownloadSize(con.getCompleteContentLength());
+                    } else {
+                        link.setVerifiedFileSize(con.getCompleteContentLength());
+                    }
                 }
                 findAndSetMd5Hash(link, con);
             } finally {
@@ -96,8 +99,8 @@ public class ArteTv extends PluginForHost {
             // HTTP/1.0 408 Request Time-out
             // Server: AkamaiGHost
             /**
-             * <TITLE>Request Timeout</TITLE> </HEAD><BODY>
-             * <H1>Request Timeout</H1> The server timed out while waiting for the browser's request.
+             * <TITLE>Request Timeout</TITLE> </HEAD><BODY> <H1>Request Timeout</H1> The server timed out while waiting for the browser's
+             * request.
              * <P>
              */
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Request Time-out", TimeUnit.MINUTES.toMillis(15));

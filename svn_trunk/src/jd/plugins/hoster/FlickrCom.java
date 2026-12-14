@@ -71,7 +71,7 @@ import jd.plugins.download.HashInfo;
 import jd.plugins.download.raf.HTTPDownloader;
 import jd.utils.JDUtilities;
 
-@HostPlugin(revision = "$Revision: 54340 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
+@HostPlugin(revision = "$Revision: 54347 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
 public class FlickrCom extends PluginForHost {
     public FlickrCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -1243,7 +1243,11 @@ public class FlickrCom extends PluginForHost {
         String extension = getFileNameExtensionFromString(link.getStringProperty(PROPERTY_CONTENT_DISPOSITION_FILENAME));
         if (StringUtils.isEmpty(extension)) {
             final String url = getStoredDirecturl(link);
-            /* Important: Check for /photo_download.gne otherwise getFileNameExtensionFromURL will return .gne as extension */
+            /**
+             * Important: Check for CompiledFiletypeExtension otherwise url to original file containing "/photo_download.gne" via
+             * getFileNameExtensionFromURL will return .gne as extension. <br>
+             * We know that flickr only hosts video and image files so we can check if the extension we get is trustworthy.
+             */
             final String extensionFromURL = getFileNameExtensionFromURL(url, null);
             final CompiledFiletypeExtension fileTypeExtension = CompiledFiletypeFilter.getExtensionsFilterInterface(extensionFromURL);
             if (fileTypeExtension != null && (CompiledFiletypeFilter.VideoExtensions.MP4.isSameExtensionGroup(fileTypeExtension) || CompiledFiletypeFilter.ImageExtensions.PNG.isSameExtensionGroup(fileTypeExtension))) {

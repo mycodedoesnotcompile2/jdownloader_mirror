@@ -18,18 +18,20 @@ package jd.plugins.hoster;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.appwork.utils.Regex;
+import org.jdownloader.plugins.components.XFileSharingProBasic;
+
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.plugins.Account;
 import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
+import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 
-import org.jdownloader.plugins.components.XFileSharingProBasic;
-
-@HostPlugin(revision = "$Revision: 53511 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54347 $", interfaceVersion = 3, names = {}, urls = {})
 public class RapidXCloud extends XFileSharingProBasic {
     public RapidXCloud(final PluginWrapper wrapper) {
         super(wrapper);
@@ -118,5 +120,36 @@ public class RapidXCloud extends XFileSharingProBasic {
             /* 2025-10-30 */
             throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Website is under maintenance: 'We will be back shortly'");
         }
+    }
+
+    @Override
+    protected AvailableStatus massLinkcheckerParseFileInfo(final Browser br, final DownloadLink link) {
+        /*
+         * 2026-12-14: Online status is only given as a colored svg icon and the upstream method would pick up the dimensions of this icon
+         * as file size.
+         */
+        final String fuid = this.getFUIDFromURL(link);
+        final String html_for_fuid = br.getRegex("<tr[^>]*>((?!</?tr>).)*?" + fuid + "((?!</?tr>).)*?</tr>").getMatch(-1);
+        if (html_for_fuid == null) {
+            return AvailableStatus.UNCHECKED;
+        }
+        if (new Regex(html_for_fuid, "fill=\"red\"").patternFind()) {
+            link.setAvailable(false);
+            return AvailableStatus.FALSE;
+        } else if (!new Regex(html_for_fuid, "fill=\"green\"").patternFind()) {
+            return AvailableStatus.UNCHECKED;
+        }
+        link.setAvailable(true);
+        final String filesize = new Regex(html_for_fuid, "<td[^>]*>\\s*(\\d+(?:\\.\\d+)?\\s*[KMGT]?B)\\s*</td>").getMatch(0);
+        if (filesize != null) {
+            link.setDownloadSize(parseSize(Size.FILE, filesize));
+        }
+        return AvailableStatus.TRUE;
+    }
+
+    @Override
+    protected boolean supports_availablecheck_filesize_html() {
+        /* 2026-12-14: No file size in html anymore, disabled to prevent false positives */
+        return false;
     }
 }

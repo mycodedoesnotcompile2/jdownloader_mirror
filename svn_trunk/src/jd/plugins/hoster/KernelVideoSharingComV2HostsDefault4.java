@@ -20,9 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import org.appwork.utils.Regex;
-import org.jdownloader.plugins.components.config.KVSConfig;
+import java.util.regex.Pattern;
 
 import jd.PluginWrapper;
 import jd.http.Browser;
@@ -31,7 +29,10 @@ import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
 import jd.plugins.PluginException;
 
-@HostPlugin(revision = "$Revision: 54336 $", interfaceVersion = 3, names = {}, urls = {})
+import org.appwork.utils.Regex;
+import org.jdownloader.plugins.components.config.KVSConfig;
+
+@HostPlugin(revision = "$Revision: 54343 $", interfaceVersion = 3, names = {}, urls = {})
 public class KernelVideoSharingComV2HostsDefault4 extends KernelVideoSharingComV2 {
     public KernelVideoSharingComV2HostsDefault4(final PluginWrapper wrapper) {
         super(wrapper);
@@ -58,7 +59,18 @@ public class KernelVideoSharingComV2HostsDefault4 extends KernelVideoSharingComV
             }
             final Map<Integer, String> qualityMap = new HashMap<Integer, String>();
             for (String url : urls) {
-                final String resolution = new Regex(url, "_(\\d+)p").getMatch(0);
+                if (!isValidDirectURL(br, url)) {
+                    logger.info("Skipping invalid directurl: " + url);
+                    continue;
+                }
+                String resolution = new Regex(url, "_(\\d+)p").getMatch(0);
+                if (resolution == null) {
+                    resolution = new Regex(prop, "0,\"(\\d+)p\"\\],\"quality\":\\[0,null\\],\"src\":\\[0,\"" + Pattern.quote(url)).getMatch(0);
+                }
+                if (resolution == null) {
+                    logger.info("Skipping invalid directurl: " + url);
+                    continue;
+                }
                 qualityMap.put(Integer.parseInt(resolution), url);
             }
             final String ret = handleQualitySelection(br, link, qualityMap);

@@ -7,15 +7,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 
-import org.appwork.utils.UniqueAlltimeID;
-import org.jdownloader.plugins.components.hls.HlsContainer;
-import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
-import org.jdownloader.plugins.components.hls.HlsContainerStorable;
-
 import jd.http.Browser;
 import jd.plugins.DownloadLink;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
+
+import org.appwork.utils.UniqueAlltimeID;
+import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIAInterface;
+import org.jdownloader.plugins.components.hls.HlsContainerStorable;
 
 public class HLSContent {
     protected long id = UniqueAlltimeID.next();
@@ -45,16 +46,16 @@ public class HLSContent {
         if (found == null) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
-        return load(br, found, linkContainer.getMedia().toArray(new MEDIA[0]));
+        return load(br, found, linkContainer.getMedia().toArray(new MEDIAInterface[0]));
     }
 
-    public static List<HLSContent> load(final Browser br, HlsContainer hls, MEDIA... wantedMedia) throws Exception {
+    public static List<HLSContent> load(final Browser br, HlsContainer hls, MEDIAInterface... wantedMedia) throws Exception {
         final List<M3U8Playlist> m3u8 = hls.getM3U8(br.cloneBrowser());
         if (m3u8.size() != 1) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
         final HLSContent hlsContent = new HLSContent(m3u8.get(0));
-        for (MEDIA lookupMedia : wantedMedia) {
+        for (MEDIAInterface lookupMedia : wantedMedia) {
             final MEDIA media = hls.findMEDIA(lookupMedia);
             if (media == null) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -169,6 +170,6 @@ public class HLSContent {
     }
 
     public int size() {
-        return 1/* main */ + getMediaPlayLists().size()/* audioTracks/subTitles */;
+        return 1/* main */+ getMediaPlayLists().size()/* audioTracks/subTitles */;
     }
 }

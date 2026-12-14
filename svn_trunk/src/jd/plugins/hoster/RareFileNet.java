@@ -28,7 +28,7 @@ import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
 
-@HostPlugin(revision = "$Revision: 49171 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54349 $", interfaceVersion = 3, names = {}, urls = {})
 public class RareFileNet extends XFileSharingProBasic {
     public RareFileNet(final PluginWrapper wrapper) {
         super(wrapper);
@@ -133,6 +133,11 @@ public class RareFileNet extends XFileSharingProBasic {
         regexStuff.add("(display: ?none;\">.*?</div>)");
         regexStuff.add("(visibility:hidden>.*?<)");
         regexStuff.add("(<div style=\"display:none\"><BR>.*?<br><br>)");
+        /*
+         * 2026-12-14: Avoid free accounts being detected as premium accounts with 60 seconds of premium time lol) via page:
+         * http://www.rarefile.net/?op=payments
+         */
+        regexStuff.add("(<td>\\d+ seconds</td>)");
         return regexStuff;
     }
 

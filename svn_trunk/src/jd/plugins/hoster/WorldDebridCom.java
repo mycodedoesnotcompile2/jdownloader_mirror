@@ -22,6 +22,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.storage.JSonMapperException;
+import org.appwork.storage.JSonStorage;
+import org.appwork.storage.TypeRef;
+import org.appwork.utils.Hash;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.formatter.TimeFormatter;
+import org.jdownloader.plugins.controller.LazyPlugin;
+
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.Request;
@@ -40,16 +49,8 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.MultiHosterManagement;
 
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.storage.JSonMapperException;
-import org.appwork.storage.JSonStorage;
-import org.appwork.storage.TypeRef;
-import org.appwork.utils.Hash;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.formatter.TimeFormatter;
-import org.jdownloader.plugins.controller.LazyPlugin;
-
-@HostPlugin(revision = "$Revision: 53530 $", interfaceVersion = 3, names = { "world-debrid.com" }, urls = { "" })
+/** Alternative domain: world-debrid.net */
+@HostPlugin(revision = "$Revision: 54347 $", interfaceVersion = 3, names = { "world-debrid.com" }, urls = { "" })
 public class WorldDebridCom extends PluginForHost {
     private static MultiHosterManagement mhm                    = new MultiHosterManagement("world-debrid.com");
     private final String                 PROPERTY_ACCESS_TOKEN  = "access_token";
@@ -86,7 +87,17 @@ public class WorldDebridCom extends PluginForHost {
 
     @Override
     protected boolean looksLikeValidAPIKey(final String str) {
-        return str != null && str.trim().matches("wdu_live_[a-f0-9]{48}");
+        return str != null && str.trim().matches("(?i)wdu_live_[a-f0-9]{48}");
+    }
+
+    @Override
+    public String updateAccountPassword(final Account account, final String password) {
+        final String ret = super.updateAccountPassword(account, password);
+        if (ret == null) {
+            return null;
+        }
+        /* API keys are lowercase and API only accepts lowercase keys (valid key but uppercase chars = invalid). */
+        return ret.toLowerCase(Locale.ROOT);
     }
 
     @Override
@@ -366,5 +377,4 @@ public class WorldDebridCom extends PluginForHost {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
     }
-
 }

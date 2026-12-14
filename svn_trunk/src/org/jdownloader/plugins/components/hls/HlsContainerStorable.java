@@ -3,15 +3,15 @@ package org.jdownloader.plugins.components.hls;
 import java.util.ArrayList;
 import java.util.List;
 
+import jd.plugins.DownloadLink;
+
 import org.appwork.storage.Storable;
 import org.appwork.storage.TypeRef;
 import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
 
-import jd.plugins.DownloadLink;
-
 public class HlsContainerStorable implements Storable {
     public static final TypeRef<HlsContainerStorable> TYPE_REF              = new TypeRef<HlsContainerStorable>() {
-                                                                            };
+    };
     public static final String                        DOWNLOADLINK_PROPERTY = "hlsContainerStorable";
 
     public int getWidth() {
@@ -148,7 +148,7 @@ public class HlsContainerStorable implements Storable {
     }
 
     public List<HlsContainerMediaStorable> getMedia(TYPE type, String groupID) {
-        return filterMedia(getMedia(), type, groupID);
+        return HlsContainer.filterMedia(getMedia(), type, groupID);
     }
 
     public void writeTo(DownloadLink link) {
@@ -157,23 +157,6 @@ public class HlsContainerStorable implements Storable {
 
     public static HlsContainerStorable restoreFrom(DownloadLink link) {
         return link.getCompressedProperty(HlsContainerStorable.DOWNLOADLINK_PROPERTY, TYPE_REF);
-    }
-
-    private static List<HlsContainerMediaStorable> filterMedia(List<HlsContainerMediaStorable> media, TYPE type, final String groupID) {
-        final List<HlsContainerMediaStorable> ret = new ArrayList<HlsContainerMediaStorable>();
-        if (media == null || media.size() == 0) {
-            return ret;
-        }
-        for (HlsContainerMediaStorable entry : media) {
-            if (type != null && !type.equals(entry._getType())) {
-                continue;
-            }
-            if (groupID != null && !groupID.equals(entry.getGroupID())) {
-                continue;
-            }
-            ret.add(entry);
-        }
-        return ret;
     }
 
     public void setMedia(List<HlsContainerMediaStorable> media) {

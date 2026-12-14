@@ -62,7 +62,7 @@ import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperCrawlerPlu
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
-@HostPlugin(revision = "$Revision: 53400 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54349 $", interfaceVersion = 3, names = {}, urls = {})
 @PluginDependencies(dependencies = { ImageFapCrawler.class })
 public class ImageFap extends PluginForHost {
     public ImageFap(final PluginWrapper wrapper) {
@@ -478,7 +478,11 @@ public class ImageFap extends PluginForHost {
                 final UrlQuery query = new UrlQuery();
                 final String photoAlbumID = link.getStringProperty(PROPERTY_ALBUM_ID);
                 final int photoIndex = link.getIntegerProperty(PROPERTY_PHOTO_INDEX, -1);
-                final int startIndex = photoIndex - 16 - (photoIndex % 8);
+                /*
+                 * The server returns 24 items beginning at "idx". A negative value returns a wrong range which does not contain the wanted
+                 * image so it must not be smaller than 0.
+                 */
+                final int startIndex = Math.max(0, photoIndex - 16 - (photoIndex % 8));
                 query.add("gid", photoAlbumID);
                 query.add("idx", Integer.toString(startIndex));
                 query.add("partial", "true");

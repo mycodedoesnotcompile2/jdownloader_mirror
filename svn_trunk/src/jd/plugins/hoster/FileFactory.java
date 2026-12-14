@@ -49,7 +49,6 @@ import jd.http.Browser;
 import jd.http.Cookies;
 import jd.http.Request;
 import jd.http.URLConnectionAdapter;
-import jd.nutils.encoding.Encoding;
 import jd.parser.Regex;
 import jd.plugins.Account;
 import jd.plugins.Account.AccountType;
@@ -66,27 +65,21 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.websocket.WebSocketClient;
 
-@HostPlugin(revision = "$Revision: 52903 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54351 $", interfaceVersion = 2, names = {}, urls = {})
 public class FileFactory extends PluginForHost {
     public FileFactory(final PluginWrapper wrapper) {
         super(wrapper);
         this.enablePremium("https://www." + this.getHost() + "/pricing");
     }
 
-    @Deprecated
-    public static final String   PROPERTY_CLASSIC                      = "classic_website";
-    @Deprecated
-    private static final boolean ALLOW_EXPECT_SPECIAL_CLASSIC_LINKS    = false;
-    @Deprecated
-    private static final boolean ALLOW_EXPECT_SPECIAL_CLASSIC_ACCOUNTS = false;
     /* Account related patterns */
-    private static final String  PROPERTY_ACCOUNT_LOGIN_TOKEN          = "login_token";
-    private static final Pattern PATTERN_FILE                          = Pattern.compile("/(?:file|image|preview|stream)/([a-z0-9]+)(/([^/]+))?", Pattern.CASE_INSENSITIVE);
-    private static final Pattern PATTERN_TRAFFIC_SHARE                 = Pattern.compile("/trafficshare/[a-f0-9]{32}/([a-z0-9]+)/?", Pattern.CASE_INSENSITIVE);
-    /* 2026-04-22: Not possible anymore */
-    private static final boolean ALLOW_MASS_LINKCHECK_WITHOUT_ACCOUNT  = false;
+    private static final String  PROPERTY_ACCOUNT_LOGIN_TOKEN      = "login_token";
+    private static final Pattern PATTERN_FILE                      = Pattern.compile("/(?:file|image|preview|stream)/([a-z0-9]+)(/([^/]+))?", Pattern.CASE_INSENSITIVE);
+    /* Prefix of the link properties holding the direct downloadurl, see getDirecturlProperty */
+    private static final String  PROPERTY_DIRECTURL                = "directurl";
+    private static final Pattern PATTERN_TRAFFIC_SHARE             = Pattern.compile("/trafficshare/[a-f0-9]{32}/([a-z0-9]+)/?", Pattern.CASE_INSENSITIVE);
     /* 2026-04-22: Broken -> Displays all links as offline */
-    private static final boolean ALLOW_MASS_LINKCHECK_WITH_ACCOUNT     = false;
+    private static final boolean ALLOW_MASS_LINKCHECK_WITH_ACCOUNT = false;
 
     @Override
     public FEATURE[] getFeatures() {
@@ -98,7 +91,6 @@ public class FileFactory extends PluginForHost {
         final Browser br = super.createNewBrowserInstance();
         // blocking default UA
         br.getHeaders().put(HTTPConstants.HEADER_REQUEST_USER_AGENT, Request.getSuggestedUserAgent("142.0"));
-        br.setCookie(getHost(), "filefactory_relaunch", "seen"); // old
         br.setCookie(getHost(), "ff_relaunch_message_seen", "true"); // 2026-04-22
         br.setCookie(getHost(), "filefactory_stream", "seen"); // 2026-04-22
         br.setCookie(getHost(), "cookieConsent", "accepted");
@@ -112,33 +104,8 @@ public class FileFactory extends PluginForHost {
         return getWebsiteBase() + "/legal/terms";
     }
 
-    /** Returns true if this link shall be used with the older filefactory.com website accessible via classic.filefactory.com. */
-    @Deprecated
-    private boolean isClassicFile(final DownloadLink link) throws PluginException {
-        if (!ALLOW_EXPECT_SPECIAL_CLASSIC_LINKS) {
-            return false;
-        }
-        return link.hasProperty(PROPERTY_CLASSIC) || link.getPluginPatternMatcher().contains("classic.filefactory.com");
-    }
-
-    @Deprecated
-    private boolean isAccountUsingClassicWebsite(final Account account) {
-        if (!ALLOW_EXPECT_SPECIAL_CLASSIC_ACCOUNTS) {
-            return false;
-        }
-        return account.hasProperty(PROPERTY_CLASSIC);
-    }
-
-    private String getContentURL(final DownloadLink link) throws PluginException {
-        return getContentURL(link, false);
-    }
-
-    private String getContentURL(final DownloadLink link, boolean disableClassic) throws PluginException {
-        if (isClassicFile(link) && !disableClassic) {
-            return "https://classic." + getHost() + "/file/" + this.getFUID(link);
-        } else {
-            return getWebsiteBase() + "/file/" + this.getFUID(link);
-        }
+    private String getContentURL(final DownloadLink link) {
+        return getWebsiteBase() + "/file/" + this.getFUID(link);
     }
 
     private String getWebapiBase() {
@@ -155,7 +122,7 @@ public class FileFactory extends PluginForHost {
             return true;
         } else {
             /* Free(anonymous) or unknown account type */
-            return false;
+            return true;
         }
     }
 
@@ -201,6 +168,7 @@ public class FileFactory extends PluginForHost {
     public static String[] buildAnnotationUrls(final List<String[]> pluginDomains) {
         final List<String> ret = new ArrayList<String>();
         for (final String[] domains : pluginDomains) {
+            /* "classic." subdomain: Still matched so that previously added links remain usable, downloads go via www. */
             ret.add("https?://(?:www\\.|classic\\.)?" + buildHostsPatternPart(domains) + "(" + PATTERN_FILE.pattern() + "|" + PATTERN_TRAFFIC_SHARE.pattern() + ")");
         }
         return ret.toArray(new String[0]);
@@ -209,7 +177,7 @@ public class FileFactory extends PluginForHost {
     /** Returns decoded filename from url if url contains a filename, returns null otherwise. */
     private String getFilenameFromURL(final DownloadLink link) {
         final Regex urlinfo = new Regex(link.getPluginPatternMatcher(), PATTERN_FILE);
-        final String filenameFromURL = urlinfo.getMatch(3);
+        final String filenameFromURL = urlinfo.getMatch(2);
         if (filenameFromURL != null) {
             /* Return url from filename -> Not all URLs contain a filename */
             return URLEncode.decodeURIComponent(filenameFromURL);
@@ -255,7 +223,11 @@ public class FileFactory extends PluginForHost {
             this.loginWebsite(br, account, false);
         }
         final String contenturl = this.getContentURL(link);
-        final boolean isDownload = PluginEnvironment.DOWNLOAD.equals(this.getPluginEnvironment());
+        /*
+         * Only open a download if this plugin itself downloads the link. The availablecheck before a multihoster download also runs in the
+         * download environment but there the link has no live plugin yet (or another one), so a download cannot be opened.
+         */
+        final boolean isDownload = PluginEnvironment.DOWNLOAD.equals(this.getPluginEnvironment()) && link.getLivePlugin() == this;
         boolean success = false;
         URLConnectionAdapter con = null;
         try {
@@ -279,43 +251,16 @@ public class FileFactory extends PluginForHost {
                 return AvailableStatus.TRUE;
             }
             br.followConnection();
-            final String NEXT_REDIRECT = br.getRegex("NEXT_REDIRECT;replace;(https://classic\\.filefactory\\.com/file/" + Pattern.quote(getFUID(link)) + ")").getMatch(0);
-            if (NEXT_REDIRECT != null) {
-                br.getPage(NEXT_REDIRECT);
-            }
-            if (ALLOW_EXPECT_SPECIAL_CLASSIC_LINKS) {
-                if ("classic.filefactory.com".equals(br.getHost(true))) {
-                    link.setProperty(PROPERTY_CLASSIC, Boolean.TRUE);
-                } else {
-                    link.removeProperty(PROPERTY_CLASSIC);
-                }
+            /*
+             * Offline files: Website returns http response 200 and either renders its "dead link" page or the file page without file data.
+             */
+            if (br.containsHTML("data-testid=\"dead-link") || br.containsHTML("\\\\?\"file\\\\?\"\\s*:\\s*null")) {
+                throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             }
             if (isPasswordProtectedFile(br)) {
                 link.setPasswordProtected(true);
             } else {
                 link.setPasswordProtected(false);
-            }
-            old_website: {
-                /* classic website */
-                String htmlFileName = br.getRegex("class\\s*=\\s*\"file-name\"[^>]*>\\s*(.+?)\\s*</").getMatch(0);
-                if (htmlFileName == null) {
-                    /* For image links via "/preview/..." */
-                    htmlFileName = br.getRegex("id=\"file_name\"[^>]*>\\s*<h2>([^<]+)</h2>").getMatch(0);
-                }
-                if (htmlFileName != null) {
-                    // htmlDecode only on html input
-                    htmlFileName = Encoding.htmlDecode(htmlFileName).trim();
-                    link.setName(htmlFileName);
-                }
-                /* classic website */
-                String htmlFilesizeString = br.getRegex("class\\s*=\\s*\"file-meta\"[^>]*id\\s*=\\s*\"file_info\"[^>]*>\\s*([0-9\\. GMKB]+)").getMatch(0);
-                if (htmlFilesizeString == null) {
-                    /* For image links via "/preview/..." */
-                    htmlFilesizeString = br.getRegex("id=\"file_info\"[^>]*>(\\d+[^<]+) uploaded[^<]*").getMatch(0);
-                }
-                if (htmlFilesizeString != null) {
-                    link.setDownloadSize(SizeFormatter.getSize(htmlFilesizeString));
-                }
             }
             String jsonFileName = getString(br, "disp_filename");
             if (jsonFileName != null) {
@@ -327,7 +272,8 @@ public class FileFactory extends PluginForHost {
             }
             checkErrorsWebsite(link, account, br);
         } finally {
-            if (isDownload && !success) {
+            /* Keep the connection open only if it is going to be used for the download. */
+            if (!isDownload || !success) {
                 if (con != null) {
                     con.disconnect();
                 }
@@ -418,14 +364,7 @@ public class FileFactory extends PluginForHost {
             throw new AccountRequiredException();
         }
         if (error_code != null) {
-            String msg = br.getRegex("id=\"wp-body-box-message\"[^>]*>\\s*<p>([^<]+)</p>").getMatch(0);
-            if (msg != null) {
-                msg = Encoding.htmlDecode(msg);
-                /* Add error code to error message. */
-                msg = "Error " + error_code + ": " + msg;
-            } else {
-                msg = "Error " + error_code;
-            }
+            final String msg = "Error " + error_code;
             if ("251".equals(error_code)) {
                 /* "Invalid Download Link" */
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, msg);
@@ -433,10 +372,8 @@ public class FileFactory extends PluginForHost {
                 /* "File Unavailable - This file is no longer available due to an unexpected error." */
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, msg);
             } else if ("258".equals(error_code)) {
-                /* https://www.filefactory.com/error.php?code=258 */
                 throw new AccountRequiredException("The owner of this file has restricted it to members with a Premium Account. Please purchase a Premium account in order to download this file.");
             } else if ("257".equals(error_code)) {
-                /* https://www.filefactory.com/error.php?code=257 */
                 throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server Load Too High");
             } else if ("266".equals(error_code)) {
                 // Please wait a moment before downloading. Free users must wait between downloads. This typically takes 5 minutes after
@@ -445,16 +382,13 @@ public class FileFactory extends PluginForHost {
                 throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, errorDataMap != null ? StringUtils.valueOfOrNull(errorDataMap.get("message")) : null);
             } else if ("274".equals(error_code)) {
                 // File unavailable
-                /**
-                 * https://www.filefactory.com/error.php?code=274 <br>
-                 * This file cannot be downloaded at this time. Please let us know about this issue by using the contact link below.
-                 */
+                /* This file cannot be downloaded at this time. */
                 throw new PluginException(LinkStatus.ERROR_FATAL, msg);
             } else if ("300".equals(error_code)) {
                 /* Invalid folder link */
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, msg);
             } else if ("325".equals(error_code)) {
-                /* Invalid Share Link e.g. https://www.filefactory.com/share/fi:xxxyyy */
+                /* Invalid Share Link */
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, msg);
             } else if ("FILE_NOT_FOUND".equals(error_code)) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, msg);
@@ -486,17 +420,11 @@ public class FileFactory extends PluginForHost {
         }
         final Account account = AccountController.getInstance().getValidAccount(this.getHost());
         if (account == null) {
-            /* No account given -> Check links via special method. */
-            if (!ALLOW_MASS_LINKCHECK_WITHOUT_ACCOUNT) {
-                return false;
-            }
-            return checkLinks_old_public(urls);
+            /* Mass linkchecking is only possible with an account. */
+            return false;
         }
         if (!ALLOW_MASS_LINKCHECK_WITH_ACCOUNT) {
             return false;
-        }
-        if (isAccountUsingClassicWebsite(account)) {
-            return this.checkLinks_old(urls, account);
         }
         final Browser br = this.createNewBrowserInstance();
         try {
@@ -528,7 +456,7 @@ public class FileFactory extends PluginForHost {
                     if (sb.length() > 0) {
                         sb.append("\n");
                     }
-                    sb.append(this.getContentURL(link, true));
+                    sb.append(this.getContentURL(link));
                 }
                 final Map<String, Object> postdata = new HashMap<String, Object>();
                 postdata.put("links", sb.toString());
@@ -571,201 +499,6 @@ public class FileFactory extends PluginForHost {
         return true;
     }
 
-    private boolean checkLinks_old(final DownloadLink[] urls, final Account account) {
-        if (urls == null || urls.length == 0) {
-            return false;
-        }
-        final Browser br = this.createNewBrowserInstance();
-        try {
-            loginWebsite(br, account, false);
-        } catch (final Exception e) {
-            logger.log(e);
-            logger.info("Login failed -> Cannot use mass-linkchecking");
-            return false;
-        }
-        try {
-            final StringBuilder sb = new StringBuilder();
-            final ArrayList<DownloadLink> links = new ArrayList<DownloadLink>();
-            int index = 0;
-            while (true) {
-                links.clear();
-                while (true) {
-                    if (index == urls.length || links.size() == 100) {
-                        break;
-                    } else {
-                        links.add(urls[index]);
-                        index++;
-                    }
-                }
-                sb.delete(0, sb.capacity());
-                for (final DownloadLink link : links) {
-                    this.setFallbackFilename(link, null);
-                    if (sb.length() > 0) {
-                        sb.append("\r\n");
-                    }
-                    sb.append(this.getContentURL(link, true));
-                }
-                final UrlQuery query = new UrlQuery();
-                query.appendEncoded("links", sb.toString());
-                query.appendEncoded("Submit", "Check Links");
-                /* Set referer */
-                final String url_mass_linkchecker = getWebsiteBase() + "/account/tools/link-checker.php";
-                br.setCurrentURL(url_mass_linkchecker);
-                br.postPage(url_mass_linkchecker, query);
-                final String trElements[] = br.getRegex("<tr>(.*?)</tr>").getColumn(0);
-                if (trElements == null || trElements.length == 0) {
-                    logger.warning("Mass linkcheck failed");
-                    return false;
-                }
-                for (final DownloadLink link : links) {
-                    final String fileID = getFUID(link);
-                    /* Search html snippet belonging to the link we are working on to determine online status. */
-                    String filehtml = null;
-                    for (final String trElement : trElements) {
-                        if (new Regex(trElement, ">\\s*(" + fileID + ".*?</small>\\s*</span>)").getMatch(0) != null) {
-                            filehtml = trElement;
-                            break;
-                        }
-                    }
-                    if (filehtml == null) {
-                        /* Assume that this item is offline */
-                        link.setAvailable(false);
-                    } else {
-                        /* Find file information */
-                        /* 2025-10-09: File size unit starts from "KB", there is no "bytes". */
-                        final String filesizeStr = new Regex(filehtml, ">\\s*Size:\\s*([\\d\\.]+\\s*(KB|MB|GB|TB))").getMatch(0);
-                        if (filesizeStr != null) {
-                            link.setDownloadSize(SizeFormatter.getSize(filesizeStr));
-                        }
-                        String filenameFromHTML = new Regex(filehtml, "Filename:([^<]+)<br>").getMatch(0);
-                        if (filenameFromHTML != null) {
-                            filenameFromHTML = Encoding.htmlDecode(filenameFromHTML).trim();
-                            link.setName(filenameFromHTML);
-                        }
-                        /* Check if file is offline: Items can be offline but website can still provide filename or size. */
-                        if (filehtml.matches("(?s).*>\\s*(Gültig|Valid)\\s*</abbr>.*")) {
-                            link.setAvailable(true);
-                            if (filesizeStr == null) {
-                                logger.warning("Failed to find filesize");
-                            }
-                            if (filenameFromHTML == null) {
-                                logger.warning("Failed to find filename");
-                            }
-                        } else {
-                            link.setAvailable(false);
-                        }
-                    }
-                }
-                if (index == urls.length) {
-                    break;
-                }
-            }
-        } catch (final Exception e) {
-            logger.log(e);
-            return false;
-        }
-        return true;
-    }
-
-    /* Checks links in batches without the need to be logged in. */
-    @Deprecated
-    private boolean checkLinks_old_public(final DownloadLink[] urls) {
-        if (urls == null || urls.length == 0) {
-            return false;
-        }
-        final Browser br = this.createNewBrowserInstance();
-        try {
-            final StringBuilder sb = new StringBuilder();
-            final ArrayList<DownloadLink> links = new ArrayList<DownloadLink>();
-            int index = 0;
-            while (true) {
-                links.clear();
-                while (true) {
-                    if (index == urls.length || links.size() == 100) {
-                        break;
-                    } else {
-                        links.add(urls[index]);
-                        index++;
-                    }
-                }
-                sb.delete(0, sb.capacity());
-                for (final DownloadLink link : links) {
-                    final String fid = this.getFUID(link);
-                    setFallbackFilename(link, fid);
-                    if (sb.length() > 0) {
-                        sb.append(",");
-                    }
-                    sb.append("fi:" + fid);
-                }
-                check_this_batch_of_links: {
-                    br.getPage(getWebsiteBase() + "/share/" + sb.toString());
-                    try {
-                        this.checkErrorsWebsite(null, null, br);
-                    } catch (final Exception e) {
-                        /* Typically https://www.filefactory.com/error.php?code=325 -> "Invalid Share Link" */
-                        logger.log(e);
-                        logger.info("All items are invalid/offline");
-                        for (final DownloadLink link : links) {
-                            link.setAvailable(false);
-                        }
-                        /* Break out of this label to allow to continue in this loop down below. */
-                        break check_this_batch_of_links;
-                    }
-                    final String trElements[] = br.getRegex("<tr id=\"row_[a-z0-9]*\">(.*?)</tr>").getColumn(0);
-                    if (trElements == null || trElements.length == 0) {
-                        /* This should never happen */
-                        logger.warning("Mass linkcheck failed");
-                        return false;
-                    }
-                    int numberof_offline_items = 0;
-                    for (final DownloadLink link : links) {
-                        final String fid = getFUID(link);
-                        /* Search html snippet belonging to the link we are working on to determine online status. */
-                        String filehtml = null;
-                        for (final String trElement : trElements) {
-                            if (trElement.contains("/file/" + fid)) {
-                                filehtml = trElement;
-                                break;
-                            }
-                        }
-                        if (filehtml == null) {
-                            /* Assume that this item is offline */
-                            link.setAvailable(false);
-                            numberof_offline_items++;
-                        } else {
-                            /* Find/parse file information */
-                            /* 2025-10-09: File size unit starts from "KB", there is no "bytes". */
-                            final String filesizeStr = new Regex(filehtml, ">\\s*Size:\\s*([\\d\\.]+\\s*(KB|MB|GB|TB))").getMatch(0);
-                            if (filesizeStr != null) {
-                                link.setDownloadSize(SizeFormatter.getSize(filesizeStr));
-                            }
-                            String filenameFromHTML = new Regex(filehtml, "/file/" + fid + "/([^/\"]+)").getMatch(0);
-                            if (filenameFromHTML != null) {
-                                filenameFromHTML = Encoding.htmlDecode(filenameFromHTML).trim();
-                                link.setName(filenameFromHTML);
-                            }
-                            /* Assume that item is online */
-                            link.setAvailable(true);
-                        }
-                    }
-                    if (numberof_offline_items == links.size()) {
-                        /*
-                         * html contains id="row_" exactly the number of times we have links -> All items are offline / invalid file_id.
-                         */
-                        logger.info("All items of the current batch of links are offline -> Possible website shows a table with dummy items, all with a file size of '0.00 KB'");
-                    }
-                }
-                if (index == urls.length) {
-                    break;
-                }
-            }
-        } catch (final Exception e) {
-            logger.log(e);
-            return false;
-        }
-        return true;
-    }
-
     private void setFallbackFilename(final DownloadLink link, String fileID) {
         if (link.isNameSet()) {
             /* Do nothing */
@@ -789,9 +522,6 @@ public class FileFactory extends PluginForHost {
         final AccountInfo ai = loginWebsite(br, account, true);
         if (ai != null) {
             return ai;
-        }
-        if (isAccountUsingClassicWebsite(account)) {
-            return fetchAccountInfo_old(account);
         }
         return fetchAccountInfo(br, account, account.getStringProperty(PROPERTY_ACCOUNT_LOGIN_TOKEN));
     }
@@ -920,111 +650,6 @@ public class FileFactory extends PluginForHost {
         throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
     }
 
-    /** Obtains account information from old website */
-    @Deprecated
-    private AccountInfo fetchAccountInfo_old(final Account account) throws Exception {
-        if (br.getURL() == null || !StringUtils.endsWithCaseInsensitive(br.getURL(), "/account/")) {
-            br.getPage(getWebsiteBase() + "/account/");
-        }
-        find_and_set_real_user_email: if (account.loadUserCookies() != null) {
-            /* Users using cookie login could enter whatever they want into the username field -> Correct that. */
-            final String email = br.getRegex("\"email\":\"([^\"]+)").getMatch(0);
-            if (email != null && email.contains("@")) {
-                account.setUser(email);
-            } else {
-                logger.warning("Failed to find users' email in html code");
-            }
-        }
-        final AccountInfo ai = new AccountInfo();
-        AccountType accountType = null;
-        accountType: {
-            String accountTypeStr = br.getRegex("member_type\"?\\s*:\\s*\"([^\"]+)").getMatch(0);
-            if (accountTypeStr == null) {
-                accountTypeStr = br.getRegex("<div\\s*class\\s*=\\s*\"number\"\\s*>\\s*(.*?)\\s*</div>\\s*<[^>]*>\\s*Member").getMatch(0);
-            }
-            if (accountTypeStr != null) {
-                if (accountTypeStr.equalsIgnoreCase("lifetime")) {
-                    accountType = AccountType.LIFETIME;
-                } else if (accountTypeStr.equalsIgnoreCase("premium")) {
-                    accountType = AccountType.PREMIUM;
-                }
-                /**
-                 * Other possible values: </br>
-                 * "expired" -> Free Account
-                 */
-            }
-            if (accountType == null) {
-                /* Fallback/Old handling */
-                if (br.containsHTML("<strong>\\s*(Lebenszeit|Lifetime|Livstid|Levenslang|À vie|生涯|Vitalício|De por vida)\\s*</strong>") || br.containsHTML(">\\s*Lifetime Member\\s*<")) {
-                    accountType = AccountType.LIFETIME;
-                    // <li class="tooltipster" title="Premium valid until: <strong>30th Jan, 2014</strong>">
-                } else if (br.containsHTML("(>|\")\\s*Premium valid until\\s*(<|:)")) {
-                    accountType = AccountType.PREMIUM;
-                }
-            }
-        }
-        long expireTimestamp = 0;
-        expireDate: {
-            final String expireTimestampStr = br.getRegex("premium_ends\"?\\s*:\\s*\"?(\\d+)").getMatch(0);
-            if (expireTimestampStr != null) {
-                expireTimestamp = Long.parseLong(expireTimestampStr) * 1000;
-            } else {
-                /* Fallback/Old handling */
-                final String expireDateStr = br.getRegex("Premium valid until\\s*:\\s*<strong>(.*?)</strong>").getMatch(0);
-                if (expireDateStr != null) {
-                    expireTimestamp = TimeFormatter.getMilliSeconds(expireDateStr.replaceFirst("(st|nd|rd|th)", ""), "dd MMM, yyyy", Locale.ENGLISH);
-                }
-            }
-            if (accountType == null && expireTimestamp > System.currentTimeMillis()) {
-                accountType = AccountType.PREMIUM;
-            }
-        }
-        ai.setUnlimitedTraffic();
-        if (accountType != null) {
-            account.setType(accountType);
-        } else {
-            account.setType(AccountType.FREE);
-        }
-        space: {
-            String space = br.getRegex("<strong>\\s*([0-9\\.]+ ?(KB|MB|GB|TB))\\s*</strong>\\s*Free Space").getMatch(0);
-            if (space == null) {
-                space = br.getRegex("<div\\s*class\\s*=\\s*\"number\"\\s*>\\s*([0-9\\.]+ ?(KB|MB|GB|TB))\\s*</div>\\s*<[^>]*>\\s*Used Space").getMatch(0);
-            }
-            if (space != null) {
-                ai.setUsedSpace(SizeFormatter.getSize(space));
-            }
-        }
-        if (AccountType.PREMIUM.equals(accountType)) {
-            if (expireTimestamp > System.currentTimeMillis()) {
-                ai.setValidUntil(expireTimestamp);
-            }
-            // TODO: is this download quota?
-            // <li class="tooltipster"
-            // title="TrafficShare: 0.00 KB / 1.00 TB<br>Data Packs: 0.00 KB / 0.00 KB<br><strong>Total: 0.00 KB / 1.00 TB</strong>">
-            final String traffic = br.getRegex("donoyet(.*?)xyz").getMatch(0);
-            if (traffic != null) {
-                // OLD SHIT
-                String loaded = br.getRegex("You have used (.*?) out").getMatch(0);
-                String max = br.getRegex("limit of (.*?)\\. ").getMatch(0);
-                if (max != null && loaded != null) {
-                    // you don't need to strip characters or reorder its structure. The source is fine!
-                    ai.setTrafficMax(SizeFormatter.getSize(max));
-                    ai.setTrafficLeft(ai.getTrafficMax() - SizeFormatter.getSize(loaded));
-                } else {
-                    max = br.getRegex("You can now download up to (.*?) in").getMatch(0);
-                    if (max != null) {
-                        ai.setTrafficLeft(SizeFormatter.getSize(max));
-                    }
-                }
-            }
-        }
-        final String createTimestampStr = br.getRegex("created_at\"?\\s*:\\s*\"?(\\d+)").getMatch(0);
-        if (createTimestampStr != null) {
-            ai.setCreateTime(Long.parseLong(createTimestampStr) * 1000);
-        }
-        return ai;
-    }
-
     private AccountInfo loginWebsite(final Browser br, final Account account, final boolean validateCookies) throws Exception {
         synchronized (account) {
             setBrowserExclusive();
@@ -1116,63 +741,23 @@ public class FileFactory extends PluginForHost {
     }
 
     public void handleDownloadWebsite(final DownloadLink link, final Account account) throws Exception {
-        requestFileInformationWebsite(account, link);
-        if (this.dl == null) {
-            if (link.isPasswordProtected()) {
-                /*
-                 * 2025-09-10: Website json implies that password protected links exist but I was unable to create- or find such test-links.
-                 */
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Password protected links are not yet supported");
-            }
-            final boolean isPremium = this.isPremiumAccount(account) || this.isPremium(br);
-            if (!isPremium) {
-                // JDownloader ads
-                if (checkShowFreeDialog(getHost())) {
-                    showFreeDialog(getHost());
+        if (!attemptStoredDownloadurlDownload(link, account)) {
+            requestFileInformationWebsite(account, link);
+            if (this.dl == null) {
+                if (link.isPasswordProtected()) {
+                    /*
+                     * 2025-09-10: Website json implies that password protected links exist but I was unable to create- or find such
+                     * test-links.
+                     */
+                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Password protected links are not yet supported");
                 }
-            }
-            String finallink = null;
-            old_website: {
-                /* Download via old/legacy/classic website */
-                final boolean isSpecialImageDownload = br.getURL().matches("(?i)https?://[^/]+/preview/.+");
-                final boolean isSpecialTrafficShareDownload = br.getURL().matches("(?i)https?://[^/]+/trafficshare/.+");
-                if (isSpecialTrafficShareDownload) {
-                    /* Trafficshare link = Can be downloaded like a premium user, even by free users */
-                    finallink = regexTrafficShareDirecturl_old_website(br);
-                } else {
-                    finallink = br.getRegex("data-href\\s*=\\s*\"([^\"]*)\"\\s*>\\Slow Download").getMatch(0);
-                    if (finallink == null && isSpecialImageDownload) {
-                        finallink = br.getRegex("id=\"image_info_dl\"[^>]*href=\"(https?://[^\"]+)\"").getMatch(0);
-                    }
-                    if (finallink == null) {
-                        /* Premium download */
-                        finallink = br.getRegex("href=\"(https?://[^\"]+)\"[^>]*>\\s*Start Download").getMatch(0);
-                        if (finallink == null) {
-                            /* Premium traffic share download */
-                            finallink = regexTrafficShareDirecturl_old_website(br);
-                        }
+                final boolean isPremium = this.isPremiumAccount(account) || Boolean.TRUE.equals(this.isPremium(br));
+                if (!isPremium) {
+                    // JDownloader ads
+                    if (checkShowFreeDialog(getHost())) {
+                        showFreeDialog(getHost());
                     }
                 }
-                if (finallink == null) {
-                    if (!this.isClassicFile(link)) {
-                        /* Try download via new website */
-                        break old_website;
-                    }
-                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-                }
-                /* No pre download wait time needed for special image links and premium users */
-                if (!isSpecialImageDownload && !isPremium && !isSpecialTrafficShareDownload) {
-                    final String delaySecondsStr = br.getRegex("countdown_clock\"\\s*data-delay\\s*=\\s*\"(\\d+)\"").getMatch(0);
-                    long delayMillis = TimeUnit.SECONDS.toMillis(60);
-                    if (delaySecondsStr != null) {
-                        delayMillis = TimeUnit.SECONDS.toMillis(Integer.parseInt(delaySecondsStr));
-                    } else {
-                        logger.warning("Failed to find pre download wait");
-                    }
-                    sleep(delayMillis, link);
-                }
-            }
-            if (finallink == null) {
                 final String dltoken = getString(br, "requestToken");
                 final String fid = this.getFUID(link);
                 final Map<String, Object> postdata = new HashMap<String, Object>();
@@ -1189,10 +774,23 @@ public class FileFactory extends PluginForHost {
                 } else {
                     postdata.put("type", "free");
                 }
-                /* Website has 45-60 seconds of pre download wait time for free (& free-account) users which can be skipped. */
                 br.postPageRaw(this.getWebapiBase() + "/download/initiate", JSonStorage.serializeToJson(postdata));
-                final Map<String, Object> entries = checkErrorsWebapi(br, account, link);
-                finallink = (String) entries.get("url");
+                Map<String, Object> entries = checkErrorsWebapi(br, account, link);
+                /* Only present if there is a pre download wait time (free & free-account users): errorCode 265, http response 425 */
+                final String waitTicket = (String) entries.get("waitTicket");
+                if (waitTicket != null) {
+                    /*
+                     * 2026-12-14: The pre download wait time is enforced serverside and cannot be skipped anymore: Wait and then send the
+                     * same request again, this time including the "waitTicket".
+                     */
+                    final long preDownloadWaitSeconds = ((Number) entries.get("waitSeconds")).longValue();
+                    logger.info("Waiting pre download wait seconds: " + preDownloadWaitSeconds);
+                    sleep(TimeUnit.SECONDS.toMillis(preDownloadWaitSeconds), link);
+                    postdata.put("waitTicket", waitTicket);
+                    br.postPageRaw(this.getWebapiBase() + "/download/initiate", JSonStorage.serializeToJson(postdata));
+                    entries = checkErrorsWebapi(br, account, link);
+                }
+                String finallink = (String) entries.get("url");
                 if (finallink == null) {
                     /* 2025-10-01 */
                     finallink = (String) entries.get("downloadUrl");
@@ -1215,30 +813,71 @@ public class FileFactory extends PluginForHost {
                 if (!Boolean.TRUE.equals(entries.get("directDownload")) && AccountType.PREMIUM.is(account)) {
                     throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
                 }
-            }
-            dl = new jd.plugins.BrowserAdapter().openDownload(br, link, finallink, this.isResumeable(link, account), this.getMaxChunks(link, account));
-            if (!this.looksLikeDownloadableContent(dl.getConnection())) {
-                br.followConnection(true);
-                checkErrorsWebsite(link, account, br);
-                throwConnectionExceptions(br, dl.getConnection());
-                if (br.getRequest().getHtmlCode().length() == 0) {
-                    final String errormessage = "Got blank page";
-                    throw new PluginException(LinkStatus.ERROR_FATAL, errormessage);
-                } else if (br.getRequest().getHtmlCode().length() <= 100 && !br.containsHTML("<html")) {
-                    /* Assume that we got a small plaintext error response */
-                    /* e.g. 2025-10-24: Couldn't get valid connection to DB */
-                    final String plaintextError = br.getRequest().getHtmlCode().trim();
-                    throw new PluginException(LinkStatus.ERROR_FATAL, plaintextError);
+                dl = new jd.plugins.BrowserAdapter().openDownload(br, link, finallink, this.isResumeable(link, account), this.getMaxChunks(link, account));
+                if (!this.looksLikeDownloadableContent(dl.getConnection())) {
+                    br.followConnection(true);
+                    checkErrorsWebsite(link, account, br);
+                    throwConnectionExceptions(br, dl.getConnection());
+                    if (br.getRequest().getHtmlCode().length() == 0) {
+                        final String errormessage = "Got blank page";
+                        throw new PluginException(LinkStatus.ERROR_FATAL, errormessage);
+                    } else if (br.getRequest().getHtmlCode().length() <= 100 && !br.containsHTML("<html")) {
+                        /* Assume that we got a small plaintext error response */
+                        /* e.g. 2025-10-24: Couldn't get valid connection to DB */
+                        final String plaintextError = br.getRequest().getHtmlCode().trim();
+                        throw new PluginException(LinkStatus.ERROR_FATAL, plaintextError);
+                    }
+                    logger.warning("Unknown error happened");
+                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
                 }
-                logger.warning("Unknown error happened");
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                /* Store the URL (after redirects) so that next time no new one has to be requested, which includes the wait time. */
+                link.setProperty(getDirecturlProperty(account), dl.getConnection().getURL().toExternalForm());
             }
         }
         dl.startDownload();
     }
 
-    private String regexTrafficShareDirecturl_old_website(final Browser br) {
-        return br.getRegex("id=\"download-premium\"[^>]*>\\s*<a href=\"(https?://[^\"]+)\"").getMatch(0);
+    /** Direct downloadurls differ between free and premium downloads so there is one per account type. */
+    private String getDirecturlProperty(final Account account) {
+        return PROPERTY_DIRECTURL + "_" + (account != null ? account.getType() : "free");
+    }
+
+    /**
+     * Tries to use the stored direct downloadurl. Returns false if there is none or if it does not work anymore (it gets removed then).
+     */
+    private boolean attemptStoredDownloadurlDownload(final DownloadLink link, final Account account) throws Exception {
+        final String url = link.getStringProperty(getDirecturlProperty(account));
+        if (StringUtils.isEmpty(url)) {
+            return false;
+        }
+        if (account != null) {
+            this.loginWebsite(br, account, false);
+        }
+        boolean valid = false;
+        try {
+            final Browser brc = br.cloneBrowser();
+            dl = new jd.plugins.BrowserAdapter().openDownload(brc, link, url, this.isResumeable(link, account), this.getMaxChunks(link, account));
+            if (this.looksLikeDownloadableContent(dl.getConnection())) {
+                valid = true;
+                return true;
+            } else {
+                brc.followConnection(true);
+                throw new IOException("Stored direct downloadurl does not work anymore");
+            }
+        } catch (final InterruptedException e) {
+            throw e;
+        } catch (final Exception e) {
+            logger.log(e);
+            link.removeProperty(getDirecturlProperty(account));
+            return false;
+        } finally {
+            if (!valid) {
+                if (dl != null) {
+                    dl.getConnection().disconnect();
+                }
+                this.dl = null;
+            }
+        }
     }
 
     @Override
@@ -1268,7 +907,6 @@ public class FileFactory extends PluginForHost {
     }
 
     private void checkErrorsWebapi(final Browser br, final Account account, final DownloadLink link, final Map<String, Object> entries) throws PluginException, InterruptedException {
-        // TODO
         if (StringUtils.containsIgnoreCase(br.getURL(), "/api/auth/session")) {
             if (entries == null || entries.size() == 0) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -1289,6 +927,18 @@ public class FileFactory extends PluginForHost {
         if (br.getHttpConnection().getResponseCode() == 400) {
             /* 2026-04-22: POST on "/api/auth" with invalid credentials */
             throw new AccountInvalidException();
+        }
+        /*
+         * Errors of the download API, e.g. {"error":"File not found or has been removed","code":"ERR_DL_001","details":{}}. Responses
+         * containing a "waitTicket" are no errors, see pre download wait handling.
+         */
+        final Object error = entries.get("error"); // only present in case of an error
+        if (link != null && error != null && entries.get("waitTicket") == null) {
+            if ("ERR_DL_001".equals(entries.get("code"))) {
+                throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+            } else {
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, error.toString(), TimeUnit.MINUTES.toMillis(5));
+            }
         }
     }
 
