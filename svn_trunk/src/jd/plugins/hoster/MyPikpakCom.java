@@ -28,14 +28,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.storage.TypeRef;
-import org.appwork.utils.Hash;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.Time;
-import org.appwork.utils.parser.UrlQuery;
-
 import jd.PluginWrapper;
+import jd.controlling.AccountController;
 import jd.http.Browser;
 import jd.http.Request;
 import jd.parser.Regex;
@@ -52,36 +46,49 @@ import jd.plugins.download.Downloadable;
 import jd.plugins.download.HashInfo;
 import jd.plugins.download.raf.HTTPDownloader.ConnectionHashInfo;
 
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.storage.TypeRef;
+import org.appwork.utils.Hash;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.Time;
+import org.appwork.utils.parser.UrlQuery;
+import org.jdownloader.plugins.components.config.MyPikpakComConfig;
+import org.jdownloader.settings.GraphicalUserInterfaceSettings.SIZEUNIT;
+import org.jdownloader.settings.staticreferences.CFG_GUI;
+
 /**
  * Hosterplugin for shared files of PikPak (mypikpak.com). Share links themselves are handled by the crawler plugin MyPikpakComCrawler which
  * also uses the API helper methods of this class.
  */
-@HostPlugin(revision = "$Revision: 53969 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54360 $", interfaceVersion = 3, names = {}, urls = {})
 public class MyPikpakCom extends PluginForHost {
     /* Properties set by the crawler */
-    public static final String               PROPERTY_SHARE_ID      = "share_id";
-    public static final String               PROPERTY_FILE_ID       = "file_id";
+    public static final String               PROPERTY_SHARE_ID          = "share_id";
+    public static final String               PROPERTY_FILE_ID           = "file_id";
+    /* Size of the original file as announced by the API. Used to detect previews. */
+    public static final String               PROPERTY_ORIGINAL_FILESIZE = "original_filesize";
+    public static final String               PROPERTY_PREVIEW_FILESIZE  = "preview_filesize";
     /* API related constants. The API is always accessed via the main domain no matter via which domain the user accessed the share. */
-    private static final String              API_DRIVE_BASE         = "https://api-drive.mypikpak.com";
-    private static final String              API_USER_BASE          = "https://user.mypikpak.com";
-    private static final String              API_CLIENT_ID          = "YUMx5nI8ZU8Ap8pm";
-    private static final String              API_CAPTCHA_ACTION     = "POST:/config/v1/basic";
+    private static final String              API_DRIVE_BASE             = "https://api-drive.mypikpak.com";
+    private static final String              API_USER_BASE              = "https://user.mypikpak.com";
+    private static final String              API_CLIENT_ID              = "YUMx5nI8ZU8Ap8pm";
+    private static final String              API_CAPTCHA_ACTION         = "POST:/config/v1/basic";
     /**
      * Page of the web client which is used to find the (frequently changing) script files containing the parameters for the captcha
      * signature. Any share ID will do.
      */
-    private static final String              URL_WEBCLIENT_PAGE     = "https://mypikpak.com/s/jdownloader";
-    private static final String              PATH_WEBCLIENT_SCRIPTS = "/s/pikcloud/";
-    private static final String              URL_WEBCLIENT_SCRIPTS  = "https://mypikpak.com" + PATH_WEBCLIENT_SCRIPTS;
+    private static final String              URL_WEBCLIENT_PAGE         = "https://mypikpak.com/s/";
+    private static final String              PATH_WEBCLIENT_SCRIPTS     = "/s/pikcloud/";
+    private static final String              URL_WEBCLIENT_SCRIPTS      = "https://mypikpak.com" + PATH_WEBCLIENT_SCRIPTS;
     /* Shared state across plugin instances (see CLAUDE.md "Shared Plugin State"). */
-    private static AtomicReference<String>   DEVICE_ID              = new AtomicReference<String>();
-    private static AtomicReference<String>   CAPTCHA_TOKEN          = new AtomicReference<String>();
-    private static AtomicLong                CAPTCHA_TOKEN_EXPIRES  = new AtomicLong(-1);
+    private static AtomicReference<String>   DEVICE_ID                  = new AtomicReference<String>();
+    private static AtomicReference<String>   CAPTCHA_TOKEN              = new AtomicReference<String>();
+    private static AtomicLong                CAPTCHA_TOKEN_EXPIRES      = new AtomicLong(-1);
     /* Parameters for "captcha_sign" which are read from the web client at runtime. */
-    private static AtomicReference<String[]> SIGN_SALTS             = new AtomicReference<String[]>();
-    private static AtomicReference<String>   SIGN_CLIENT_VERSION    = new AtomicReference<String>();
-    private static AtomicReference<String>   SIGN_PACKAGE_NAME      = new AtomicReference<String>();
-    private static AtomicLong                SIGN_CONFIG_LOADED     = new AtomicLong(-1);
+    private static AtomicReference<String[]> SIGN_SALTS                 = new AtomicReference<String[]>();
+    private static AtomicReference<String>   SIGN_CLIENT_VERSION        = new AtomicReference<String>();
+    private static AtomicReference<String>   SIGN_PACKAGE_NAME          = new AtomicReference<String>();
+    private static AtomicLong                SIGN_CONFIG_LOADED         = new AtomicLong(-1);
 
     public MyPikpakCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -120,10 +127,10 @@ public class MyPikpakCom extends PluginForHost {
     }
 
     /**
-     * Internal URL format created by the crawler plugin: https://mypikpak.com/s/<shareID>?fileid=<fileID> </br>
-     * Normal share URLs (https://mypikpak.com/s/<shareID>) are handled by the crawler.
+     * Internal URL format created by the crawler plugin: https://mypikpak.com/s/<shareID>?fileid=<fileID> </br> Normal share URLs
+     * (https://mypikpak.com/s/<shareID>) are handled by the crawler.
      */
-    public static final Pattern PATTERN_FILE = Pattern.compile("/s/([A-Za-z0-9_\\-]+)\\?fileid=([A-Za-z0-9_\\-]+)");
+    public static final Pattern PATTERN_FILE = Pattern.compile("/s/([A-Za-z0-9_\\-]+)(?:/[A-Za-z0-9_\\-]+)*\\?fileid=([A-Za-z0-9_\\-]+)");
 
     public static String[] buildAnnotationUrls(final List<String[]> pluginDomains) {
         final List<String> ret = new ArrayList<String>();
@@ -153,14 +160,24 @@ public class MyPikpakCom extends PluginForHost {
 
     @Override
     public AvailableStatus requestFileInformation(final DownloadLink link) throws Exception {
+        return requestFileInformation(link, AccountController.getInstance().getValidAccount(this));
+    }
+
+    private AvailableStatus requestFileInformation(final DownloadLink link, final Account account) throws Exception {
         final Map<String, Object> fileinfo = fetchFileInfo(this, br, link);
         final String filename = (String) fileinfo.get("name");
         if (!StringUtils.isEmpty(filename)) {
             link.setFinalFileName(filename);
         }
-        final String filesize = (String) fileinfo.get("size");
-        if (filesize != null && filesize.matches("\\d+")) {
-            link.setVerifiedFileSize(Long.parseLong(filesize));
+        final long previewFileSize = link.getLongProperty(PROPERTY_PREVIEW_FILESIZE, -1);
+        if (account == null && previewFileSize > 0) {
+            link.setVerifiedFileSize(previewFileSize);
+        } else {
+            final String filesize = (String) fileinfo.get("size");
+            if (filesize != null && filesize.matches("\\d+")) {
+                link.setProperty(PROPERTY_ORIGINAL_FILESIZE, Long.parseLong(filesize));
+                link.setVerifiedFileSize(Long.parseLong(filesize));
+            }
         }
         link.setAvailable(true);
         return AvailableStatus.TRUE;
@@ -192,10 +209,45 @@ public class MyPikpakCom extends PluginForHost {
             /* No direct downloadlink available e.g. because the file is not downloadable without account or the file is still processed. */
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find downloadurl");
         }
+
         /* Do not send any API headers to the file server. */
         dl = jd.plugins.BrowserAdapter.openDownload(createNewBrowserInstance(), link, dllink, this.isResumeable(link, null), this.getMaxChunks(null));
         handleConnectionErrors(br, dl.getConnection());
+        /*
+         * Anonymous users only get a preview of some files: The server cuts the response of an open ended range request, e.g.
+         * "Content-Range: bytes 0-1352551833/2401990098". Such a download would end with an incomplete file, so it is only allowed if the
+         * user enabled "Allow preview download".
+         */
+        final long[] range = dl.getConnection().getRange();
+        if (range != null && range[1] + 1 < range[2]) {
+            final String requestedRange = dl.getConnection().getRequestProperty(HTTPConstants.HEADER_REQUEST_RANGE);
+            if (requestedRange == null || requestedRange.matches("(?i)^bytes=\\d+-$")) {
+                final long previewSize = range[1] + 1;
+                /* The expected size is the size of the original file as announced by the API (falls back to the size of the response). */
+                final long expectedSize = link.getLongProperty(PROPERTY_ORIGINAL_FILESIZE, range[2]);
+                /*
+                 * Previews have at least 45 % of the size of the original file but are smaller than it. Everything else is something else
+                 * (e.g. broken response).
+                 */
+                if (previewSize < expectedSize && previewSize * 100 >= expectedSize * 45) {
+                    logger.info("Detected preview: Server only provides " + previewSize + " of " + expectedSize + " bytes (" + (previewSize * 100 / expectedSize) + " %)");
+                    if (!get(getConfigInterface()).isAllowPreviewDownload()) {
+                        final SIZEUNIT maxSizeUnit = CFG_GUI.MAX_SIZE_UNIT.getValue();
+                        throw new PluginException(LinkStatus.ERROR_FATAL, "Only a preview is available for this file (" + SIZEUNIT.formatValue(maxSizeUnit, previewSize) + " of " + SIZEUNIT.formatValue(maxSizeUnit, expectedSize) + "). You can allow preview downloads in plugin settings.");
+                    }
+                    enablePreviewDownload(link, previewSize);
+                } else {
+                    logger.info("Response is shorter than the original but not a preview: " + previewSize + " of " + expectedSize + " bytes");
+                }
+            }
+        }
         dl.startDownload();
+    }
+
+    private void enablePreviewDownload(final DownloadLink link, long previewFilesize) {
+        link.setProperty(PROPERTY_PREVIEW_FILESIZE, previewFilesize);
+        link.setVerifiedFileSize(previewFilesize);
+        link.setProperty("streamMod", "limitedRangeLength");
     }
 
     @Override
@@ -230,6 +282,11 @@ public class MyPikpakCom extends PluginForHost {
     @Override
     public boolean hasCaptcha(final DownloadLink link, final Account acc) {
         return false;
+    }
+
+    @Override
+    public Class<? extends MyPikpakComConfig> getConfigInterface() {
+        return MyPikpakComConfig.class;
     }
 
     /** Returns the "file_info" object of the given file. */
@@ -276,6 +333,13 @@ public class MyPikpakCom extends PluginForHost {
         default:
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, (String) response.get("share_status_text"));
         }
+    }
+
+    @Override
+    public void resetDownloadlink(DownloadLink link) {
+        link.removeProperty(PROPERTY_ORIGINAL_FILESIZE);
+        link.removeProperty(PROPERTY_PREVIEW_FILESIZE);
+        link.removeProperty("streamMod");
     }
 
     /**
@@ -327,7 +391,8 @@ public class MyPikpakCom extends PluginForHost {
         }
         try {
             final Browser brc = br.cloneBrowser();
-            brc.getPage(URL_WEBCLIENT_PAGE);
+            /* A random share ID is used on purpose: It does not need to exist to get the web client page. */
+            brc.getPage(URL_WEBCLIENT_PAGE + UUID.randomUUID().toString());
             final String[] scripts = brc.getRegex(PATH_WEBCLIENT_SCRIPTS + "([A-Za-z0-9_.\\-]+\\.js)").getColumn(0);
             /* Step 1: Find the script that lazy-loads the web client ("xBase") and thereby tells us the name of the script we need. */
             String configScript = null;

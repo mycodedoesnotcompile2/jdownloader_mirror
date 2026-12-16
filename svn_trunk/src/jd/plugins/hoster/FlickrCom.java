@@ -71,7 +71,7 @@ import jd.plugins.download.HashInfo;
 import jd.plugins.download.raf.HTTPDownloader;
 import jd.utils.JDUtilities;
 
-@HostPlugin(revision = "$Revision: 54347 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
+@HostPlugin(revision = "$Revision: 54355 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
 public class FlickrCom extends PluginForHost {
     public FlickrCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -266,7 +266,7 @@ public class FlickrCom extends PluginForHost {
         if (imageID == null || imageSecret == null) {
             return null;
         }
-        return "https://flickr.com/photo_download.gne?id=" + imageID + "&secret=" + imageSecret + "&size=o";
+        return "https://flickr.com/photo_download.gne?id=" + imageID + "&secret=" + imageSecret + "&size=o&source=photoPageEngagement";
     }
 
     /** Linkcheck: Checks if the "download original" button can be used and if so, stores its URL as directurl. */
@@ -304,6 +304,7 @@ public class FlickrCom extends PluginForHost {
      */
     private boolean openOriginalDownload(final DownloadLink link, final Account account, final String downloadURL) throws Exception {
         try {
+            br.setCurrentURL(link.getPluginPatternMatcher());
             dl = jd.plugins.BrowserAdapter.openDownload(br, link, downloadURL, isResumeable(link, account), getMaxChunks(link));
             this.handleConnectionErrors(br, dl.getConnection());
             link.setProperty(getDirecturlProperty(link), downloadURL);
@@ -1056,6 +1057,9 @@ public class FlickrCom extends PluginForHost {
             return;
         }
         br.followConnection(true);
+        if (br.containsHTML("Please download this photo from its page on flickr\\.com")) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+        }
         final UrlQuery query = UrlQuery.parse(con.getURL().toExternalForm());
         if (con.getResponseCode() == 429) {
             throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Error 429 too many requests", TimeUnit.MINUTES.toMillis(5));
@@ -1120,6 +1124,7 @@ public class FlickrCom extends PluginForHost {
             dl.startDownload();
             return;
         }
+        br.setCurrentURL(link.getPluginPatternMatcher());
         dl = jd.plugins.BrowserAdapter.openDownload(br, link, directurl, isResumeable(link, account), getMaxChunks(link));
         this.handleConnectionErrors(br, dl.getConnection());
         dl.startDownload();

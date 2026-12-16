@@ -21,10 +21,9 @@ import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -39,66 +38,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-
-import jd.controlling.AccountController;
-import jd.controlling.AccountControllerEvent;
-import jd.controlling.AccountControllerListener;
-import jd.controlling.TaskQueue;
-import jd.controlling.captcha.CaptchaSettings;
-import jd.controlling.downloadcontroller.AccountCache.CachedAccount;
-import jd.controlling.downloadcontroller.BadFilePathException.PathFailureReason;
-import jd.controlling.downloadcontroller.DiskSpaceManager.DISKSPACERESERVATIONRESULT;
-import jd.controlling.downloadcontroller.DownloadLinkCandidateResult.RESULT;
-import jd.controlling.downloadcontroller.DownloadLinkCandidateSelector.CachedAccountPermission;
-import jd.controlling.downloadcontroller.DownloadLinkCandidateSelector.DownloadLinkCandidatePermission;
-import jd.controlling.downloadcontroller.DownloadSession.STOPMARK;
-import jd.controlling.downloadcontroller.DownloadSession.SessionState;
-import jd.controlling.downloadcontroller.FilePathChecker.CheckFlag;
-import jd.controlling.downloadcontroller.IfFilenameTooLongDialog.IfFilenameTooLongAction;
-import jd.controlling.downloadcontroller.ProxyInfoHistory.WaitingSkipReasonContainer;
-import jd.controlling.downloadcontroller.event.DownloadWatchdogEvent;
-import jd.controlling.downloadcontroller.event.DownloadWatchdogEventSender;
-import jd.controlling.downloadcontroller.event.DownloadWatchdogListener;
-import jd.controlling.linkcollector.LinkCollectingJob;
-import jd.controlling.linkcollector.LinkCollector;
-import jd.controlling.linkcollector.LinkOrigin;
-import jd.controlling.linkcollector.LinkOriginDetails;
-import jd.controlling.linkcollector.LinknameCleaner;
-import jd.controlling.packagecontroller.AbstractNode;
-import jd.controlling.packagecontroller.AbstractPackageChildrenNodeFilter;
-import jd.controlling.proxy.AbstractProxySelectorImpl;
-import jd.controlling.proxy.ProxyController;
-import jd.controlling.proxy.ProxyEvent;
-import jd.controlling.reconnect.Reconnecter;
-import jd.controlling.reconnect.Reconnecter.ReconnectResult;
-import jd.controlling.reconnect.ReconnecterEvent;
-import jd.controlling.reconnect.ReconnecterListener;
-import jd.controlling.reconnect.ipcheck.IPController;
-import jd.gui.UserIO;
-import jd.gui.swing.jdgui.JDGui;
-import jd.gui.swing.jdgui.WarnLevel;
-import jd.http.Browser.BlockedByException;
-import jd.http.NoGateWayException;
-import jd.parser.Regex;
-import jd.plugins.Account;
-import jd.plugins.AccountInfo;
-import jd.plugins.CandidateResultProvider;
-import jd.plugins.DownloadLink;
-import jd.plugins.DownloadLink.AvailableStatus;
-import jd.plugins.DownloadLinkProperty;
-import jd.plugins.FilePackage;
-import jd.plugins.FilePackageProperty;
-import jd.plugins.LinkStatus;
-import jd.plugins.MultiHostHost;
-import jd.plugins.ParsedFilename;
-import jd.plugins.PluginException;
-import jd.plugins.PluginForHost;
-import jd.plugins.PluginsC;
-import jd.plugins.download.DownloadInterface;
-import jd.plugins.download.Downloadable;
-import jd.plugins.download.HashInfo;
-import jd.plugins.download.HashResult;
-import jd.plugins.download.raf.FileBytesCache;
 
 import org.appwork.controlling.State;
 import org.appwork.controlling.StateEvent;
@@ -173,7 +112,68 @@ import org.jdownloader.settings.staticreferences.CFG_CAPTCHA;
 import org.jdownloader.settings.staticreferences.CFG_GENERAL;
 import org.jdownloader.settings.staticreferences.CFG_RECONNECT;
 import org.jdownloader.translate._JDT;
+import org.jdownloader.utils.FileIoCache;
 import org.jdownloader.utils.JDFileUtils;
+
+import jd.controlling.AccountController;
+import jd.controlling.AccountControllerEvent;
+import jd.controlling.AccountControllerListener;
+import jd.controlling.TaskQueue;
+import jd.controlling.captcha.CaptchaSettings;
+import jd.controlling.downloadcontroller.AccountCache.CachedAccount;
+import jd.controlling.downloadcontroller.BadFilePathException.PathFailureReason;
+import jd.controlling.downloadcontroller.DiskSpaceManager.DISKSPACERESERVATIONRESULT;
+import jd.controlling.downloadcontroller.DownloadLinkCandidateResult.RESULT;
+import jd.controlling.downloadcontroller.DownloadLinkCandidateSelector.CachedAccountPermission;
+import jd.controlling.downloadcontroller.DownloadLinkCandidateSelector.DownloadLinkCandidatePermission;
+import jd.controlling.downloadcontroller.DownloadSession.STOPMARK;
+import jd.controlling.downloadcontroller.DownloadSession.SessionState;
+import jd.controlling.downloadcontroller.FilePathChecker.CheckFlag;
+import jd.controlling.downloadcontroller.IfFilenameTooLongDialog.IfFilenameTooLongAction;
+import jd.controlling.downloadcontroller.ProxyInfoHistory.WaitingSkipReasonContainer;
+import jd.controlling.downloadcontroller.event.DownloadWatchdogEvent;
+import jd.controlling.downloadcontroller.event.DownloadWatchdogEventSender;
+import jd.controlling.downloadcontroller.event.DownloadWatchdogListener;
+import jd.controlling.linkcollector.LinkCollectingJob;
+import jd.controlling.linkcollector.LinkCollector;
+import jd.controlling.linkcollector.LinkOrigin;
+import jd.controlling.linkcollector.LinkOriginDetails;
+import jd.controlling.linkcollector.LinknameCleaner;
+import jd.controlling.packagecontroller.AbstractNode;
+import jd.controlling.packagecontroller.AbstractPackageChildrenNodeFilter;
+import jd.controlling.proxy.AbstractProxySelectorImpl;
+import jd.controlling.proxy.ProxyController;
+import jd.controlling.proxy.ProxyEvent;
+import jd.controlling.reconnect.Reconnecter;
+import jd.controlling.reconnect.Reconnecter.ReconnectResult;
+import jd.controlling.reconnect.ReconnecterEvent;
+import jd.controlling.reconnect.ReconnecterListener;
+import jd.controlling.reconnect.ipcheck.IPController;
+import jd.gui.UserIO;
+import jd.gui.swing.jdgui.JDGui;
+import jd.gui.swing.jdgui.WarnLevel;
+import jd.http.Browser.BlockedByException;
+import jd.http.NoGateWayException;
+import jd.parser.Regex;
+import jd.plugins.Account;
+import jd.plugins.AccountInfo;
+import jd.plugins.CandidateResultProvider;
+import jd.plugins.DownloadLink;
+import jd.plugins.DownloadLink.AvailableStatus;
+import jd.plugins.DownloadLinkProperty;
+import jd.plugins.FilePackage;
+import jd.plugins.FilePackageProperty;
+import jd.plugins.LinkStatus;
+import jd.plugins.MultiHostHost;
+import jd.plugins.ParsedFilename;
+import jd.plugins.PluginException;
+import jd.plugins.PluginForHost;
+import jd.plugins.PluginsC;
+import jd.plugins.download.DownloadInterface;
+import jd.plugins.download.Downloadable;
+import jd.plugins.download.HashInfo;
+import jd.plugins.download.HashResult;
+import jd.plugins.download.raf.FileBytesCache;
 
 public class DownloadWatchDog implements DownloadControllerListener, StateMachineInterface, ShutdownVetoListener, FileCreationListener {
     private class ReconnectThread extends Thread {
@@ -233,29 +233,36 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         }
     }
 
-    public static final State                              IDLE_STATE            = new State("IDLE");
-    public static final State                              RUNNING_STATE         = new State("RUNNING");
-    public static final State                              PAUSE_STATE           = new State("PAUSE");
-    public static final State                              STOPPING_STATE        = new State("STOPPING");
-    public static final State                              STOPPED_STATE         = new State("STOPPED_STATE");
+    public static final State IDLE_STATE     = new State("IDLE");
+    public static final State RUNNING_STATE  = new State("RUNNING");
+    public static final State PAUSE_STATE    = new State("PAUSE");
+    public static final State STOPPING_STATE = new State("STOPPING");
+    public static final State STOPPED_STATE  = new State("STOPPED_STATE");
     static {
         IDLE_STATE.addChildren(RUNNING_STATE);
         RUNNING_STATE.addChildren(STOPPING_STATE, PAUSE_STATE);
         PAUSE_STATE.addChildren(RUNNING_STATE, STOPPING_STATE);
         STOPPING_STATE.addChildren(STOPPED_STATE);
     }
-    protected final NullsafeAtomicReference<Thread>        currentWatchDogThread = new NullsafeAtomicReference<Thread>(null);
-    protected final NullsafeAtomicReference<Thread>        reconnectThread       = new NullsafeAtomicReference<Thread>(null);
-    protected final NullsafeAtomicReference<Thread>        tempWatchDogJobThread = new NullsafeAtomicReference<Thread>(null);
-    protected NullsafeAtomicReference<DownloadWatchDogJob> currentWatchDogJob    = new NullsafeAtomicReference<DownloadWatchDogJob>(null);
-    private final LinkedList<DownloadWatchDogJob>          watchDogJobs          = new LinkedList<DownloadWatchDogJob>();
+    protected final NullsafeAtomicReference<Thread>        currentWatchDogThread           = new NullsafeAtomicReference<Thread>(null);
+    protected final NullsafeAtomicReference<Thread>        reconnectThread                 = new NullsafeAtomicReference<Thread>(null);
+    protected final NullsafeAtomicReference<Thread>        tempWatchDogJobThread           = new NullsafeAtomicReference<Thread>(null);
+    protected NullsafeAtomicReference<DownloadWatchDogJob> currentWatchDogJob              = new NullsafeAtomicReference<DownloadWatchDogJob>(null);
+    private final LinkedList<DownloadWatchDogJob>          watchDogJobs                    = new LinkedList<DownloadWatchDogJob>();
     private final StateMachine                             stateMachine;
+    /**
+     * Time budget of one candidate selection (see {@link #activateDownloads(List)}). After it is used up, the selection gives way to
+     * waiting WatchDog jobs.
+     */
+    private static final long                              CANDIDATE_SELECTION_TIME_BUDGET = TimeUnit.MILLISECONDS.toMillis(300);
+    /** Deadline of the running candidate selection. Only written and read by the WatchDog thread. */
+    private volatile long                                  candidateSelectionDeadline      = 0;
     private final DownloadSpeedManager                     dsm;
     private final GeneralSettings                          config;
-    private final static DownloadWatchDog                  INSTANCE              = new DownloadWatchDog();
+    private final static DownloadWatchDog                  INSTANCE                        = new DownloadWatchDog();
     private final LogSource                                logger;
-    private final Object                                   WATCHDOGLOCK          = new Object();
-    private final AtomicBoolean                            autoReconnectEnabled  = new AtomicBoolean(false);
+    private final Object                                   WATCHDOGLOCK                    = new Object();
+    private final AtomicBoolean                            autoReconnectEnabled            = new AtomicBoolean(false);
     private final DownloadWatchdogEventSender              eventSender;
     private final boolean                                  isForceMirrorDetectionCaseInsensitive;
 
@@ -769,9 +776,33 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         return skipReason;
     }
 
+    /**
+     * Returns true if the running candidate selection should stop to let the WatchDog process its jobs. Starting the next download depends
+     * on the job that detaches the finished one (it frees the slot and the link), so a long selection over a big download list must not
+     * block it.
+     *
+     * @return true if a high priority job is waiting, or if the time budget is used up and any job is waiting
+     */
+    private boolean isCandidateSelectionInterrupted() {
+        synchronized (watchDogJobs) {
+            final DownloadWatchDogJob first = watchDogJobs.peekFirst();
+            if (first == null) {
+                return false;
+            }
+            if (first.isHighPriority()) {
+                return true;
+            }
+        }
+        return Time.systemIndependentCurrentJVMTimeMillis() > candidateSelectionDeadline;
+    }
+
     private DownloadLinkCandidate next(final DownloadLinkCandidateSelector selector) {
         final DownloadSession currentSession = selector.getSession();
-        while (newDLStartAllowed(currentSession)) {
+        nextLoop: while (newDLStartAllowed(currentSession)) {
+            if (isCandidateSelectionInterrupted()) {
+                /* Continues in the next round of the WatchDog loop, after the waiting jobs are processed */
+                break nextLoop;
+            }
             final List<DownloadLinkCandidate> nextCandidates = nextDownloadLinkCandidates(selector);
             if (nextCandidates == null || nextCandidates.size() == 0) {
                 break;
@@ -861,6 +892,15 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         if (candidates == null || candidates.size() == 0) {
             return null;
         }
+        if (candidates.size() == 1) {
+            /* nothing to choose from */
+            return candidates.get(0);
+        }
+        /*
+         * hasCaptcha asks the plugin every time. The same candidate is compared again and again below (once per replacement check and O(n
+         * log n) times when sorting), so every candidate is asked only once.
+         */
+        final Map<DownloadLinkCandidate, Boolean> captchaCache = new IdentityHashMap<DownloadLinkCandidate, Boolean>();
         final LinkedHashMap<DownloadLink, LinkedHashMap<String, ArrayList<DownloadLinkCandidate>>> preferredFiltered = new LinkedHashMap<DownloadLink, LinkedHashMap<String, ArrayList<DownloadLinkCandidate>>>();
         for (DownloadLinkCandidate nextCandidate : candidates) {
             final DownloadLink candidateLink = nextCandidate.getLink();
@@ -932,8 +972,8 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                 continue;
             }
             /* we have a bestCandidate, check if nextCandidate would be better */
-            final boolean bestHasCaptcha = bestCandidate.getCachedAccount().hasCaptcha(candidateLink);
-            final boolean nextHasCaptcha = nextCandidate.getCachedAccount().hasCaptcha(candidateLink);
+            final boolean bestHasCaptcha = hasCaptcha(captchaCache, bestCandidate);
+            final boolean nextHasCaptcha = hasCaptcha(captchaCache, nextCandidate);
             switch (bestCandidate.getCachedAccount().getType()) {
             case MULTI:
                 /* our bestCandidate is a multihost one */
@@ -998,33 +1038,48 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                 break;
             }
         }
-        ArrayList<DownloadLinkCandidate> finalCandidates = new ArrayList<DownloadLinkCandidate>(bestCandidates.values());
+        /*
+         * Only the best candidate is needed, so there is no need to sort all of them: one pass is enough. Like the stable sort it replaces,
+         * the first of several equally good candidates wins (a later one has to be strictly better).
+         */
+        DownloadLinkCandidate best = null;
         try {
-            Collections.sort(finalCandidates, new Comparator<DownloadLinkCandidate>() {
-                public int compareDown(boolean x, boolean y) {
-                    return (x == y) ? 0 : (x ? 1 : -1);
+            for (final DownloadLinkCandidate candidate : bestCandidates.values()) {
+                if (best == null) {
+                    best = candidate;
+                    continue;
                 }
-
-                @Override
-                public int compare(DownloadLinkCandidate x, DownloadLinkCandidate y) {
-                    final int ret = x.getCachedAccount().getType().compareTo(y.getCachedAccount().getType());
-                    if (ret != 0) {
-                        return ret;
-                    }
-                    final boolean xCaptcha = x.getCachedAccount().hasCaptcha(x.getLink());
-                    final boolean yCaptcha = y.getCachedAccount().hasCaptcha(y.getLink());
-                    return compareDown(xCaptcha, yCaptcha);
+                final int typeCompare = candidate.getCachedAccount().getType().compareTo(best.getCachedAccount().getType());
+                if (typeCompare < 0) {
+                    best = candidate;
+                } else if (typeCompare == 0 && !hasCaptcha(captchaCache, candidate) && hasCaptcha(captchaCache, best)) {
+                    /* same account type, but without a captcha */
+                    best = candidate;
                 }
-            });
+            }
         } catch (final Throwable e) {
             logger.log(e);
         }
-        return finalCandidates.get(0);
+        if (best == null) {
+            /* comparison failed, fall back to the first one */
+            best = bestCandidates.values().iterator().next();
+        }
+        return best;
+    }
+
+    /** Asks the plugin whether the candidate needs a captcha, once per candidate (see {@link #findFinalCandidate}). */
+    private static boolean hasCaptcha(final Map<DownloadLinkCandidate, Boolean> captchaCache, final DownloadLinkCandidate candidate) {
+        Boolean ret = captchaCache.get(candidate);
+        if (ret == null) {
+            ret = Boolean.valueOf(candidate.getCachedAccount().hasCaptcha(candidate.getLink()));
+            captchaCache.put(candidate, ret);
+        }
+        return ret.booleanValue();
     }
 
     /**
-     * Decides whether {@code mirrorCandidate} is a mirror of {@code linkCandidate}, i.e. both would result in the same file. </br> Decision
-     * order: <br>
+     * Decides whether {@code mirrorCandidate} is a mirror of {@code linkCandidate}, i.e. both would result in the same file. </br>
+     * Decision order: <br>
      * 1. A mirror ID provided by both plugins is authoritative. <br>
      * 2. Otherwise file name, file size and hash are combined depending on the given {@link MirrorDetectionDecision}.
      *
@@ -1091,9 +1146,9 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
     }
 
     /**
-     * Compares the file sizes of two links for mirror detection. </br> With {@link MirrorDetectionDecision#SAFE} or a configured equality
-     * of 100% (10000) only verified sizes are compared. Otherwise the known sizes may differ by the configured tolerance (equality in
-     * 1/10000, 10000 = identical).
+     * Compares the file sizes of two links for mirror detection. </br>
+     * With {@link MirrorDetectionDecision#SAFE} or a configured equality of 100% (10000) only verified sizes are compared. Otherwise the
+     * known sizes may differ by the configured tolerance (equality in 1/10000, 10000 = identical).
      *
      * @return true/false if the sizes could be compared; null if at least one size is unknown and unknown sizes are not treated as a
      *         mismatch (config: isForceMirrorDetectionFileSizeCheck).
@@ -1485,7 +1540,11 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
     private List<DownloadLinkCandidate> nextDownloadLinkCandidates(DownloadLinkCandidateSelector selector) {
         final DownloadSession currentSession = selector.getSession();
         final boolean skipAllCaptchas = CaptchaSettings.MODE.SKIP_ALL.equals(selector.getSession().getCaptchaMode());
-        while (!selector.isStopMarkReached() && newDLStartAllowed(currentSession)) {
+        candidateLoop: while (!selector.isStopMarkReached() && newDLStartAllowed(currentSession)) {
+            if (isCandidateSelectionInterrupted()) {
+                /* This loop walks the whole list, one link per round. Give way to waiting WatchDog jobs (e.g. detach) */
+                break candidateLoop;
+            }
             final DownloadLinkCandidate nextSelectedCandidate = nextDownloadLinkCandidate(selector);
             if (nextSelectedCandidate == null) {
                 break;
@@ -1790,7 +1849,7 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
      *
      * @return
      */
-    private boolean newDLStartAllowed(DownloadSession session) {
+    private boolean newDLStartAllowed(final DownloadSession session) {
         if (ShutdownController.getInstance().isShutDownRequested()) {
             /* shutdown is requested, we do not start new downloads */
             return false;
@@ -2103,11 +2162,19 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
     }
 
     public static abstract class DownloadLinkJob implements DownloadWatchDogJob {
-
         private final DownloadLink link;
+        private volatile boolean   deferred = false;
 
         public DownloadLinkJob(final DownloadLink link) {
             this.link = link;
+        }
+
+        /**
+         * True if the link had a running download when the job first ran, so the job was executed after the download got detached. Files of
+         * such a link may have been created after a batch wide file system cache looked at the directory.
+         */
+        protected boolean isDeferred() {
+            return deferred;
         }
 
         @Override
@@ -2115,6 +2182,7 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
             final SingleDownloadController con = link.getDownloadLinkController();
             if (con != null && con.isAlive()) {
                 /* link has a running singleDownloadController, abort it and reset it after */
+                deferred = true;
                 con.getJobsAfterDetach().add(this);
                 if (stopDownload(link)) {
                     con.abort();
@@ -2136,7 +2204,6 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         public boolean isHighPriority() {
             return false;
         }
-
     }
 
     public void reset(final List<DownloadLink> resetLinks, final ResetSettings settings) {
@@ -2150,19 +2217,19 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                     currentSession.getActivationRequests().removeAll(resetLinks);
                     currentSession.getForcedLinks().removeAll(resetLinks);
                 }
+                /* One cache for the whole batch: every directory is read once, and an empty one is deleted once, not once per link */
+                final FileIoCache ioCache = new FileIoCache();
                 for (final DownloadLink link : resetLinks) {
                     enqueueJob(new DownloadLinkJob(link) {
-
                         @Override
                         public void execute(DownloadLink link, DownloadSession currentSession) {
-                            resetLink(link, currentSession, settings);
+                            resetLink(link, currentSession, settings, ioCache, isDeferred());
                         }
 
                         @Override
                         protected boolean stopDownload(DownloadLink link) {
                             return true;
                         }
-
                     });
                 }
                 return;
@@ -2177,6 +2244,23 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                 return true;
             }
         });
+    }
+
+    private void resetLink(DownloadLink link, DownloadSession session, ResetSettings settings, final FileIoCache ioCache, final boolean deferred) {
+        if (link.getDownloadLinkController() != null) {
+            throw new IllegalStateException("Link is in progress! cannot reset!");
+        }
+        final DownloadLinkCandidateHistory history = session.removeHistory(link);
+        final List<WaitingSkipReasonContainer> list = session.getProxyInfoHistory().list(link.getHost());
+        if (list != null) {
+            for (WaitingSkipReasonContainer container : list) {
+                container.invalidate();
+            }
+        }
+        deleteFile(link, settings.getDeleteMode(), ioCache, deferred);
+        unSkipLink(link, session);
+        final List<PluginForHost> plugins = getPluginsFromHistory(link, history);
+        link.reset(plugins);
     }
 
     private void resumeLink(DownloadLink link, DownloadSession session) {
@@ -2222,23 +2306,6 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         return new ArrayList<PluginForHost>(plugins);
     }
 
-    private void resetLink(DownloadLink link, DownloadSession session, ResetSettings settings) {
-        if (link.getDownloadLinkController() != null) {
-            throw new IllegalStateException("Link is in progress! cannot reset!");
-        }
-        final DownloadLinkCandidateHistory history = session.removeHistory(link);
-        final List<WaitingSkipReasonContainer> list = session.getProxyInfoHistory().list(link.getHost());
-        if (list != null) {
-            for (WaitingSkipReasonContainer container : list) {
-                container.invalidate();
-            }
-        }
-        deleteFile(link, settings.getDeleteMode());
-        unSkipLink(link, session);
-        final List<PluginForHost> plugins = getPluginsFromHistory(link, history);
-        link.reset(plugins);
-    }
-
     public void delete(final List<DownloadLink> deleteFiles, final DeleteOption deleteTo) {
         delete(deleteFiles, deleteTo, false);
     }
@@ -2256,14 +2323,15 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                     currentSession.getActivationRequests().removeAll(todo);
                     currentSession.getForcedLinks().removeAll(todo);
                 }
+                /* One cache for the whole batch: every directory is read once, and an empty one is deleted once, not once per link */
+                final FileIoCache ioCache = new FileIoCache();
                 for (final DownloadLink link : todo) {
                     enqueueJob(new DownloadLinkJob(link) {
-
                         @Override
                         public void execute(DownloadLink link, DownloadSession currentSession) {
                             Map<File, Boolean> result = null;
                             try {
-                                result = deleteFile(link, deleteTo);
+                                result = deleteFile(link, deleteTo, ioCache, isDeferred());
                             } finally {
                                 synchronized (ret) {
                                     ret.put(link, result);
@@ -2309,7 +2377,15 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         return ret;
     }
 
-    private Map<File, Boolean> deleteFile(DownloadLink link, DeleteOption deleteTo) {
+    /**
+     * @param ioCache
+     *            file system cache shared by all links of one reset/delete batch. Avoids reading the same directory and trying to delete
+     *            the same (still not empty) folder again for every link.
+     * @param deferred
+     *            true if the link was downloading and is processed after its download got detached. Its files may be newer than the cache,
+     *            so what the cache knows about them is dropped first.
+     */
+    private Map<File, Boolean> deleteFile(final DownloadLink link, DeleteOption deleteTo, final FileIoCache ioCache, final boolean deferred) {
         if (deleteTo == null) {
             deleteTo = DeleteOption.NULL;
         }
@@ -2319,8 +2395,11 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         final Map<File, Boolean> deleteFiles = new HashMap<File, Boolean>();
         try {
             for (final File deleteFile : link.getDefaultPlugin().listProcessFiles(link)) {
-                /* isFile() is only true for existing files. */
-                if (!deleteFile.isFile()) {
+                if (deferred) {
+                    ioCache.forget(deleteFile);
+                }
+                /* isFile() is only true for existing files. The cache answers "does not exist" without a file system access. */
+                if (!ioCache.exists(deleteFile) || !deleteFile.isFile()) {
                     continue;
                 }
                 try {
@@ -2333,7 +2412,7 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
             for (final File deleteFile : new ArrayList<File>(deleteFiles.keySet())) {
                 switch (deleteTo) {
                 case NULL:
-                    if (deleteFile.delete() == false) {
+                    if (ioCache.delete(deleteFile) == false) {
                         deleteFiles.put(deleteFile, Boolean.FALSE);
                         logger.info("Could not delete file: " + deleteFile + " for " + link + " exists: " + deleteFile.exists());
                     } else {
@@ -2344,6 +2423,7 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                 case RECYCLE:
                     try {
                         JDFileUtils.moveToTrash(deleteFile);
+                        ioCache.markDeleted(deleteFile);
                         deleteFiles.put(deleteFile, Boolean.TRUE);
                         logger.info("Recycled file: " + deleteFile + " for " + link);
                     } catch (IOException e) {
@@ -2359,16 +2439,23 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
             }
             /* try to delete folder (if its empty and NOT the default downloadfolder */
             final File dlFolder = new File(link.getDownloadDirectory());
-            final File dfFolder = new File(org.appwork.storage.config.JsonConfig.create(GeneralSettings.class).getDefaultDownloadFolder());
-            if (!dfFolder.equals(dlFolder) && dlFolder.isDirectory()) {
+            final File dfFolder = new File(JsonConfig.create(GeneralSettings.class).getDefaultDownloadFolder());
+            if (!dfFolder.equals(dlFolder)) {
                 /*
-                 * File#delete() only removes an empty directory, so there is no need to list the content of the folder first. The
-                 * isDirectory() check above makes sure that we never delete a regular file with that name.
+                 * The cache only tries File#delete() once the folder is empty according to its entry count (so not once per link while
+                 * other links still have files in it), and never again after a failure. A missing folder or a regular file with that name
+                 * is never touched.
                  */
-                if (dlFolder.delete()) {
+                switch (ioCache.deleteEmptyDirectory(dlFolder)) {
+                case DELETED:
                     logger.info("Deleted folder: " + dlFolder + " for " + link);
-                } else {
-                    logger.info("Could not delete folder(not empty or no permission): " + dlFolder + " for " + link);
+                    break;
+                case FAILED:
+                    logger.info("Could not delete empty folder(no permission?): " + dlFolder + " for " + link);
+                    break;
+                case NOT_DELETED:
+                default:
+                    break;
                 }
             }
             return deleteFiles;
@@ -2414,6 +2501,7 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         final ArrayList<SingleDownloadController> ret = new ArrayList<SingleDownloadController>();
         final DownloadSession session = getSession();
         final DownloadLinkCandidateSelector selector = new DownloadLinkCandidateSelector(session);
+        candidateSelectionDeadline = Time.systemIndependentCurrentJVMTimeMillis() + CANDIDATE_SELECTION_TIME_BUDGET;
         int maxConcurrentNormal = Math.max(1, config.getMaxSimultaneDownloads());
         maxConcurrentNormal = Math.max(maxConcurrentNormal, DomainRuleController.getInstance().getMaxSimultaneousDownloads());
         int maxConcurrentForced = maxConcurrentNormal + Math.max(0, config.getMaxForcedDownloads());
@@ -2856,7 +2944,6 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         if (account != null && sizeChange > 0) {
             candidate.getCachedAccount().getPlugin().update(link, account, sizeChange);
         }
-
         PluginException pluginException = null;
         PluginForHost latestPlugin = null;
         final String pluginHost;
@@ -3441,37 +3528,37 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                     unSkipAllSkipped();
                     ProxyController.getInstance().getEventSender().addListener(proxyListener = new DefaultEventListener<ProxyEvent<AbstractProxySelectorImpl>>() {
                         final DelayedRunnable delayer = new DelayedRunnable(1000, 5000) {
-                                                          @Override
-                                                          public void delayedrun() {
-                                                              enqueueJob(new DownloadWatchDogJob() {
-                                                                  @Override
-                                                                  public void interrupt() {
-                                                                  }
+                            @Override
+                            public void delayedrun() {
+                                enqueueJob(new DownloadWatchDogJob() {
+                                    @Override
+                                    public void interrupt() {
+                                    }
 
-                                                                  @Override
-                                                                  public void execute(DownloadSession currentSession) {
-                                                                      /* reset CONNECTION_UNAVAILABLE */
-                                                                      final List<DownloadLink> unSkip = DownloadController.getInstance().getChildrenByFilter(new AbstractPackageChildrenNodeFilter<DownloadLink>() {
-                                                                          @Override
-                                                                          public int returnMaxResults() {
-                                                                              return 0;
-                                                                          }
+                                    @Override
+                                    public void execute(DownloadSession currentSession) {
+                                        /* reset CONNECTION_UNAVAILABLE */
+                                        final List<DownloadLink> unSkip = DownloadController.getInstance().getChildrenByFilter(new AbstractPackageChildrenNodeFilter<DownloadLink>() {
+                                            @Override
+                                            public int returnMaxResults() {
+                                                return 0;
+                                            }
 
-                                                                          @Override
-                                                                          public boolean acceptNode(DownloadLink node) {
-                                                                              return SkipReason.CONNECTION_UNAVAILABLE.equals(node.getSkipReason());
-                                                                          }
-                                                                      });
-                                                                      unSkip(unSkip);
-                                                                  }
+                                            @Override
+                                            public boolean acceptNode(DownloadLink node) {
+                                                return SkipReason.CONNECTION_UNAVAILABLE.equals(node.getSkipReason());
+                                            }
+                                        });
+                                        unSkip(unSkip);
+                                    }
 
-                                                                  @Override
-                                                                  public boolean isHighPriority() {
-                                                                      return false;
-                                                                  }
-                                                              });
-                                                          }
-                                                      };
+                                    @Override
+                                    public boolean isHighPriority() {
+                                        return false;
+                                    }
+                                });
+                            }
+                        };
 
                         @Override
                         public void onEvent(ProxyEvent<AbstractProxySelectorImpl> event) {
@@ -4043,8 +4130,8 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
     private final static long                  ACCESS_CHECK_MAX_AGE = TimeUnit.HOURS.toMillis(24);
 
     /**
-     * Marks the given folder as confirmed-writable in the access-check cache. </br> This is the single point that writes to
-     * {@link #accessChecks}; derive the cache key only here.
+     * Marks the given folder as confirmed-writable in the access-check cache. </br>
+     * This is the single point that writes to {@link #accessChecks}; derive the cache key only here.
      */
     private static void markFolderWritable(final File parentFolder) {
         accessChecks.put(parentFolder.getAbsolutePath(), Time.systemIndependentCurrentJVMTimeMillis());
@@ -4066,8 +4153,10 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
     }
 
     /**
-     * Ensures that the file we are about to download can be written to the desired destination. </br> Also takes care about these cases: <br>
-     * - File already exists </br> - Mirror of file is currently already being downloaded <br>
+     * Ensures that the file we are about to download can be written to the desired destination. </br>
+     * Also takes care about these cases: <br>
+     * - File already exists </br>
+     * - Mirror of file is currently already being downloaded <br>
      * - [Windows] File name is too long <br>
      * - [Windows] File path is too long
      */
@@ -4202,10 +4291,11 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
 
     /**
      * Builds a non-existing "jd_accessCheck_..." file inside the given folder whose name has exactly {@code targetNameLength} characters
-     * (but at least "jd_accessCheck_" + 4 random digits, regardless of {@code targetNameLength}). </br> The random digits both provide
-     * uniqueness and are used to pad the name to the requested length. </br> Used for the destination write-test: the test file is named
-     * differently from the real download file (so a test file that cannot be deleted right away does not collide with the real file later)
-     * but reproduces the same name length so that a too-long path/filename is still detected reliably.
+     * (but at least "jd_accessCheck_" + 4 random digits, regardless of {@code targetNameLength}). </br>
+     * The random digits both provide uniqueness and are used to pad the name to the requested length. </br>
+     * Used for the destination write-test: the test file is named differently from the real download file (so a test file that cannot be
+     * deleted right away does not collide with the real file later) but reproduces the same name length so that a too-long path/filename is
+     * still detected reliably.
      */
     private static File createAccessCheckFile(final File parentFolder, final int targetNameLength) {
         final String prefix = "jd_accessCheck_";
@@ -4225,8 +4315,8 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
 
     /**
      * @return the maximum allowed filename length (number of characters) for a file placed directly inside the given parent folder on
-     *         Windows, honouring {@link GeneralSettings#isLongWindowsPathsAllowed()}. </br> May be &lt;= 0 when the parent folder path
-     *         alone already exhausts the classic MAX_PATH limit.
+     *         Windows, honouring {@link GeneralSettings#isLongWindowsPathsAllowed()}. </br>
+     *         May be &lt;= 0 when the parent folder path alone already exhausts the classic MAX_PATH limit.
      */
     private static int getMaxWindowsFilenameLength(final File parentFolder) {
         final int maxPathLengthWindows = 259; // 260 but only 259 usable
@@ -4243,8 +4333,8 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
     }
 
     /**
-     * Ensures that the file we are about to download can be written to the desired destination. </br> This combines the former
-     * destination-write-check and too-long-filename handling into a single step: <br>
+     * Ensures that the file we are about to download can be written to the desired destination. </br>
+     * This combines the former destination-write-check and too-long-filename handling into a single step: <br>
      * 1. Create the directory tree up until the download folder and perform a write-test on the target file (via
      * {@link FilePathChecker#createFilePath(File, jd.controlling.downloadcontroller.FilePathChecker.CheckFlag...)}). <br>
      * 2. Verify that we are allowed to write into that folder (result cached via {@link #accessChecks}). <br>
@@ -4274,8 +4364,9 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
             }
         }
         /**
-         * We are close to the finish line! </br> We know that we can write in the directory but can we write the specific file we want to
-         * write? </br> The filename could still be too long!
+         * We are close to the finish line! </br>
+         * We know that we can write in the directory but can we write the specific file we want to write? </br>
+         * The filename could still be too long!
          */
         /**
          * Determine the length of the longest filename the plugin could write (the final file or one of its process files, e.g. the .part
@@ -4500,8 +4591,9 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
     }
 
     /**
-     * Checks whether another running download currently holds the target file. </br> If that download is a mirror from the same package,
-     * this link is postponed via {@link MirrorLoading}. Otherwise the regular file-already-exists handling decides.
+     * Checks whether another running download currently holds the target file. </br>
+     * If that download is a mirror from the same package, this link is postponed via {@link MirrorLoading}. Otherwise the regular
+     * file-already-exists handling decides.
      */
     public void fileMirrorAlreadyDownloadingDetection(final DownloadSession session, final SingleDownloadController controller) throws ConditionalSkipReasonException, SkipReasonException, DeferredRunnableException, PluginException, InterruptedException {
         final MirrorDetectionDecision mirrorDetectionDecision = config.getMirrorDetectionDecision();

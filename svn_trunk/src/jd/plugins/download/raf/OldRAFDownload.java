@@ -392,7 +392,7 @@ public class OldRAFDownload extends DownloadInterface {
                 throw new IllegalStateException("Range Error. Requested " + request.getHeaders().get("Range") + ". Got range: " + request.getHttpConnection().getHeaderField("Content-Range"));
             } else if (verifiedSize && range[1] < (part - 1)) {
                 /* response range != requested range */
-                if (downloadLink == null || !StringUtils.equals(downloadLink.getStringProperty("streamMod"), "limitedRangeLength")) {
+                if (downloadLink == null || !isLimitedRangeLength(getDownloadable())) {
                     throw new IllegalStateException("Range Error. Requested " + request.getHeaders().get("Range") + " Got range: " + request.getHttpConnection().getHeaderField("Content-Range"));
                 }
                 // smaller response ranges are allowed due to special limitedRangeLength handling
@@ -412,6 +412,11 @@ public class OldRAFDownload extends DownloadInterface {
                 throw new IllegalStateException("Range Error. Requested " + request.getHeaders().get("Range") + " Got range: " + request.getHttpConnection().getHeaderField("Content-Range"));
             }
         }
+    }
+
+    protected boolean isLimitedRangeLength(final Downloadable downloadable) {
+        final DownloadLink downloadLink = downloadable.getDownloadLink();
+        return downloadLink != null && StringUtils.equals(downloadLink.getStringProperty("streamMod"), "limitedRangeLength");
     }
 
     /**
@@ -654,9 +659,14 @@ public class OldRAFDownload extends DownloadInterface {
      * Gibt eine bestmoegliche abschaetzung der Dateigroesse zurueck
      */
     protected long getFileSize() {
+        final Downloadable downloadable = getDownloadable();
         final long size = getVerifiedFileSize();
         if (size >= 0) {
             return size;
+        }
+        if (isLimitedRangeLength(getDownloadable())) {
+            /* must provide verified file size */
+            return -1;
         }
         if (connection != null) {
             if (connection.getRange() != null) {
@@ -923,11 +933,13 @@ public class OldRAFDownload extends DownloadInterface {
         return resumedDownload;
     }
 
-    private void setupVirginStart() throws FileNotFoundException {
-        RAFChunk chunk;
+    private void setupVirginStart() throws Exception {
+        final Downloadable downloadable = getDownloadable();
+        final long[] range = connection.getRange();
         totalLinkBytesLoaded = 0;
         downloadable.setDownloadBytesLoaded(0);
-        long fileSize = getFileSize();
+        final long fileSize = getFileSize();
+        final long verifiedFileSize = getVerifiedFileSize();
         long partSize = 0;
         int chunks = getChunkNum();
         if (fileSize < 0) {
@@ -948,14 +960,20 @@ public class OldRAFDownload extends DownloadInterface {
             }
         } else {
             partSize = fileSize / chunks;
-            if (connection.getRange() != null) {
-                if ((connection.getRange()[1] == connection.getRange()[2] - 1) || (connection.getRange()[1] == connection.getRange()[2])) {
+            if (range != null) {
+                if ((range[1] == range[2] - 1) || (range[1] == range[2])) {
                     logger.warning("Chunkload protection. this may cause traffic errors");
                     partSize = fileSize / chunks;
                 } else {
-                    // Falls schon der 1. range angefordert wurde.... werden die
-                    // restlichen chunks angepasst
-                    partSize = (fileSize - connection.getLongContentLength()) / Math.max(1, (chunks - 1));
+                    if (isLimitedRangeLength(downloadable)) {
+                        if (range[1] + 1 == verifiedFileSize) {
+                            partSize = -1;
+                        } else {
+                            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                        }
+                    } else {
+                        partSize = (fileSize - connection.getLongContentLength()) / Math.max(1, (chunks - 1));
+                    }
                 }
             }
             if (partSize <= 0) {
@@ -969,15 +987,16 @@ public class OldRAFDownload extends DownloadInterface {
         int start = 0;
         long rangePosition = 0;
         int id = 0;
-        if (connection.getRange() != null && connection.getRange()[1] != connection.getRange()[2] - 1) {
+        if (range != null && range[1] != range[2] - 1) {
             // Erster range schon angefordert
-            chunk = new RAFChunk(0, rangePosition = connection.getRange()[1], connection, this, downloadable, id++);
+            final RAFChunk chunk = new RAFChunk(0, rangePosition = range[1], connection, this, downloadable, id++);
             rangePosition++;
             logger.finer("Setup chunk 0: " + chunk);
             addChunk(chunk);
             start++;
         }
         for (int i = start; i < chunks; i++) {
+            final RAFChunk chunk;
             if (i == chunks - 1) {
                 chunk = new RAFChunk(rangePosition, -1, connection, this, downloadable, id++);
             } else {

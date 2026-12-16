@@ -106,7 +106,7 @@ import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 import jd.plugins.components.UserAgents;
 
-@HostPlugin(revision = "$Revision: 54349 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54355 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XFileSharingProBasic extends PluginForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
@@ -2379,6 +2379,24 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
         return sb.toString();
     }
 
+    protected String massLinkcheckerWebsite_DownloadURL(final DownloadLink link) {
+        String ret = this.getNormalizedDownloadURL(link);
+        {
+            /**
+             * 2026-12-14: Down below is a workaround for URLs containing already url-encoded file names. <br>
+             * If we double-encode them, XFS mass-linkchecker will declare them as offline. By removing the url-encoded part of the link, we
+             * can avoid this problem. <br>
+             */
+            final String url_without_filename = new Regex(ret, "(https?://[^/]+/[a-z0-9]{12})/.+").getMatch(0);
+            if (url_without_filename != null && false) {
+                return url_without_filename;
+            }
+        }
+        /* decode HTMLParser.specialReplacePattern. It's done automatic else many plugin pattern would break */
+        ret = ret.replace("%27", "'");
+        return ret;
+    }
+
     /**
      * Use this to Override 'checkLinks(final DownloadLink[])' in supported plugins. <br>
      * Used by getFilesizeViaAvailablecheckAlt <br>
@@ -2437,20 +2455,7 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
                         /* Add URL-encoded newline */
                         sb.append("%0A");
                     }
-                    final String url = this.getNormalizedDownloadURL(link);
-                    /**
-                     * 2026-12-14: Down below is a workaround for URLs containing already url-encoded file names. <br>
-                     * If we double-encode them, XFS mass-linkchecker will declare them as offline. By removing the url-encoded part of the
-                     * link, we can avoid this problem. <br>
-                     * TODO: implement proper fix
-                     */
-                    final String url_without_filename = new Regex(url, "(https?://[^/]+/[a-z0-9]{12})/.+").getMatch(0);
-                    final String url_for_linkcheck;
-                    if (url_without_filename != null) {
-                        url_for_linkcheck = url_without_filename;
-                    } else {
-                        url_for_linkcheck = url;
-                    }
+                    final String url_for_linkcheck = massLinkcheckerWebsite_DownloadURL(link);
                     sb.append(URLEncode.encodeURIComponent(url_for_linkcheck));
                 }
                 {

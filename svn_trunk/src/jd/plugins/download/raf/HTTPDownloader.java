@@ -31,6 +31,31 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import jd.controlling.downloadcontroller.DiskSpaceReservation;
+import jd.controlling.downloadcontroller.DownloadSession;
+import jd.controlling.downloadcontroller.ExceptionRunnable;
+import jd.controlling.downloadcontroller.FileIsLockedException;
+import jd.controlling.downloadcontroller.ManagedThrottledConnectionHandler;
+import jd.controlling.downloadcontroller.SingleDownloadController;
+import jd.http.Browser;
+import jd.http.Request;
+import jd.http.URLConnectionAdapter;
+import jd.parser.Regex;
+import jd.plugins.DownloadLink;
+import jd.plugins.DownloadLink.AvailableStatus;
+import jd.plugins.LinkStatus;
+import jd.plugins.Plugin;
+import jd.plugins.PluginException;
+import jd.plugins.download.DownloadInterface;
+import jd.plugins.download.DownloadLinkDownloadable;
+import jd.plugins.download.Downloadable;
+import jd.plugins.download.HashInfo;
+import jd.plugins.download.HashInfo.TYPE;
+import jd.plugins.download.HashResult;
+import jd.plugins.download.raf.BytesMappedFile.BytesMappedFileCallback;
+import jd.plugins.download.raf.FileBytesMap.FileBytesMapView;
+import jd.plugins.download.raf.HTTPChunk.ERROR;
+
 import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.config.JsonConfig;
 import org.appwork.utils.StringUtils;
@@ -46,30 +71,6 @@ import org.jdownloader.plugins.SkipReasonException;
 import org.jdownloader.settings.GeneralSettings;
 import org.jdownloader.translate._JDT;
 import org.jdownloader.updatev2.InternetConnectionSettings;
-
-import jd.controlling.downloadcontroller.DiskSpaceReservation;
-import jd.controlling.downloadcontroller.DownloadSession;
-import jd.controlling.downloadcontroller.ExceptionRunnable;
-import jd.controlling.downloadcontroller.FileIsLockedException;
-import jd.controlling.downloadcontroller.ManagedThrottledConnectionHandler;
-import jd.controlling.downloadcontroller.SingleDownloadController;
-import jd.http.Browser;
-import jd.http.Request;
-import jd.http.URLConnectionAdapter;
-import jd.parser.Regex;
-import jd.plugins.DownloadLink.AvailableStatus;
-import jd.plugins.LinkStatus;
-import jd.plugins.Plugin;
-import jd.plugins.PluginException;
-import jd.plugins.download.DownloadInterface;
-import jd.plugins.download.DownloadLinkDownloadable;
-import jd.plugins.download.Downloadable;
-import jd.plugins.download.HashInfo;
-import jd.plugins.download.HashInfo.TYPE;
-import jd.plugins.download.HashResult;
-import jd.plugins.download.raf.BytesMappedFile.BytesMappedFileCallback;
-import jd.plugins.download.raf.FileBytesMap.FileBytesMapView;
-import jd.plugins.download.raf.HTTPChunk.ERROR;
 
 public class HTTPDownloader extends DownloadInterface implements FileBytesCacheFlusher, BytesMappedFileCallback {
     public static enum STATEFLAG {
@@ -788,6 +789,11 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
         return null;
     }
 
+    protected boolean isLimitedRangeLength(final Downloadable downloadable) {
+        final DownloadLink downloadLink = downloadable.getDownloadLink();
+        return downloadLink != null && StringUtils.equals(downloadLink.getStringProperty("streamMod"), "limitedRangeLength");
+    }
+
     /**
      * Startet den Download. Nach dem Aufruf dieser Funktion koennen keine Downlaodparameter mehr gesetzt werden bzw bleiben wirkungslos.
      *
@@ -817,7 +823,14 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
             }
             downloadable.setAvailable(AvailableStatus.TRUE);
             downloadable.updateFinalFileName();
-            final long contentLength = getCompleteContentLength(logger, connection, true);
+            long contentLength = getCompleteContentLength(logger, connection, true);
+            final long verifiedFileSize = downloadable.getVerifiedFileSize();
+            if (isLimitedRangeLength(getDownloadable())) {
+                if (verifiedFileSize == -1) {
+                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                }
+                contentLength = Math.min(contentLength, verifiedFileSize);
+            }
             final String requestContentRange = connection.getRequestProperty(HTTPConstants.HEADER_REQUEST_RANGE);
             final long[] requestedRange = parseRequestRange(requestContentRange);
             final String responseContentEncoding = connection.getHeaderField(HTTPConstants.HEADER_RESPONSE_CONTENT_ENCODING);
@@ -911,7 +924,6 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
                 }
                 BytesMappedFileManager.getInstance().open(lockedBytesMappedFile, this);
                 final FileBytesMap fileBytesMap = lockedBytesMappedFile.getFileBytesMap();
-                final long verifiedFileSize = downloadable.getVerifiedFileSize();
                 final long compareSize = fileBytesMap.getFinalSize();
                 final long expectedSize = contentLength >= 0 ? contentLength : verifiedFileSize;
                 if (fileBytesMap.getMarkedBytes() > 0 && expectedSize >= 0 && fileBytesMap.getSize() > expectedSize) {
@@ -950,7 +962,7 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
                     final long mapSize = fileBytesMap.getFinalSize();
                     logger.info("Update BytesMappedFile(" + mapSize + ")");
                     BytesMappedFileManager.getInstance().write(lockedBytesMappedFile);
-                    if (mapSize >= 0) {
+                    if (mapSize >= 0 && mapSize != downloadable.getVerifiedFileSize()) {
                         logger.info("Update VerifiedFileSize(" + mapSize + ")");
                         downloadable.setVerifiedFileSize(mapSize);
                     }
@@ -1046,9 +1058,10 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
     }
 
     protected long getVerifiedFileSize() {
+        final Downloadable downloadable = getDownloadable();
         final URLConnectionAdapter connection = this.connection;
         final long verifiedFileSize = downloadable.getVerifiedFileSize();
-        if (verifiedFileSize >= 0) {
+        if (verifiedFileSize >= 0 || isLimitedRangeLength(downloadable)) {
             return verifiedFileSize;
         } else if (connection != null) {
             return getCompleteContentLength(logger, connection, false);

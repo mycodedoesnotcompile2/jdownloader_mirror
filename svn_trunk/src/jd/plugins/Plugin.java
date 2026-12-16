@@ -989,9 +989,28 @@ public abstract class Plugin implements ActionListener {
             return this == getPluginEnvironment();
         }
 
+        private static LazyPlugin<?> getLazyPlugin(Plugin plugin) {
+            if (plugin == null) {
+                return null;
+            }
+            return plugin.getLazy();
+        }
+
         public static PluginEnvironment getPluginEnvironment() {
             final Thread thread = Thread.currentThread();
             if (thread instanceof SingleDownloadController) {
+                final LazyPlugin<?> downloadPlugin = getLazyPlugin(((SingleDownloadController) thread).getDownloadLinkCandidate().getCachedAccount().getPlugin());
+                final LazyPlugin<?> defaultPlugin = getLazyPlugin(((SingleDownloadController) thread).getDownloadLink().getDefaultPlugin());
+                if (defaultPlugin != null && defaultPlugin.equals(downloadPlugin)) {
+                    /* default/original download */
+                    return PluginEnvironment.DOWNLOAD;
+                }
+                final LazyPlugin<?> processingPlugin = getLazyPlugin(((SingleDownloadController) thread).getProcessingPlugin());
+                if (defaultPlugin != null && defaultPlugin.equals(processingPlugin)) {
+                    /* multihoster link check */
+                    return PluginEnvironment.LINK_CHECK;
+                }
+                /* multihoster download */
                 return PluginEnvironment.DOWNLOAD;
             } else if (thread instanceof LinkCrawlerThread) {
                 return PluginEnvironment.CRAWLER;

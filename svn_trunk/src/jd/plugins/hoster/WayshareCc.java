@@ -29,7 +29,7 @@ import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
 
-@HostPlugin(revision = "$Revision: 50584 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54352 $", interfaceVersion = 10, names = {}, urls = {})
 public class WayshareCc extends XFileSharingProBasic {
     public WayshareCc(final PluginWrapper wrapper) {
         super(wrapper);

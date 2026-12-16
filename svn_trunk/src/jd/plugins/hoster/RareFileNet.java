@@ -28,7 +28,7 @@ import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
 
-@HostPlugin(revision = "$Revision: 54349 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54352 $", interfaceVersion = 3, names = {}, urls = {})
 public class RareFileNet extends XFileSharingProBasic {
     public RareFileNet(final PluginWrapper wrapper) {
         super(wrapper);
@@ -138,6 +138,8 @@ public class RareFileNet extends XFileSharingProBasic {
          * http://www.rarefile.net/?op=payments
          */
         regexStuff.add("(<td>\\d+ seconds</td>)");
+        regexStuff.add("(>\\s*Premium Features\\s*<.*?</table>)");
+        regexStuff.add("(>\\s*Become a PREMIUM-Member\\s*<.*?</table>)");
         return regexStuff;
     }
 

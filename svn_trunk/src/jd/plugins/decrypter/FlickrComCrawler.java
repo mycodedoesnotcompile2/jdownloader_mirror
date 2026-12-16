@@ -58,7 +58,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.hoster.FlickrCom;
 
-@DecrypterPlugin(revision = "$Revision: 54297 $", interfaceVersion = 3, names = { "flickr.com" }, urls = { "https?://(?:secure\\.|www\\.)?flickr\\.com/(?:photos|groups|gp)/.+" })
+@DecrypterPlugin(revision = "$Revision: 54357 $", interfaceVersion = 3, names = { "flickr.com" }, urls = { "https?://(?:secure\\.|www\\.)?flickr\\.com/(?:photos|groups|gp)/.+" })
 public class FlickrComCrawler extends PluginForDecrypt {
     public FlickrComCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -210,6 +210,10 @@ public class FlickrComCrawler extends PluginForDecrypt {
         query.add("format", "json");
         /* Max items per page: Can be lowered below for API methods which don't accept the default. */
         int maxEntriesPerPage = api_max_entries_per_page;
+        /* True if the crawl does not need a login and can therefore be continued logged out if the API fails while logged in. */
+        boolean retryLoggedOutPossible = false;
+        /* Becomes false if we switch to logged out crawling although an account is available. */
+        boolean loggedin = account != null;
         query.add("per_page", Integer.toString(maxEntriesPerPage));
         query.add("hermes", "1");
         query.add("hermesClient", "1");
@@ -308,6 +312,11 @@ public class FlickrComCrawler extends PluginForDecrypt {
                 query.add("method", "flickr.people.getPublicPhotos");
                 maxEntriesPerPage = 100;
                 query.addAndReplace("per_page", Integer.toString(maxEntriesPerPage));
+                /*
+                 * getPublicPhotos only returns public items, so a login is not needed to get them (only hidden mature content may be
+                 * missing when logged out) -> We may fall back to logged out crawling if the API fails with an account.
+                 */
+                retryLoggedOutPossible = true;
             }
             nameOfMainMap = "photos";
             alreadyAccessedFirstPage = false;
@@ -333,7 +342,44 @@ public class FlickrComCrawler extends PluginForDecrypt {
         pagination: do {
             if (page > 1 || !alreadyAccessedFirstPage) {
                 query.addAndReplace("page", Integer.toString(page));
-                apiGetPage(API_BASE + "services/rest?" + query.toString());
+                try {
+                    apiGetPage(API_BASE + "services/rest?" + query.toString());
+                } catch (final PluginException pe) {
+                    if (!br.containsHTML("Excessive photo offset")) {
+                        throw pe;
+                    }
+                    /* e.g. {"stat":"fail","code":2,"message":"Excessive photo offset"} */
+                    /* Typically happens after crawling 4100 items (on page 41->42 with 100 items per page). */
+                    if (retryLoggedOutPossible) {
+                        /*
+                         * Workaround: Continue logged out, same as it is done for crawls without account: Remove the account parameters and
+                         * use the method for logged out users. per_page stays the same so the current page number is still valid. Only done
+                         * once and only for crawls which don't need a login (see declaration of the variable).
+                         */
+                        retryLoggedOutPossible = false;
+                        loggedin = false;
+                        logger.info("Got error 'Excessive photo offset' on page " + page + " --> Retrying logged out");
+                        query.addAndReplace("csrf", "");
+                        query.remove("viewerNSID");
+                        query.addAndReplace("method", "flickr.people.getPhotos");
+                        /* Remove all cookies (login cookies) too, otherwise the API still treats us as logged in. */
+                        br.clearCookies(null);
+                        try {
+                            apiGetPage(API_BASE + "services/rest?" + query.toString());
+                        } catch (final PluginException pe2) {
+                            if (br.containsHTML("Excessive photo offset") && ret.size() > 0) {
+                                logger.info("Workaround failed");
+                                return ret;
+                            }
+                            throw pe2;
+                        }
+                    } else if (ret.size() > 0) {
+                        logger.info("Detected early abort");
+                        return ret;
+                    } else {
+                        throw pe;
+                    }
+                }
             }
             final Map<String, Object> entries = JavaScriptEngineFactory.jsonToJavaMap(br.toString());
             final Map<String, Object> photoInfo = (Map<String, Object>) entries.get(nameOfMainMap);
@@ -354,13 +400,12 @@ public class FlickrComCrawler extends PluginForDecrypt {
                     fp.setComment(album.getDescription());
                 }
             }
-            logger.info("Crawling page " + page + " / " + totalpages);
             final List<Map<String, Object>> photoList = (List<Map<String, Object>>) photoInfo.get("photo");
             final boolean looksLikeSomeItemsAreMissing = page < totalpages && photoList.size() < maxEntriesPerPage;
             if (looksLikeSomeItemsAreMissing) {
                 logger.info("There is probably hidden mature content present? Found only " + photoList.size() + " of max " + maxEntriesPerPage + " items on page " + page + " although we're not yet on the last page");
             }
-            for (final Map<String, Object> photo : photoList) {
+            photoLoop: for (final Map<String, Object> photo : photoList) {
                 imagePosition += 1;
                 final String thisUsernameSlug = (String) photo.get("pathalias");
                 final String thisUsernameInternal = (String) photo.get("owner");
@@ -384,32 +429,32 @@ public class FlickrComCrawler extends PluginForDecrypt {
                 } else if (album.getGalleryID() != null) {
                     contentURL += "/in/gallery-" + usernameFromURL + "-" + album.getGalleryID();
                 }
-                final DownloadLink dl = createDownloadlink(contentURL);
-                FlickrCom.parseInfoAPI(this, dl, photo);
+                final DownloadLink pic = createDownloadlink(contentURL);
+                FlickrCom.parseInfoAPI(this, pic, photo);
                 {
                     /* Set different username/name properties in context */
                     if (givenUsernameDataIsValidForAllMediaItems) {
-                        setStringProperty(dl, FlickrCom.PROPERTY_USERNAME, username, false);
-                        setStringProperty(dl, FlickrCom.PROPERTY_USERNAME_INTERNAL, usernameInternal, false);
-                        setStringProperty(dl, FlickrCom.PROPERTY_USERNAME_FULL, album.getUsernameFull(), false);
+                        setStringProperty(pic, FlickrCom.PROPERTY_USERNAME, username, false);
+                        setStringProperty(pic, FlickrCom.PROPERTY_USERNAME_INTERNAL, usernameInternal, false);
+                        setStringProperty(pic, FlickrCom.PROPERTY_USERNAME_FULL, album.getUsernameFull(), false);
                     }
                     /* Overwrite previously set properties if our "photo" object has them too as we can trust those ones 100%. */
-                    dl.setProperty(FlickrCom.PROPERTY_USERNAME_URL, usernameForContentURL);
+                    pic.setProperty(FlickrCom.PROPERTY_USERNAME_URL, usernameForContentURL);
                 }
                 if (album.getSetID() != null) {
-                    dl.setProperty(FlickrCom.PROPERTY_SET_ID, album.getSetID());
+                    pic.setProperty(FlickrCom.PROPERTY_SET_ID, album.getSetID());
                 }
                 if (album.getGalleryID() != null) {
-                    dl.setProperty(FlickrCom.PROPERTY_GALLERY_ID, album.getGalleryID());
+                    pic.setProperty(FlickrCom.PROPERTY_GALLERY_ID, album.getGalleryID());
                 }
-                dl.setProperty(FlickrCom.PROPERTY_ORDER_ID, df.format(imagePosition));
-                FlickrCom.setFilename(this, dl);
-                dl.setAvailable(true);
-                dl._setFilePackage(fp);
-                distribute(dl);
-                ret.add(dl);
+                pic.setProperty(FlickrCom.PROPERTY_ORDER_ID, df.format(imagePosition));
+                FlickrCom.setFilename(this, pic);
+                pic.setAvailable(true);
+                pic._setFilePackage(fp);
+                distribute(pic);
+                ret.add(pic);
             }
-            logger.info("Page " + page + " / " + totalpages + " DONE | Progress: " + ret.size() + " of " + totalNumberofItems);
+            logger.info("Crawled page " + page + " / " + totalpages + " | Progress: " + ret.size() + "/" + totalNumberofItems + " | account=" + (account != null) + " | loggedin=" + loggedin);
             if (this.isAbort()) {
                 logger.info("Stopping because: Aborted by user");
                 return ret;
@@ -568,31 +613,30 @@ public class FlickrComCrawler extends PluginForDecrypt {
         } else if (looksLikeInternalUsername(groupname)) {
             /* We already got what we need. */
             return groupname;
-        } else {
-            synchronized (INTERNAL_GROUPNAME_CACHE) {
-                if (!INTERNAL_GROUPNAME_CACHE.containsKey(groupname)) {
-                    final String groupURL = "https://www." + this.getHost() + "/groups/" + groupname + "/";
-                    final UrlQuery query = new UrlQuery();
-                    query.add("format", "json");
-                    if (account != null) {
-                        query.add("csrf", Encoding.urlEncode(account.getStringProperty(FlickrCom.PROPERTY_ACCOUNT_CSRF)));
-                    } else {
-                        query.add("csrf", "");
-                    }
-                    query.add("api_key", getPublicAPIKey(this, br));
-                    query.add("method", "flickr.urls.lookupGroup");
-                    query.add("url", Encoding.urlEncode(groupURL));
-                    query.add("nojsoncallback", "1");
-                    apiGetPage(API_BASE + "services/rest?" + query.toString());
-                    final Map<String, Object> entries = JavaScriptEngineFactory.jsonToJavaMap(br.toString());
-                    final String usernameInternal = (String) JavaScriptEngineFactory.walkJson(entries, "group/id");
-                    if (StringUtils.isEmpty(usernameInternal)) {
-                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
-                    }
-                    INTERNAL_GROUPNAME_CACHE.put(groupname, usernameInternal);
+        }
+        synchronized (INTERNAL_GROUPNAME_CACHE) {
+            if (!INTERNAL_GROUPNAME_CACHE.containsKey(groupname)) {
+                final String groupURL = "https://www." + this.getHost() + "/groups/" + groupname + "/";
+                final UrlQuery query = new UrlQuery();
+                query.add("format", "json");
+                if (account != null) {
+                    query.add("csrf", Encoding.urlEncode(account.getStringProperty(FlickrCom.PROPERTY_ACCOUNT_CSRF)));
+                } else {
+                    query.add("csrf", "");
                 }
-                return INTERNAL_GROUPNAME_CACHE.get(groupname);
+                query.add("api_key", getPublicAPIKey(this, br));
+                query.add("method", "flickr.urls.lookupGroup");
+                query.add("url", Encoding.urlEncode(groupURL));
+                query.add("nojsoncallback", "1");
+                apiGetPage(API_BASE + "services/rest?" + query.toString());
+                final Map<String, Object> entries = JavaScriptEngineFactory.jsonToJavaMap(br.toString());
+                final String usernameInternal = (String) JavaScriptEngineFactory.walkJson(entries, "group/id");
+                if (StringUtils.isEmpty(usernameInternal)) {
+                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                }
+                INTERNAL_GROUPNAME_CACHE.put(groupname, usernameInternal);
             }
+            return INTERNAL_GROUPNAME_CACHE.get(groupname);
         }
     }
 

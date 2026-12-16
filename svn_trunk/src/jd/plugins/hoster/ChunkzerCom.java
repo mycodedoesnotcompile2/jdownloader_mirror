@@ -53,7 +53,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54347 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54355 $", interfaceVersion = 3, names = {}, urls = {})
 public class ChunkzerCom extends PluginForHost {
     public ChunkzerCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -414,10 +414,19 @@ public class ChunkzerCom extends PluginForHost {
         final String lastStopProperty = getDirecturlProperty(account) + PROPERTY_SUFFIX_LAST_STOP;
         /* -1 = started but not stopped yet. It stays if JDownloader gets killed while downloading. */
         link.setProperty(lastStopProperty, -1l);
+        boolean complete = false;
         try {
-            dl.startDownload();
+            /* true = download is complete, false = stopped (e.g. paused), exception = error */
+            complete = dl.startDownload();
         } finally {
-            link.setProperty(lastStopProperty, System.currentTimeMillis());
+            if (complete) {
+                /*
+                 * The server has sent the whole file over this URL, so it is used up and cannot serve another download.
+                 */
+                removeDirecturl(link, account);
+            } else {
+                link.setProperty(lastStopProperty, System.currentTimeMillis());
+            }
         }
     }
 
@@ -467,8 +476,8 @@ public class ChunkzerCom extends PluginForHost {
             expiresAt = startDeadline;
         } else if (lastStop == -1) {
             /*
-             * The download is running right now or JDownloader got killed while it was running. Time of the stop is unknown: Keep the URL as
-             * long as possible, trying an expired one does no harm.
+             * The download is running right now or JDownloader got killed while it was running. Time of the stop is unknown: Keep the URL
+             * as long as possible, trying an expired one does no harm.
              */
             expiresAt = startDeadline + DIRECTURL_MAX_RESUME_MILLIS;
         } else {
