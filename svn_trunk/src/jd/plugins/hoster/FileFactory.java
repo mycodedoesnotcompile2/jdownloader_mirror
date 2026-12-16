@@ -65,7 +65,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.websocket.WebSocketClient;
 
-@HostPlugin(revision = "$Revision: 54351 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54363 $", interfaceVersion = 2, names = {}, urls = {})
 public class FileFactory extends PluginForHost {
     public FileFactory(final PluginWrapper wrapper) {
         super(wrapper);
@@ -227,7 +227,7 @@ public class FileFactory extends PluginForHost {
          * Only open a download if this plugin itself downloads the link. The availablecheck before a multihoster download also runs in the
          * download environment but there the link has no live plugin yet (or another one), so a download cannot be opened.
          */
-        final boolean isDownload = PluginEnvironment.DOWNLOAD.equals(this.getPluginEnvironment()) && link.getLivePlugin() == this;
+        final boolean isDownload = PluginEnvironment.DOWNLOAD.equals(this.getPluginEnvironment());
         boolean success = false;
         URLConnectionAdapter con = null;
         try {

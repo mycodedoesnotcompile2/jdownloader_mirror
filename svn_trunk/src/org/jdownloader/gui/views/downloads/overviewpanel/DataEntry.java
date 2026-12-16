@@ -14,7 +14,9 @@ import org.jdownloader.settings.staticreferences.CFG_GUI;
 
 public abstract class DataEntry<T> {
 
-    private JLabel total;
+    /* Text shown while the value is not yet available */
+    public static final String PLACEHOLDER = "~";
+    private JLabel             total;
 
     public JLabel getTotal() {
         return total;
@@ -52,9 +54,10 @@ public abstract class DataEntry<T> {
         id = getClass().getName();
         id = id.substring(id.lastIndexOf(".") + 1);
         this.label = label;
-        total = new JLabel("-1");
-        filtered = new JLabel("-1");
-        selected = new JLabel("-1");
+        /* Placeholder shown until the first real values have been calculated */
+        total = new JLabel(PLACEHOLDER);
+        filtered = new JLabel(PLACEHOLDER);
+        selected = new JLabel(PLACEHOLDER);
         total.setToolTipText(_GUI.T.DownloadOverview_DownloadOverview_tooltip1());
         filtered.setToolTipText(_GUI.T.DownloadOverview_DownloadOverview_tooltip2());
         selected.setToolTipText(_GUI.T.DownloadOverview_DownloadOverview_tooltip3());

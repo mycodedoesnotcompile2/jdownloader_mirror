@@ -796,6 +796,27 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         return Time.systemIndependentCurrentJVMTimeMillis() > candidateSelectionDeadline;
     }
 
+    /** Operations of the WatchDog that take at least this long are written to the log (see {@link #logSlowOperation}) */
+    private static final long SLOW_OPERATION_THRESHOLD = TimeUnit.MILLISECONDS.toMillis(500);
+
+    /**
+     * Logs the operation if it took at least {@link #SLOW_OPERATION_THRESHOLD}. Meant to find out which part of the WatchDog loop blocks it
+     * on big download lists. The details are only a short description (counts etc.), keep their creation cheap.
+     *
+     * @param operation
+     *            what was measured
+     * @param startTimestamp
+     *            {@link Time#systemIndependentCurrentJVMTimeMillis()} taken before the operation
+     * @param details
+     *            short description of the input, e.g. the number of links
+     */
+    private void logSlowOperation(final String operation, final long startTimestamp, final String details) {
+        final long duration = Time.systemIndependentCurrentJVMTimeMillis() - startTimestamp;
+        if (duration >= SLOW_OPERATION_THRESHOLD) {
+            logger.info("SlowOperation:" + operation + "|" + duration + "ms|" + details);
+        }
+    }
+
     private DownloadLinkCandidate next(final DownloadLinkCandidateSelector selector) {
         final DownloadSession currentSession = selector.getSession();
         nextLoop: while (newDLStartAllowed(currentSession)) {
@@ -803,11 +824,19 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                 /* Continues in the next round of the WatchDog loop, after the waiting jobs are processed */
                 break nextLoop;
             }
+            final long nextCandidatesStart = Time.systemIndependentCurrentJVMTimeMillis();
+            final long nextCandidatesNanos = Time.getNanoSeconds();
             final List<DownloadLinkCandidate> nextCandidates = nextDownloadLinkCandidates(selector);
+            selector.getPhaseStats("nextCandidates").add(nextCandidatesNanos, nextCandidates == null ? 0 : nextCandidates.size());
+            logSlowOperation("nextDownloadLinkCandidates", nextCandidatesStart, "candidates:" + (nextCandidates == null ? -1 : nextCandidates.size()));
             if (nextCandidates == null || nextCandidates.size() == 0) {
                 break;
             }
+            final long finalCandidateStart = Time.systemIndependentCurrentJVMTimeMillis();
+            final long finalCandidateNanos = Time.getNanoSeconds();
             DownloadLinkCandidate nextCandidate = findFinalCandidate(selector, nextCandidates);
+            selector.getPhaseStats("finalCandidate").add(finalCandidateNanos, nextCandidates.size());
+            logSlowOperation("findFinalCandidate", finalCandidateStart, "candidates:" + nextCandidates.size());
             if (nextCandidate == null) {
                 continue;
             }
@@ -877,7 +906,12 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
              * the chosen link is loading. Mark them with a MirrorLoading condition unless they already finished successfully.
              */
             final MirrorLoading condition = new MirrorLoading(nextCandidate.getLink());
-            for (DownloadLink mirror : findDownloadLinkMirrors(nextCandidate.getLink(), config.getMirrorDetectionDecision(), true)) {
+            final long mirrorsStart = Time.systemIndependentCurrentJVMTimeMillis();
+            final long mirrorsNanos = Time.getNanoSeconds();
+            final List<DownloadLink> loadingMirrors = findDownloadLinkMirrors(nextCandidate.getLink(), config.getMirrorDetectionDecision(), true);
+            selector.getPhaseStats("loadingMirrors").add(mirrorsNanos, loadingMirrors.size());
+            logSlowOperation("findDownloadLinkMirrors(MirrorLoading)", mirrorsStart, "mirrors:" + loadingMirrors.size());
+            for (DownloadLink mirror : loadingMirrors) {
                 selector.setExcluded(mirror);
                 if (mirror.getFinalLinkState() == null || FinalLinkState.CheckFailed(mirror.getFinalLinkState())) {
                     mirror.setConditionalSkipReason(condition);
@@ -1253,14 +1287,7 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         }
     }
 
-    private void setFinalLinkStatus(DownloadLinkCandidate candidate, DownloadLinkCandidateResult value, SingleDownloadController singleDownloadController) {
-        final DownloadLink link = candidate.getLink();
-        final DownloadSession currentSession = getSession();
-        final boolean onDetach = singleDownloadController != null;
-        HashResult hashResult = null;
-        if (onDetach) {
-            hashResult = singleDownloadController.getHashResult();
-        }
+    private void logFinalLinkStatus(final DownloadLinkCandidate candidate, final DownloadLinkCandidateResult value) {
         switch (value.getResult()) {
         case CONDITIONAL_SKIPPED:
             logger.info(candidate + "->" + value.getResult() + "|" + value.getConditionalSkip());
@@ -1271,6 +1298,24 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         default:
             logger.info(candidate + "->" + value.getResult());
             break;
+        }
+    }
+
+    private void setFinalLinkStatus(final DownloadLinkCandidate candidate, final DownloadLinkCandidateResult value, final SingleDownloadController singleDownloadController) {
+        logFinalLinkStatus(candidate, value);
+        applyFinalLinkStatus(candidate, value, singleDownloadController);
+    }
+
+    /**
+     * Applies the result of a candidate to its link. Does not log the result, see {@link #setFinalLinkStatus}.
+     */
+    private void applyFinalLinkStatus(DownloadLinkCandidate candidate, DownloadLinkCandidateResult value, SingleDownloadController singleDownloadController) {
+        final DownloadLink link = candidate.getLink();
+        final DownloadSession currentSession = getSession();
+        final boolean onDetach = singleDownloadController != null;
+        HashResult hashResult = null;
+        if (onDetach) {
+            hashResult = singleDownloadController.getHashResult();
         }
         ProxyInfoHistory proxyHistory = currentSession.getProxyInfoHistory();
         switch (value.getResult()) {
@@ -1545,14 +1590,21 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                 /* This loop walks the whole list, one link per round. Give way to waiting WatchDog jobs (e.g. detach) */
                 break candidateLoop;
             }
+            final long scanNanos = Time.getNanoSeconds();
             final DownloadLinkCandidate nextSelectedCandidate = nextDownloadLinkCandidate(selector);
+            selector.getPhaseStats("scan").add(scanNanos, nextSelectedCandidate == null ? 0 : 1);
             if (nextSelectedCandidate == null) {
                 break;
             }
             final List<DownloadLinkCandidate> nextSelectedCandidates = new ArrayList<DownloadLinkCandidate>();
             nextSelectedCandidates.add(nextSelectedCandidate);
             if (!nextSelectedCandidate.isForced() && selector.isMirrorManagement()) {
-                nextSelectedCandidates.addAll(findDownloadLinkCandidateMirrors(selector, nextSelectedCandidate));
+                final long candidateMirrorsStart = Time.systemIndependentCurrentJVMTimeMillis();
+                final long candidateMirrorsNanos = Time.getNanoSeconds();
+                final List<DownloadLinkCandidate> candidateMirrors = findDownloadLinkCandidateMirrors(selector, nextSelectedCandidate);
+                selector.getPhaseStats("candidateMirrors").add(candidateMirrorsNanos, candidateMirrors.size());
+                logSlowOperation("findDownloadLinkCandidateMirrors", candidateMirrorsStart, "mirrors:" + candidateMirrors.size());
+                nextSelectedCandidates.addAll(candidateMirrors);
             }
             /**
              * filter captcha stuff and canHandle==false
@@ -1711,15 +1763,33 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         if (candidate.isForced()) {
             return ret;
         }
+        final MirrorDetectionDecision mirrorDetectionDecision = config.getMirrorDetectionDecision();
+        if (MirrorDetectionDecision.DISABLED.equals(mirrorDetectionDecision)) {
+            /*
+             * Nothing is a mirror then. Without this, every candidate walked over all activation requests only to find that out, which is
+             * very slow for big download lists. The cleanup of removable links done in that walk is also done when the selection reaches
+             * them.
+             */
+            return ret;
+        }
         final DownloadLink link = candidate.getLink();
         final FilePackage filePackage = link.getFilePackage();
         final String name = link.getView().getDisplayName();
-        final ArrayList<DownloadLink> removeList = new ArrayList<DownloadLink>();
-        final MirrorDetectionDecision mirrorDetectionDecision = config.getMirrorDetectionDecision();
-        for (DownloadLink next : getSession().getActivationRequests()) {
-            if (next == link) {
-                continue;
-            }
+        /*
+         * Only links with the same mirror ID, file name or hash can be mirrors. The index finds them with a lookup, so this does not walk
+         * over all activation requests for every candidate (very slow for big download lists). It returns them in the order of the
+         * activation requests, and the check below stays the same. Links that were removed from the activation requests since the index was
+         * built are filtered out by canIgnore/canRemove.
+         */
+        DownloadLinkMirrorIndex mirrorIndex = selector.getMirrorIndex();
+        if (mirrorIndex == null) {
+            mirrorIndex = new DownloadLinkMirrorIndex(new ArrayList<DownloadLink>(getSession().getActivationRequests()), CrossSystem.isWindows() || isForceMirrorDetectionCaseInsensitive(), MirrorDetectionDecision.AUTO.equals(mirrorDetectionDecision));
+            selector.setMirrorIndex(mirrorIndex);
+        }
+        final long possibleMirrorsNanos = Time.getNanoSeconds();
+        final List<DownloadLink> possibleMirrors = mirrorIndex.getPossibleMirrors(link);
+        selector.getPhaseStats("possibleMirrors").add(possibleMirrorsNanos, possibleMirrors.size());
+        for (DownloadLink next : possibleMirrors) {
             if (next.getFilePackage() != filePackage) {
                 /* AT THE MOMENT the mirror must be in the same package */
                 continue;
@@ -1728,40 +1798,54 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                 continue;
             }
             if (canRemove(next, false)) {
-                next.setConditionalSkipReason(null);
-                removeList.add(next);
+                /* Not a mirror. The cleanup (removal from the list, reset of the skip reason) is done when the scan reaches the link. */
                 continue;
             }
             if (isMirrorCandidate(link, name, next, mirrorDetectionDecision)) {
                 ret.add(new DownloadLinkCandidate(next, false));
             }
         }
-        getSession().removeActivationRequests(removeList);
         return ret;
     }
 
+    /**
+     * Checks whether a link can be removed from the list of activation requests, because it cannot be started as long as its state does not
+     * change. </br>
+     * The link is only removed from the activation requests, not from the download list. It comes back when the activation requests are
+     * rebuilt after the link changed (e.g. it is enabled again or no longer skipped). </br>
+     * A forced link is only treated differently in one case: a disabled forced link is NOT removed, because the user may force a disabled
+     * link on purpose. Every other reason below also applies to forced links. </br>
+     * The conditions are ordered from cheap to expensive and the check has no side effects.
+     *
+     * @param next
+     *            the link to check
+     * @param isForced
+     *            true if the link is a forced link
+     * @return true if the link can be removed from the activation requests
+     */
     private boolean canRemove(DownloadLink next, boolean isForced) {
-        if (next.getDefaultPlugin() == null) {
-            /* download has no plugin, we can remove it from downloadLinks because we will never be able to handle it */
-            return true;
-        }
-        if (FilePackage.isDefaultFilePackage(next.getFilePackage())) {
-            /* download has no longer a valid FilePackage because it got removed, we can remove it from downloadLinks as well */
-            return true;
-        }
-        if (next.getAvailableStatus() == AvailableStatus.FALSE) {
-            return true;
-        }
         if (next.getFinalLinkState() != null) {
+            /* Already finished or failed */
             return true;
         }
         if (next.isSkipped()) {
-            /* download is skipped, remove it from downloadLinks until it is no longer skipped */
+            /* Skipped, stays out of the list until it is no longer skipped */
             return true;
         }
         if (!isForced && !next.isEnabled()) {
-            /* ONLY when not forced */
-            /* link is disabled, lets skip it */
+            /* Disabled. Not for forced links: forcing a disabled link is allowed */
+            return true;
+        }
+        if (next.getAvailableStatus() == AvailableStatus.FALSE) {
+            /* Known to be offline */
+            return true;
+        }
+        if (next.getDefaultPlugin() == null) {
+            /* No plugin: we will never be able to handle it */
+            return true;
+        }
+        if (FilePackage.isDefaultFilePackage(next.getFilePackage())) {
+            /* The FilePackage was removed from the download list, so the link is no longer part of it */
             return true;
         }
         return false;
@@ -1785,6 +1869,18 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         return false;
     }
 
+    /**
+     * Removes the given links from the list of activation requests. Does nothing if there is nothing to remove: removeAll on a
+     * CopyOnWriteArrayList walks and copies the whole list even then, which is expensive for big lists and was done twice per search.
+     */
+    private static void removeFromActivationRequests(final List<DownloadLink> activationRequest, final List<DownloadLink> removeList) {
+        if (removeList.size() == 0) {
+            return;
+        }
+        /* a HashSet answers contains in O(1), so removing many links stays linear */
+        activationRequest.removeAll(new HashSet<DownloadLink>(removeList));
+    }
+
     private DownloadLinkCandidate nextDownloadLinkCandidate(DownloadLinkCandidateSelector selector) {
         ArrayList<DownloadLink> removeList = new ArrayList<DownloadLink>();
         try {
@@ -1797,32 +1893,36 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
             if (selector.isForcedOnly() == false && currentSession.isForcedOnlyModeEnabled() == false) {
                 activationRequests.add(currentSession.getActivationRequests());
             }
-            for (List<DownloadLink> activationRequest : activationRequests) {
-                activationRequest.removeAll(removeList);
+            listLoop: for (List<DownloadLink> activationRequest : activationRequests) {
+                removeFromActivationRequests(activationRequest, removeList);
                 boolean isForced = activationRequest == currentSession.getForcedLinks();
+                /*
+                 * Continue where the last call stopped: everything before the cursor is already excluded, removed or was returned as
+                 * candidate. Starting at the first link every time costs O(n) per call, which adds up to O(n^2) for a whole selection.
+                 */
+                final DownloadLinkCandidateSelector.ScanCursor cursor = selector.getScanCursor(activationRequest);
                 try {
-                    Iterator<DownloadLink> it = activationRequest.iterator();
-                    while (it.hasNext()) {
-                        DownloadLink next = it.next();
+                    linkLoop: while (cursor.hasNext()) {
+                        DownloadLink next = cursor.next();
                         if (selector.isExcluded(next)) {
-                            continue;
+                            continue linkLoop;
                         }
                         if (!avoidReHandle.add(next)) {
-                            continue;
+                            continue linkLoop;
                         }
                         if (canIgnore(selector, next, isForced)) {
                             selector.addExcluded(next);
-                            continue;
+                            continue linkLoop;
                         }
                         if (canRemove(next, isForced)) {
                             next.setConditionalSkipReason(null);
                             removeList.add(next);
-                            continue;
+                            continue linkLoop;
                         }
                         return new DownloadLinkCandidate(next, isForced);
                     }
                 } finally {
-                    activationRequest.removeAll(removeList);
+                    removeFromActivationRequests(activationRequest, removeList);
                 }
             }
         } catch (final Throwable e) {
@@ -2501,7 +2601,8 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
         final ArrayList<SingleDownloadController> ret = new ArrayList<SingleDownloadController>();
         final DownloadSession session = getSession();
         final DownloadLinkCandidateSelector selector = new DownloadLinkCandidateSelector(session);
-        candidateSelectionDeadline = Time.systemIndependentCurrentJVMTimeMillis() + CANDIDATE_SELECTION_TIME_BUDGET;
+        final long selectionStart = Time.systemIndependentCurrentJVMTimeMillis();
+        candidateSelectionDeadline = selectionStart + CANDIDATE_SELECTION_TIME_BUDGET;
         int maxConcurrentNormal = Math.max(1, config.getMaxSimultaneDownloads());
         maxConcurrentNormal = Math.max(maxConcurrentNormal, DomainRuleController.getInstance().getMaxSimultaneousDownloads());
         int maxConcurrentForced = maxConcurrentNormal + Math.max(0, config.getMaxForcedDownloads());
@@ -2552,7 +2653,11 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                 }
             }
         } finally {
+            final long finalizeNanos = Time.getNanoSeconds();
             finalize(selector, downloadLinksWithConditionalSkipReasons);
+            selector.getPhaseStats("finalize").add(finalizeNanos, downloadLinksWithConditionalSkipReasons == null ? 0 : downloadLinksWithConditionalSkipReasons.size());
+            /* The single calls of a selection are short, only their sum is slow: x=calls, ms=total time, items=what they produced */
+            logSlowOperation("activateDownloads(phases)", selectionStart, selector.describePhaseStats());
         }
         return ret;
     }
@@ -2620,12 +2725,28 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
             }
         }
         LinkedHashMap<DownloadLinkCandidate, DownloadLinkCandidateResult> results = selector.finalizeDownloadLinkCandidatesResults();
+        /* Result -> number of links and the first candidate as example */
+        final LinkedHashMap<String, Object[]> resultGroups = new LinkedHashMap<String, Object[]>();
         Iterator<Entry<DownloadLinkCandidate, DownloadLinkCandidateResult>> it = results.entrySet().iterator();
         while (it.hasNext()) {
             Entry<DownloadLinkCandidate, DownloadLinkCandidateResult> next = it.next();
             DownloadLinkCandidate candidate = next.getKey();
             DownloadLinkCandidateResult result = next.getValue();
-            setFinalLinkStatus(candidate, result, null);
+            /*
+             * One log line per link is very slow for big download lists (50000 lines took about 3 s), so the results are summed up: one
+             * line per result (for skipped links with the skip reason) and host, with the number of links and the first candidate as example.
+             */
+            final String group = result.getResult() + (result.getSkipReason() != null ? "|" + result.getSkipReason() : "") + "|Host " + candidate.getLink().getHost();
+            final Object[] groupInfo = resultGroups.get(group);
+            if (groupInfo == null) {
+                resultGroups.put(group, new Object[] { 1, candidate });
+            } else {
+                groupInfo[0] = ((Integer) groupInfo[0]) + 1;
+            }
+            applyFinalLinkStatus(candidate, result, null);
+        }
+        for (final Entry<String, Object[]> resultGroup : resultGroups.entrySet()) {
+            logger.info("DownloadCandidate: " + resultGroup.getValue()[0] + "x " + resultGroup.getKey() + " (first: " + resultGroup.getValue()[1] + ")");
         }
     }
 
@@ -3463,6 +3584,7 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                             /* no more jobs */
                             break;
                         }
+                        final long jobStart = Time.systemIndependentCurrentJVMTimeMillis();
                         try {
                             currentWatchDogJob.set(job);
                             job.execute(getSession());
@@ -3470,6 +3592,7 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                             logger.log(e);
                         } finally {
                             currentWatchDogJob.set(null);
+                            logSlowOperation("WatchDogJob", jobStart, job.getClass().getName());
                         }
                         if (job == peekLast) {
                             // avoid loops for enqueueJob->enqueueJob->enqueueJob...
@@ -3821,6 +3944,7 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                         long currentActivatorRequestRebuild = getSession().getActivatorRebuildRequest();
                         if (lastStructureChange.getAndSet(currentStructure) != currentStructure || lastActivatorRequestRebuild.getAndSet(currentActivatorRequestRebuild) != currentActivatorRequestRebuild) {
                             final AtomicInteger skippedLinksCounterTmp = new AtomicInteger(0);
+                            final long rebuildStart = Time.systemIndependentCurrentJVMTimeMillis();
                             List<DownloadLink> links = DownloadController.getInstance().getChildrenByFilter(new AbstractPackageChildrenNodeFilter<DownloadLink>() {
                                 @Override
                                 public int returnMaxResults() {
@@ -3842,6 +3966,7 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                             });
                             getSession().setSkipCounter(skippedLinksCounterTmp.get());
                             getSession().setActivationRequests(new CopyOnWriteArrayList<DownloadLink>(sortActivationRequests(links)));
+                            logSlowOperation("RebuildActivationRequests", rebuildStart, "links:" + links.size() + "|skipped:" + skippedLinksCounterTmp.get());
                             eventSender.fireEvent(new DownloadWatchdogEvent(this, DownloadWatchdogEvent.Type.DATA_UPDATE));
                         }
                         try {
@@ -3850,14 +3975,18 @@ public class DownloadWatchDog implements DownloadControllerListener, StateMachin
                                 final int before = getSession().getControllers().size();
                                 validateProxyInfoHistory();
                                 processJobs();
+                                final long finalizeStart = Time.systemIndependentCurrentJVMTimeMillis();
                                 final Set<DownloadLink> finalLinkStateLinks = finalizeConditionalSkipReasons(getSession(), downloadLinksWithConditionalSkipReasons);
                                 handleFinalLinkStates(finalLinkStateLinks, getSession(), logger, null);
+                                logSlowOperation("finalizeConditionalSkipReasons", finalizeStart, "forced:" + getSession().getForcedLinks().size() + "|activationRequests:" + getSession().getActivationRequests().size() + "|finalized:" + finalLinkStateLinks.size());
                                 if (before == getSession().getControllers().size()) {
                                     break;
                                 }
                             }
                             if (newDLStartAllowed(getSession())) {
-                                DownloadWatchDog.this.activateDownloads(downloadLinksWithConditionalSkipReasons);
+                                final long activateStart = Time.systemIndependentCurrentJVMTimeMillis();
+                                final List<SingleDownloadController> activated = DownloadWatchDog.this.activateDownloads(downloadLinksWithConditionalSkipReasons);
+                                logSlowOperation("activateDownloads", activateStart, "activated:" + activated.size() + "|activationRequests:" + getSession().getActivationRequests().size());
                             }
                             if (getSession().getControllers().size() == 0 && getSession().isStopMarkReached()) {
                                 logger.info("Wait at least " + Math.max(0, (maxWaitTimeout - waitedForNewActivationRequests)) + " for new change in StopMark(reached)");

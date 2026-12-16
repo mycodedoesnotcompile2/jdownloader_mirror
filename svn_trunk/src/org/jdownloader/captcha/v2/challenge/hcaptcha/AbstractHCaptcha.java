@@ -37,7 +37,20 @@ public class AbstractHCaptcha<T extends Plugin> {
         return br != null && containsHCaptcha(br.toString());
     }
 
+    /**
+     * Removes backslash escaping of quotes and slashes (\' \" \/). Some websites embed their captcha HTML as escaped text (e.g. inside a
+     * script of type text/plain) and unescape it via JS before inserting it into the DOM, so the markup contains e.g.
+     * data-sitekey=\'xyz\'.
+     */
+    protected static String unescapeEmbeddedHTML(final String source) {
+        if (source == null) {
+            return null;
+        }
+        return source.replaceAll("\\\\(['\"/])", "$1");
+    }
+
     public static boolean containsHCaptcha(String string) {
+        string = unescapeEmbeddedHTML(string);
         return string != null && (new Regex(string, "https?://(\\w+\\.)?hcaptcha\\.com/1/api.js").matches() || new Regex(string, "class\\s*=\\s*('|\")h-captcha(-response)?(\\1|\\s+)").matches());
     }
 
@@ -63,6 +76,7 @@ public class AbstractHCaptcha<T extends Plugin> {
     }
 
     protected TYPE getType(String source) {
+        source = unescapeEmbeddedHTML(source);
         if (source != null) {
             final String[] divs = getDIVs(source);
             if (divs != null) {
@@ -248,6 +262,7 @@ public class AbstractHCaptcha<T extends Plugin> {
     }
 
     protected String findNextSiteKey(String source) {
+        source = unescapeEmbeddedHTML(source);
         {
             // lets look for defaults
             final String[] divs = getDIVs(source);

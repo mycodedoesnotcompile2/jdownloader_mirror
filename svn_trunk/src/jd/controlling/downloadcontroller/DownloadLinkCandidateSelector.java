@@ -4,16 +4,19 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.appwork.exceptions.WTFException;
 import org.appwork.storage.config.JsonConfig;
 import org.appwork.utils.StringUtils;
+import org.appwork.utils.Time;
 import org.jdownloader.controlling.domainrules.CompiledDomainRule;
 import org.jdownloader.controlling.domainrules.DomainRuleSet;
 import org.jdownloader.logging.LogController;
@@ -363,6 +366,103 @@ public class DownloadLinkCandidateSelector {
 
     public void setForcedOnly(boolean forcedOnly) {
         this.forcedOnly = forcedOnly;
+    }
+
+    /**
+     * Position in a list of activation requests (forced links or normal activation requests). Exclusions are only ever added during a
+     * selection round, never taken back, so everything before the position is excluded, removed or already returned as candidate. The
+     * next search can continue behind it instead of walking over all those links again.
+     *
+     * Works on a snapshot taken when the cursor is created, so changes of the live list (removals while selecting) neither disturb it nor
+     * need to be tracked. Links that were removed from the live list in the meantime are checked again by the caller when reached.
+     */
+    public static final class ScanCursor {
+        private final ArrayList<DownloadLink> snapshot;
+        private int                           position = 0;
+
+        private ScanCursor(final List<DownloadLink> list) {
+            this.snapshot = new ArrayList<DownloadLink>(list);
+        }
+
+        public boolean hasNext() {
+            return position < snapshot.size();
+        }
+
+        /** Returns the next link and moves the cursor behind it. */
+        public DownloadLink next() {
+            return snapshot.get(position++);
+        }
+    }
+
+    /**
+     * Sums up the duration of one kind of operation over a whole selection round. A selection calls the same operations once per link, so
+     * each single call is short and never shows up as slow, but all of them together can take a long time.
+     */
+    public static final class PhaseStats {
+        private long calls = 0;
+        private long nanos = 0;
+        private long items = 0;
+
+        /**
+         * @param startNanos
+         *            {@link Time#getNanoSeconds()} taken before the operation
+         * @param items
+         *            what the operation produced (e.g. the number of mirrors found), added up over all calls
+         */
+        public void add(final long startNanos, final long items) {
+            this.calls++;
+            this.nanos += Time.getNanoSeconds() - startNanos;
+            this.items += items;
+        }
+    }
+
+    private final LinkedHashMap<String, PhaseStats> phaseStats = new LinkedHashMap<String, PhaseStats>();
+
+    /** Returns the statistics of the given kind of operation. They are created on first use. */
+    public PhaseStats getPhaseStats(final String phase) {
+        PhaseStats ret = phaseStats.get(phase);
+        if (ret == null) {
+            ret = new PhaseStats();
+            phaseStats.put(phase, ret);
+        }
+        return ret;
+    }
+
+    /** Returns the statistics as a short text like "phase:calls x=durationMs(items:n)|...", in the order of first use */
+    public String describePhaseStats() {
+        final StringBuilder sb = new StringBuilder();
+        for (final Entry<String, PhaseStats> entry : phaseStats.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append("|");
+            }
+            final PhaseStats stats = entry.getValue();
+            sb.append(entry.getKey()).append(":").append(stats.calls).append("x=").append(TimeUnit.NANOSECONDS.toMillis(stats.nanos)).append("ms(items:").append(stats.items).append(")");
+        }
+        return sb.toString();
+    }
+
+    /* Built on first use by the WatchDog, valid for the lifetime of this selector (one selection round) */
+    private DownloadLinkMirrorIndex mirrorIndex = null;
+
+    DownloadLinkMirrorIndex getMirrorIndex() {
+        return mirrorIndex;
+    }
+
+    void setMirrorIndex(final DownloadLinkMirrorIndex mirrorIndex) {
+        this.mirrorIndex = mirrorIndex;
+    }
+
+    /* One cursor per list, valid for the lifetime of this selector (one selection round) */
+    private final IdentityHashMap<List<DownloadLink>, ScanCursor> scanCursors = new IdentityHashMap<List<DownloadLink>, ScanCursor>();
+
+    /** Returns the cursor of the given list. It is created on first use. The list is identified by instance, not by content. */
+    public ScanCursor getScanCursor(final List<DownloadLink> list) {
+        ScanCursor ret = scanCursors.get(list);
+        if (ret == null) {
+            ret = new ScanCursor(list);
+            scanCursors.put(list, ret);
+        }
+        return ret;
     }
 
     public boolean isExcluded(DownloadLink link) {

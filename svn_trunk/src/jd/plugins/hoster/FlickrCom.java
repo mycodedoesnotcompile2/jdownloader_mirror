@@ -71,7 +71,7 @@ import jd.plugins.download.HashInfo;
 import jd.plugins.download.raf.HTTPDownloader;
 import jd.utils.JDUtilities;
 
-@HostPlugin(revision = "$Revision: 54355 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
+@HostPlugin(revision = "$Revision: 54369 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
 public class FlickrCom extends PluginForHost {
     public FlickrCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -147,6 +147,7 @@ public class FlickrCom extends PluginForHost {
     public static final String    MEDIA_TYPE_VIDEO                         = "video";
     private static final String   PROPERTY_SETTING_PREFER_SERVER_FILENAME  = "prefer_server_filename";
     private static final String   SETTING_WAIT_MINUTES_ON_ERROR_IP_BLOCKED = "wait_minutes_on_error_ip_blocked";
+    private static final String   SETTING_ORIGINAL_RATE_LIMIT_ACTION       = "original_rate_limit_action";
     public static final String    PROPERTY_QUALITY                         = "quality";
     /* required e.g. to download video streams */
     public static final String    PROPERTY_SECRET                          = "secret";
@@ -269,7 +270,11 @@ public class FlickrCom extends PluginForHost {
         return "https://flickr.com/photo_download.gne?id=" + imageID + "&secret=" + imageSecret + "&size=o&source=photoPageEngagement";
     }
 
-    /** Linkcheck: Checks if the "download original" button can be used and if so, stores its URL as directurl. */
+    /**
+     * Linkcheck: Checks if the "download original" button can be used. </br>
+     * The stored directurl is NOT replaced by the URL of the original download: It is the fallback if the original download stops working
+     * later and the original URL can always be built from it.
+     */
     protected boolean tryOriginalDownload(final DownloadLink link, final String storedDirecturl) throws Exception {
         final String downloadURL = getOriginalDownloadURL(link, storedDirecturl);
         if (downloadURL == null) {
@@ -277,14 +282,20 @@ public class FlickrCom extends PluginForHost {
         }
         try {
             if (checkDirecturl(link, downloadURL)) {
-                link.setProperty(getDirecturlProperty(link), downloadURL);
                 link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.TRUE);
                 return true;
             }
         } catch (final PluginException e) {
             if (e.getLinkStatus() == LinkStatus.ERROR_IP_BLOCKED) {
-                /* Temporary problem which has nothing to do with the original download: Don't remember it as not working. */
-                throw e;
+                /*
+                 * Temporary problem which has nothing to do with the original download: Don't remember it as not working. Linkcheck never
+                 * waits for the original: Unless the user wants to change the IP, continue with the normal directurl.
+                 */
+                if (getOriginalRateLimitAction() == OriginalRateLimitAction.CHANGE_IP) {
+                    throw e;
+                }
+                logger.info("Original download currently not possible (rate limit/IP block) --> Linkcheck via normal directurl");
+                return false;
             }
             logger.log(e);
         }
@@ -305,18 +316,34 @@ public class FlickrCom extends PluginForHost {
     private boolean openOriginalDownload(final DownloadLink link, final Account account, final String downloadURL) throws Exception {
         try {
             br.setCurrentURL(link.getPluginPatternMatcher());
-            dl = jd.plugins.BrowserAdapter.openDownload(br, link, downloadURL, isResumeable(link, account), getMaxChunks(link));
+            /* 2026-12-16: Resume is not supported */
+            dl = jd.plugins.BrowserAdapter.openDownload(br, link, downloadURL, false, getMaxChunks(link));
             this.handleConnectionErrors(br, dl.getConnection());
-            link.setProperty(getDirecturlProperty(link), downloadURL);
             link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.TRUE);
+            setHashFromConnection(link, dl.getConnection());
             /* The original can have another file extension (e.g. png) than the previously used directurl -> Update filename. */
             setServerFilenameProperty(link, dl.getConnection());
             setFilename(this, link);
             return true;
         } catch (final PluginException e) {
             if (e.getLinkStatus() == LinkStatus.ERROR_IP_BLOCKED) {
-                /* Not a problem of the original download: Don't remember it as not working. */
-                throw e;
+                /* Temporary problem: Don't remember the original download as not working. */
+                final boolean rateLimited = dl != null && dl.getConnection() != null && dl.getConnection().getResponseCode() == 429;
+                if (!rateLimited) {
+                    /* e.g. IP banned (403) --> Not the rate limit of the original download. */
+                    throw e;
+                }
+                final OriginalRateLimitAction action = getOriginalRateLimitAction();
+                switch (action) {
+                case FALLBACK_LOWER_QUALITY:
+                    logger.info("Original download rate limited (429) --> Fallback to lower quality");
+                    return false;
+                case WAIT_HOST_TEMPORARILY_UNAVAILABLE:
+                    throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Original download rate limited (429), waiting before trying again", TimeUnit.MINUTES.toMillis(15));
+                case CHANGE_IP:
+                default:
+                    throw e;
+                }
             }
             logger.log(e);
         }
@@ -351,8 +378,16 @@ public class FlickrCom extends PluginForHost {
                 link.setProperty(PROPERTY_GALLERY_ID, galleryID);
             }
         }
+        String storedDirecturl = getStoredDirecturl(link, account);
+        if (StringUtils.containsIgnoreCase(storedDirecturl, "/photo_download.gne")) {
+            /*
+             * Legacy: Older versions replaced the directurl with the URL of the original download. Then there was no way back to the normal
+             * URL if the original download stopped working -> Remove it so that a fresh normal directurl is obtained.
+             */
+            link.removeProperty(getDirecturlProperty(link));
+            storedDirecturl = null;
+        }
         /* Picture direct-URLs are static --> Rely on them. */
-        final String storedDirecturl = getStoredDirecturl(link);
         if (storedDirecturl != null) {
             if (PluginEnvironment.DOWNLOAD.isCurrentPluginEnvironment() && !isVideo(link)) {
                 /* Photo directurls are static and handleDownload opens the connection right after this anyway -> No extra check needed. */
@@ -388,10 +423,14 @@ public class FlickrCom extends PluginForHost {
         if (isVideo && (isDownload || !this.getPluginConfig().getBooleanProperty(SETTING_FAST_LINKCHECK, default_SETTING_FAST_LINKCHECK))) {
             directurl = getVideoDownloadurlAPI(link, account);
         } else {
-            directurl = getStoredDirecturl(link);
+            directurl = getStoredDirecturl(link, account);
         }
         try {
-            if (!StringUtils.isEmpty(directurl) && !isDownload && link.getVerifiedFileSize() <= 0) {
+            /*
+             * Always check a fresh directurl: Information of a previous check (e.g. the filesize) may belong to another URL/quality and is
+             * replaced by checkDirecturl.
+             */
+            if (!StringUtils.isEmpty(directurl) && !isDownload) {
                 if (!tryOriginalDownload(link, directurl)) {
                     checkDirecturl(link, directurl);
                 }
@@ -410,7 +449,8 @@ public class FlickrCom extends PluginForHost {
                 link.setFinalFileName(headerFileName);
                 return;
             }
-            final String directurl = getStoredDirecturl(link);
+            /* Only used to get the filename -> The URL parameter "s" does not matter here. */
+            final String directurl = getStoredDirecturl(link, null);
             final String filenameURL = Plugin.extractFileNameFromURL(directurl);
             if (filenameURL != null && !isScriptFilename(filenameURL)) {
                 link.setFinalFileName(filenameURL);
@@ -949,6 +989,14 @@ public class FlickrCom extends PluginForHost {
         return StringUtils.endsWithCaseInsensitive(filename, ".gne");
     }
 
+    /**
+     * Always sets the hash of the given connection, even if there is none (removes an existing one): The hash of a previously checked URL
+     * (e.g. the original) must never be used for another file.
+     */
+    private void setHashFromConnection(final DownloadLink link, final URLConnectionAdapter con) {
+        link.setHashInfo(HTTPDownloader.getHashInfoFromHeaders(getLogger(), con));
+    }
+
     /** Stores the filename given by the server or removes a previously stored one if the server did not provide a usable filename. */
     private void setServerFilenameProperty(final DownloadLink link, final URLConnectionAdapter con) {
         final String filename = getFileNameFromConnection(con);
@@ -993,7 +1041,8 @@ public class FlickrCom extends PluginForHost {
             }
             return true;
         } catch (Exception e) {
-            if (getStoredDirecturl(link) == null) {
+            /* Only checks if a directurl is stored -> account does not matter. */
+            if (getStoredDirecturl(link, null) == null) {
                 logger.log(e);
                 return false;
             }
@@ -1058,6 +1107,10 @@ public class FlickrCom extends PluginForHost {
         }
         br.followConnection(true);
         if (br.containsHTML("Please download this photo from its page on flickr\\.com")) {
+            if (con.getResponseCode() == 429) {
+                /* Non original images should still be downloadable */
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Error 429 too many requests, cannot download original images at this moment", TimeUnit.MINUTES.toMillis(15));
+            }
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
         final UrlQuery query = UrlQuery.parse(con.getURL().toExternalForm());
@@ -1090,9 +1143,29 @@ public class FlickrCom extends PluginForHost {
         }
     }
 
-    public static String getStoredDirecturl(final DownloadLink link) {
+    /**
+     * Returns the stored directurl. </br>
+     * Photo URLs can contain the URL parameter "s" (signature token) which is only needed/wanted when downloading with an account. It is
+     * removed from the returned URL if no account is given. The stored value is not changed, so it is still available if the user adds an
+     * account later.
+     */
+    public static String getStoredDirecturl(final DownloadLink link, final Account account) {
         final String url = link.getStringProperty(getDirecturlProperty(link));
-        return url;
+        if (url == null || account != null || isVideo(link)) {
+            return url;
+        }
+        return removeURLParameterS(url);
+    }
+
+    /**
+     * Removes the URL parameter "s" (e.g. "?s=abc&x=1" or "?x=1&s=abc") from the given URL. <br>
+     * Directimage URLs with parameter s" will fail when download is attempted without (the fitting?) account.
+     */
+    private static String removeURLParameterS(final String url) {
+        String ret = url.replaceFirst("([?&])s=[^&#]*(&|(?=#)|$)", "$1");
+        /* Remove leftover separator e.g. when "s" was the last parameter. */
+        ret = ret.replaceFirst("[?&](?=#|$)", "");
+        return ret;
     }
 
     public static String getDirecturlProperty(final DownloadLink link) {
@@ -1115,7 +1188,7 @@ public class FlickrCom extends PluginForHost {
 
     public void handleDownload(final DownloadLink link, final Account account) throws Exception {
         requestFileInformation(link, account);
-        final String directurl = getStoredDirecturl(link);
+        final String directurl = getStoredDirecturl(link, account);
         if (StringUtils.isEmpty(directurl)) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
@@ -1127,6 +1200,13 @@ public class FlickrCom extends PluginForHost {
         br.setCurrentURL(link.getPluginPatternMatcher());
         dl = jd.plugins.BrowserAdapter.openDownload(br, link, directurl, isResumeable(link, account), getMaxChunks(link));
         this.handleConnectionErrors(br, dl.getConnection());
+        /**
+         * Always set the hash here, even if this returns null. <br>
+         * Background: If for example we've downloaded the original image of this item before and we're downloading a non original version
+         * now, the hash of the original file might have been set before.
+         */
+        final HashInfo hash = HTTPDownloader.getHashInfoFromHeaders(getLogger(), dl.getConnection());
+        link.setHashInfo(hash);
         dl.startDownload();
     }
 
@@ -1247,7 +1327,8 @@ public class FlickrCom extends PluginForHost {
         formattedFilename = formattedFilename.replace("*media*", link.getStringProperty(PROPERTY_MEDIA_TYPE, customStringForEmptyTags));
         String extension = getFileNameExtensionFromString(link.getStringProperty(PROPERTY_CONTENT_DISPOSITION_FILENAME));
         if (StringUtils.isEmpty(extension)) {
-            final String url = getStoredDirecturl(link);
+            /* Only used to get the file extension -> The URL parameter "s" does not matter here. */
+            final String url = getStoredDirecturl(link, null);
             /**
              * Important: Check for CompiledFiletypeExtension otherwise url to original file containing "/photo_download.gne" via
              * getFileNameExtensionFromURL will return .gne as extension. <br>
@@ -1333,6 +1414,31 @@ public class FlickrCom extends PluginForHost {
         } else {
             return VideoQuality.values()[defaultArrayPosSelectedPhotoQuality];
         }
+    }
+
+    /** Defines what happens if the original image cannot be downloaded at the moment because of a rate limit (HTTP error 429). */
+    public static enum OriginalRateLimitAction implements LabelInterface {
+        /** Reset the IP (reconnect) and try again. */
+        CHANGE_IP {
+            @Override
+            public String getLabel() {
+                return "Change IP (reconnect)";
+            }
+        },
+        /** Download the non-original version (lower quality) of the image instead. */
+        FALLBACK_LOWER_QUALITY {
+            @Override
+            public String getLabel() {
+                return "Download lower quality instead of the original";
+            }
+        },
+        /** Let the host wait (temporarily unavailable) and try the original again later. */
+        WAIT_HOST_TEMPORARILY_UNAVAILABLE {
+            @Override
+            public String getLabel() {
+                return "Wait (host temporarily unavailable)";
+            }
+        };
     }
 
     public static enum PhotoQuality implements LabelInterface {
@@ -1550,7 +1656,19 @@ public class FlickrCom extends PluginForHost {
     public static final String   defaultCustomPackagenameOthers                   = "*type* - *username_url*";
     public final static String   defaultCustomStringForEmptyTags                  = "-";
     private static final int     default_SETTING_WAIT_MINUTES_ON_ERROR_IP_BLOCKED = 5;
+    private static final int     default_SETTING_ORIGINAL_RATE_LIMIT_ACTION       = OriginalRateLimitAction.CHANGE_IP.ordinal();
     public final static String   defaultPhotoExt                                  = ".jpg";
+
+    /** Returns what the user wants to happen if the original image is currently not downloadable because of a rate limit. */
+    private OriginalRateLimitAction getOriginalRateLimitAction() {
+        final int index = this.getPluginConfig().getIntegerProperty(SETTING_ORIGINAL_RATE_LIMIT_ACTION, default_SETTING_ORIGINAL_RATE_LIMIT_ACTION);
+        final OriginalRateLimitAction[] actions = OriginalRateLimitAction.values();
+        if (index >= 0 && index < actions.length) {
+            return actions[index];
+        } else {
+            return OriginalRateLimitAction.CHANGE_IP;
+        }
+    }
 
     @Override
     public String getDescription() {
@@ -1608,6 +1726,13 @@ public class FlickrCom extends PluginForHost {
         tagsFile.append("*username_url* = Username from inside URL - usually either the same value as 'username' or 'username_internal'");
         getConfig().addEntry(new ConfigEntry(ConfigContainer.TYPE_LABEL, tagsFile.toString()));
         getConfig().addEntry(new ConfigEntry(ConfigContainer.TYPE_TEXTFIELD, getPluginConfig(), CUSTOM_EMPTY_TAG_STRING, "Char which will be used for empty tags (e.g. missing data):").setDefaultValue(defaultCustomStringForEmptyTags).setEnabledCondidtion(preferServerFilenames, false));
+        getConfig().addEntry(new ConfigEntry(ConfigContainer.TYPE_SEPARATOR));
+        final OriginalRateLimitAction[] rateLimitActions = OriginalRateLimitAction.values();
+        final String[] rateLimitActionLabels = new String[rateLimitActions.length];
+        for (int i = 0; i < rateLimitActions.length; i++) {
+            rateLimitActionLabels[i] = rateLimitActions[i].getLabel();
+        }
+        getConfig().addEntry(new ConfigEntry(ConfigContainer.TYPE_COMBOBOX_INDEX, getPluginConfig(), SETTING_ORIGINAL_RATE_LIMIT_ACTION, rateLimitActionLabels, "What should happen if the original image cannot be downloaded at the moment because of a rate limit (error 429)?").setDefaultValue(default_SETTING_ORIGINAL_RATE_LIMIT_ACTION));
         getConfig().addEntry(new ConfigEntry(ConfigContainer.TYPE_SEPARATOR));
         getConfig().addEntry(new ConfigEntry(ConfigContainer.TYPE_SPINNER, getPluginConfig(), SETTING_WAIT_MINUTES_ON_ERROR_IP_BLOCKED, "Minutes to wait on error 'IP banned'", 1, 15, 1).setDefaultValue(default_SETTING_WAIT_MINUTES_ON_ERROR_IP_BLOCKED));
     }

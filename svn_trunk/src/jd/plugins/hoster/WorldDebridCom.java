@@ -34,6 +34,8 @@ import org.jdownloader.plugins.controller.LazyPlugin;
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.Request;
+import jd.http.URLConnectionAdapter;
+import jd.parser.Regex;
 import jd.plugins.Account;
 import jd.plugins.Account.AccountType;
 import jd.plugins.AccountInfo;
@@ -45,20 +47,26 @@ import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.MultiHostHost;
+import jd.plugins.Plugin;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.MultiHosterManagement;
 
 /** Alternative domain: world-debrid.net */
-@HostPlugin(revision = "$Revision: 54347 $", interfaceVersion = 3, names = { "world-debrid.com" }, urls = { "" })
+@HostPlugin(revision = "$Revision: 54369 $", interfaceVersion = 3, names = { "world-debrid.com" }, urls = { WorldDebridCom.PATTERN_DIRECTLINK })
 public class WorldDebridCom extends PluginForHost {
+    /*
+     * Direct links, e.g. https://dlb.world-debrid.net/dl/<64 hex chars> or https://dlb.world-debrid.net/download.php?token=<64 hex chars>.
+     * Group 1 is the file ID.
+     */
+    static final String                  PATTERN_DIRECTLINK     = "https?://dl[a-z]\\.world-debrid\\.(?:net|com)/dl/([a-f0-9]{64})";
     private static MultiHosterManagement mhm                    = new MultiHosterManagement("world-debrid.com");
     private final String                 PROPERTY_ACCESS_TOKEN  = "access_token";
     private final String                 PROPERTY_TOKEN_EXPIRES = "access_token_expires";
     private final String                 PROPERTY_DIRECTURL     = "worlddebrid_directurl_";
 
     private String getApiBase() {
-        return "https://" + getHost() + "/api/v1";
+        return "https://world-debrid.com/api/v1";
     }
 
     /* The API answered 402: no active subscription on this account. */
@@ -134,25 +142,117 @@ public class WorldDebridCom extends PluginForHost {
 
     @Override
     public boolean canHandle(final DownloadLink link, final Account account) throws Exception {
+        if (isDirectLink(link)) {
+            /* Direct links are already unlocked and work without an account. */
+            return true;
+        }
         if (!AccountType.PREMIUM.is(account)) {
             return false;
         }
         return super.canHandle(link, account);
     }
 
+    /** Direct links look like https://dlb.world-debrid.net/dl/<64 hex chars>. */
+    private boolean isDirectLink(final DownloadLink link) {
+        return link != null && link.getPluginPatternMatcher() != null && link.getPluginPatternMatcher().matches("(?i)" + PATTERN_DIRECTLINK);
+    }
+
+    /** Returns the lowercase hash of a direct link, null for all other links. */
+    private String getFID(final DownloadLink link) {
+        if (!isDirectLink(link)) {
+            return null;
+        }
+        return new Regex(link.getPluginPatternMatcher(), "(?i)" + PATTERN_DIRECTLINK).getMatch(0).toLowerCase(Locale.ROOT);
+    }
+
+    @Override
+    public String getLinkID(final DownloadLink link) {
+        final String fid = getFID(link);
+        if (fid != null) {
+            return getHost() + "://" + fid;
+        }
+        return super.getLinkID(link);
+    }
+
+    @Override
+    protected String getDefaultFileName(final DownloadLink link) {
+        /* Real filename is only known after the link check: until then show the hash. */
+        final String fid = getFID(link);
+        if (fid != null) {
+            return fid;
+        }
+        return super.getDefaultFileName(link);
+    }
+
     @Override
     public AvailableStatus requestFileInformation(final DownloadLink link) throws Exception {
-        return AvailableStatus.UNCHECKABLE;
+        if (!isDirectLink(link)) {
+            return AvailableStatus.UNCHECKABLE;
+        }
+        final Browser brc = createNewBrowserInstance();
+        brc.setAllowedResponseCodes(400, 401, 402, 403, 404, 410, 429, 502, 503);
+        URLConnectionAdapter con = null;
+        try {
+            con = brc.openHeadConnection(link.getPluginPatternMatcher());
+            if (con.getResponseCode() == 404 || con.getResponseCode() == 410) {
+                throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+            } else if (con.getResponseCode() == 503 || con.getResponseCode() == 429) {
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server busy", TimeUnit.MINUTES.toMillis(1));
+            } else if (!this.looksLikeDownloadableContent(con)) {
+                /* Expired or invalid direct link. */
+                throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+            }
+            final String filename = Plugin.getFileNameFromConnection(con);
+            if (filename != null) {
+                link.setFinalFileName(filename);
+            }
+            if (con.getCompleteContentLength() > 0) {
+                if (con.isContentDecoded()) {
+                    link.setDownloadSize(con.getCompleteContentLength());
+                } else {
+                    link.setVerifiedFileSize(con.getCompleteContentLength());
+                }
+            }
+        } finally {
+            if (con != null) {
+                con.disconnect();
+            }
+        }
+        return AvailableStatus.TRUE;
     }
 
     @Override
     public void handleFree(final DownloadLink link) throws Exception {
-        throw new AccountRequiredException();
+        handleSelfhosted(link);
+    }
+
+    private void handleSelfhosted(final DownloadLink link) throws Exception {
+        if (!isDirectLink(link)) {
+            /* This should never happen */
+            throw new AccountRequiredException();
+        }
+        dl = jd.plugins.BrowserAdapter.openDownload(br, link, link.getPluginPatternMatcher(), true, -DEFAULT_MAXCHUNKS);
+        if (!this.looksLikeDownloadableContent(dl.getConnection())) {
+            br.followConnection(true);
+            switch (dl.getConnection().getResponseCode()) {
+            case 429:
+            case 503:
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Too many parallel downloads", TimeUnit.SECONDS.toMillis(30));
+            default:
+                /* 404, 410 or any other answer without file content: expired or invalid direct link. */
+                throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+            }
+        }
+        dl.startDownload();
     }
 
     @Override
     public void handlePremium(final DownloadLink link, final Account account) throws Exception {
-        /* This host has no files of its own: it is a multihoster only. */
+        if (isDirectLink(link)) {
+            handleSelfhosted(link);
+            return;
+        }
+        /* Everything else is handled by handleMultiHost. */
         throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
     }
 
