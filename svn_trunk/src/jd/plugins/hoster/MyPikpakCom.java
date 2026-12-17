@@ -79,7 +79,7 @@ import jd.plugins.download.raf.HTTPDownloader.ConnectionHashInfo;
  * Hosterplugin for shared files of PikPak (mypikpak.com). Share links themselves are handled by the crawler plugin MyPikpakComCrawler which
  * also uses the API helper methods of this class.
  */
-@HostPlugin(revision = "$Revision: 54369 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54370 $", interfaceVersion = 3, names = {}, urls = {})
 public class MyPikpakCom extends PluginForHost {
     /* Properties set by the crawler */
     public static final String               PROPERTY_SHARE_ID                         = "share_id";
@@ -104,6 +104,9 @@ public class MyPikpakCom extends PluginForHost {
     private static final String              PROPERTY_ACCOUNT_FREE_SPACE               = "free_space";
     private static final String              PROPERTY_ACCOUNT_QUOTA_DAILY_LEFT         = "quota_daily_left";
     private static final String              PROPERTY_ACCOUNT_QUOTA_MONTHLY_LEFT       = "quota_monthly_left";
+    /* Name of the user and the hash of the login data it was requested with: Requested again if the user changes the login data. */
+    private static final String              PROPERTY_ACCOUNT_USERNAME                 = "username";
+    private static final String              PROPERTY_ACCOUNT_USERNAME_LOGIN_HASH      = "username_login_hash";
     private static final String              PROPERTY_ACCOUNT_USER_ID                  = "user_id";
     private static final String              PROPERTY_ACCOUNT_DEVICE_ID                = "device_id";
     private static final String              PROPERTY_ACCOUNT_ACCESS_TOKEN             = "access_token";
@@ -827,14 +830,37 @@ public class MyPikpakCom extends PluginForHost {
     public AccountInfo fetchAccountInfo(final Account account) throws Exception {
         final AccountInfo ai = new AccountInfo();
         login(br, account, true);
+        logger.info("Account check: Step 1/6: Login done");
+        throwIfAborted();
         /* Delete leftovers of earlier imports first: They use space of the account. */
         cleanupPendingImports(account);
-        final Map<String, Object> user = accountRequest(br, account, br.createGetRequest(API_USER_BASE + "/v1/user/me"), "GET:/v1/user/me");
-        final String name = (String) user.get("name");
-        if (!StringUtils.equals(account.getUser(), name)) {
-            account.setUser(name);
+        logger.info("Account check: Step 2/6: Cleanup of leftovers done");
+        throwIfAborted();
+        /*
+         * The username is stored together with a hash of the login data (password field): It only needs to be requested again if the user
+         * has entered new login data.
+         */
+        final String loginHash = Hash.getSHA256(account.getPass());
+        final String storedName = account.getStringProperty(PROPERTY_ACCOUNT_USERNAME);
+        if (storedName != null && StringUtils.equals(loginHash, account.getStringProperty(PROPERTY_ACCOUNT_USERNAME_LOGIN_HASH))) {
+            logger.info("Account check: Step 3/6: Username is known, skip request");
+            if (!StringUtils.equals(account.getUser(), storedName)) {
+                account.setUser(storedName);
+            }
+        } else {
+            final Map<String, Object> user = accountRequest(br, account, br.createGetRequest(API_USER_BASE + "/v1/user/me"), "GET:/v1/user/me");
+            final String name = (String) user.get("name");
+            account.setProperty(PROPERTY_ACCOUNT_USERNAME, name);
+            account.setProperty(PROPERTY_ACCOUNT_USERNAME_LOGIN_HASH, loginHash);
+            if (!StringUtils.equals(account.getUser(), name)) {
+                account.setUser(name);
+            }
+            logger.info("Account check: Step 3/6: Username requested: " + name);
+            throwIfAborted();
         }
         final Map<String, Object> about = accountRequest(br, account, br.createGetRequest(API_DRIVE_BASE + "/drive/v1/about"), "GET:/drive/v1/about");
+        logger.info("Account check: Step 4/6: Storage info done");
+        throwIfAborted();
         final long usedSpace = getUsedSpace(about);
         final long freeSpace = getFreeSpace(about, usedSpace);
         ai.setUsedSpace(usedSpace);
@@ -844,6 +870,8 @@ public class MyPikpakCom extends PluginForHost {
          * single quotas are stored as properties: enoughTrafficFor() and the import check them separately.
          */
         final Map<String, Object> quantity = fetchQuantity(account);
+        logger.info("Account check: Step 5/6: Download quotas done");
+        throwIfAborted();
         final Map<String, Object> dailyQuota = getQuotaEntry(quantity, "download_daily");
         final Map<String, Object> monthlyQuota = getQuotaEntry(quantity, "download");
         final long dailyLeft = getQuotaLeft(dailyQuota);
@@ -858,6 +886,8 @@ public class MyPikpakCom extends PluginForHost {
         /* Reset time of the daily quota is assumed (0:00 SGT), not verified yet. */
         ai.setTrafficResetTime(getQuotaResetTime(dailyIsLimit));
         final Map<String, Object> vipInfo = accountRequest(br, account, br.createGetRequest(API_DRIVE_BASE + "/vip/v1/vip/info"), "GET:/vip/v1/vip/info");
+        logger.info("Account check: Step 6/6: VIP info done");
+        throwIfAborted();
         final Map<String, Object> vipData = (Map<String, Object>) vipInfo.get("data");
         switch ((String) vipData.get("type")) {
         case "novip":
@@ -877,6 +907,13 @@ public class MyPikpakCom extends PluginForHost {
             ai.setStatus(account.getType().getLabel() + " | Max downloadable file size: " + SIZEUNIT.formatValue(CFG_GUI.MAX_SIZE_UNIT.getValue(), freeSpace) + " (free space)");
         }
         return ai;
+    }
+
+    /** Stops the current work if the user has aborted it. */
+    private void throwIfAborted() throws InterruptedException {
+        if (isAbort()) {
+            throw new InterruptedException();
+        }
     }
 
     /**

@@ -75,7 +75,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.PluginForHost;
 import jd.plugins.hoster.InstaGramCom;
 
-@DecrypterPlugin(revision = "$Revision: 54328 $", interfaceVersion = 4, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54370 $", interfaceVersion = 4, names = {}, urls = {})
 public class InstaGramComDecrypter extends PluginForDecrypt {
     public InstaGramComDecrypter(PluginWrapper wrapper) {
         super(wrapper);
@@ -805,7 +805,23 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
             logger.warning("Website mode failed with exception");
             /* Allow fallback to API down below. */
         }
+        boolean isGatedLoggedOut = false;
         if (postsFromWebsite.size() == 0 && !loggedIN.get()) {
+            /*
+             * Age restricted posts are not available without an account: "if_not_gated_logged_out":null,"gating_ruling":{"gating_type":3,
+             * "description":"This content is age-restricted based on your age or account settings.","title":"Age-restricted content"}
+             */
+            final String gatingTitle = br.getRegex("\"code\":\"" + Pattern.quote(galleryID) + "\",\"if_not_gated_logged_out\":null,\"gating_ruling\":\\{[^\\}]*?\"title\":\"([^\"]+)\"").getMatch(0);
+            if (gatingTitle != null) {
+                logger.info("Post is not available without account: " + gatingTitle);
+                if (account == null) {
+                    throw new AccountRequiredException();
+                }
+                /* Skip the logged out lookups below and continue with the API using the account. */
+                isGatedLoggedOut = true;
+            }
+        }
+        if (postsFromWebsite.size() == 0 && !loggedIN.get() && !isGatedLoggedOut) {
             /**
              * 2026-11-26: Logged out reel pages embed the requested reel (plus some other reels) including its video URLs e.g. in
              * <code>xig_logged_out_reels_feed</code>. This saves the GraphQL request below.
@@ -819,26 +835,10 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
                 }
             }
         }
-        if (postsFromWebsite.size() == 0 && !loggedIN.get()) {
-            /* 2026-10-30: Logged out post pages do not embed the post data anymore -> Use GraphQL (same as instaloader). */
-            try {
-                final Map<String, Object> vars = new LinkedHashMap<String, Object>();
-                vars.put("shortcode", galleryID);
-                vars.put("__relay_internal__pv__PolarisAIGMMediaWebLabelEnabledrelayprovider", false);
-                final Map<String, Object> response = this.graphqlDocIdRequest(br, "27128499623469141", vars, null);
-                final List<Map<String, Object>> items = (List<Map<String, Object>>) JavaScriptEngineFactory.walkJson(response, "data/xdt_api__v1__media__shortcode__web_info/items");
-                if (items != null) {
-                    postsFromWebsite.addAll(items);
-                }
-            } catch (final InterruptedException e) {
-                throw e;
-            } catch (final DecrypterRetryException e) {
-                throw e;
-            } catch (final Exception e) {
-                logger.log(e);
-                logger.warning("GraphQL post lookup failed");
-            }
-        }
+        /*
+         * 2026-11-23: instaloader no longer uses the "api/graphql" post query (doc_id 27128499623469141) without being logged in because
+         * it is rate limited right away (error 1675004). Without the embedded data we need an account (see below).
+         */
         if (postsFromWebsite.size() > 0) {
             final InstagramMetadata metadata = new InstagramMetadata();
             if (param.getDownloadLink() != null) {
@@ -1057,7 +1057,7 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
                     final String userID = findUserID(param, account, loggedIN, username);
                     ret.addAll(this.crawlUserAltAPI(param, account, loggedIN, username, userID, crawlProfilePicture, crawlProfilePosts));
                 } else {
-                    ret.addAll(this.crawlUserWebsite(param, username, account, loggedIN, crawlProfilePicture, crawlProfilePosts));
+                    ret.addAll(this.crawlUserWebsite(param, username, account, loggedIN, crawlProfilePicture, crawlProfilePosts, false));
                 }
             } catch (final InterruptedException e) {
                 throw e;
@@ -1079,6 +1079,11 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
         }
         final ArrayList<DownloadLink> ret = new ArrayList<DownloadLink>();
         logger.info("Crawling all reels of user: " + username);
+        if (account == null && !loggedIN.get()) {
+            /* The reels API needs an account. Without account we can only pick the reels out of the profile timeline. */
+            logger.info("No account available -> Crawling reels from profile timeline");
+            return this.crawlUserWebsite(param, username, account, loggedIN, false, true, true);
+        }
         final String userID = this.findUserID(param, account, loggedIN, username);
         final UrlQuery query = new UrlQuery();
         query.add("target_user_id", userID);
@@ -1145,7 +1150,7 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
      * via the "api/graphql" endpoint (doc_id based) just like the logged-out web app and instaloader do. The actual media of each post is
      * crawled by sending the post-URL back into this crawler (see {@link #crawlGallery}).
      */
-    private ArrayList<DownloadLink> crawlUserWebsite(final CryptedLink param, final String username, final Account account, final AtomicBoolean loggedIN, final boolean crawlProfilePicture, final boolean crawlPosts) throws UnsupportedEncodingException, Exception {
+    private ArrayList<DownloadLink> crawlUserWebsite(final CryptedLink param, final String username, final Account account, final AtomicBoolean loggedIN, final boolean crawlProfilePicture, final boolean crawlPosts, final boolean reelsOnly) throws UnsupportedEncodingException, Exception {
         if (username == null) {
             /* Developer mistake! */
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -1175,7 +1180,7 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
         final Boolean isPrivate = (Boolean) profile.get("is_private");
         final Map<String, Object> postsConnection = (Map<String, Object>) profile.get("polaris_ordered_timeline_connection");
         final InstagramMetadata metadata = new InstagramMetadata(username);
-        metadata.setPackageName(username);
+        metadata.setPackageName(reelsOnly ? username + " - reels" : username);
         if (crawlProfilePicture) {
             /* This is a low resolution (150x150) picture but the HD version is not available without being logged in. */
             final String profilePictureURL = profile.get("profile_pic_url").toString();
@@ -1203,24 +1208,28 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
             Map<String, Object> connection = postsConnection;
             int page = 1;
             int numberofCrawledPosts = 0;
-            pagination: do {
+            paginationLoop: do {
                 final List<Map<String, Object>> edges = (List<Map<String, Object>>) connection.get("edges");
                 if (edges == null || edges.size() == 0) {
                     if (page == 1) {
                         ret.add(getDummyDownloadlinkProfileEmpty(username));
                     }
                     logger.info("Stopping because: Found no new links on page " + page);
-                    break pagination;
+                    break paginationLoop;
                 }
-                for (final Map<String, Object> edge : edges) {
+                edgeLoop: for (final Map<String, Object> edge : edges) {
                     final Map<String, Object> node = (Map<String, Object>) edge.get("node");
+                    if (reelsOnly && !"clips".equals(node.get("product_type"))) {
+                        /* Logged out profile reels: Reels are the posts of the timeline with product_type "clips". */
+                        continue edgeLoop;
+                    }
                     final DownloadLink postLink = this.createDownloadlink(this.generateURLPost(node.get("code").toString()));
                     ret.add(postLink);
                     distribute(postLink);
                     numberofCrawledPosts++;
                     if (maxItemsLimit > 0 && numberofCrawledPosts >= maxItemsLimit) {
                         logger.info("Stopping because: User defined max items limit has been reached");
-                        break pagination;
+                        break paginationLoop;
                     }
                 }
                 final Map<String, Object> page_info = (Map<String, Object>) connection.get("page_info");
@@ -1228,10 +1237,10 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
                 logger.info("Crawled page: " + page + " | Crawled posts: " + numberofCrawledPosts + " | Next cursor: " + nextid);
                 if (!Boolean.TRUE.equals(page_info.get("has_next_page")) || StringUtils.isEmpty(nextid)) {
                     logger.info("Stopping because: Reached last page");
-                    break pagination;
+                    break paginationLoop;
                 } else if (this.isAbort()) {
                     logger.info("Stopping because: Aborted by user");
-                    break pagination;
+                    break paginationLoop;
                 }
                 /* Continue to next page */
                 page++;
@@ -1247,9 +1256,12 @@ public class InstaGramComDecrypter extends PluginForDecrypt {
                 if (connection == null) {
                     /* Instagram only allows anonymous users to see a limited number of items. */
                     logger.info("Stopping because: Response did not contain any further posts -> Possible anonymous limit");
-                    break pagination;
+                    break paginationLoop;
                 }
             } while (true);
+            if (reelsOnly && numberofCrawledPosts == 0) {
+                ret.add(this.createOfflinelink(param.getCryptedUrl(), "PROFILE_CONTAINS_NO_REELS_" + username, "The following profile doesn't contain any reels (in the posts available without account): " + username));
+            }
         }
         return ret;
     }
