@@ -29,6 +29,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -658,7 +659,10 @@ public abstract class PluginForHost extends Plugin {
                     link.addPluginProgress(progress);
                     final SingleDownloadController controller = link.getDownloadLinkController();
                     if (controller != null) {
-                        setHasCaptcha(link, controller.getAccount(), true);
+                        final CAPTCHA_TYPE requestedType = CAPTCHA_TYPE.getCaptchaTypeForChallenge(c);
+                        if (requestedType != null) {
+                            setExpectedCaptchaTypes(link, controller.getAccount(), EnumSet.of(requestedType));
+                        }
                     }
                 }
             }
@@ -1937,8 +1941,8 @@ public abstract class PluginForHost extends Plugin {
      * @return Possible captcha types or null/empty Set if no captcha is expected.
      */
     public Set<CAPTCHA_TYPE> getExpectedCaptchaTypes(DownloadLink link, Account acc) {
-        /* Default: Fall back to the legacy variant without parameters. */
-        return getExpectedCaptchaTypesAsSet();
+        /* Default: Fall back to the variant without parameters. */
+        return getExpectedCaptchaTypes();
     }
 
     /**
@@ -1961,8 +1965,8 @@ public abstract class PluginForHost extends Plugin {
                 return null;
             }
         }
-        /* Default: Fall back to the legacy variant without parameters. */
-        return getExpectedCaptchaTypesAsSet();
+        /* Default: Fall back to the variant without parameters. */
+        return getExpectedCaptchaTypes();
     }
 
     /**
@@ -1984,47 +1988,105 @@ public abstract class PluginForHost extends Plugin {
         return types != null && !types.isEmpty();
     }
 
-    private static WeakHashMap<Account, HashMap<String, Boolean>> AUTOCAPTCHAMAP = new WeakHashMap<Account, HashMap<String, Boolean>>();
+    /* Learned captcha types: account -> (host, account type, link host) -> captcha types which were really requested. */
+    private static WeakHashMap<Account, HashMap<String, Set<CAPTCHA_TYPE>>> AUTOCAPTCHAMAP = new WeakHashMap<Account, HashMap<String, Set<CAPTCHA_TYPE>>>();
 
-    public Boolean expectCaptcha(DownloadLink link, Account acc) {
+    /**
+     * Returns the captcha types which can be expected for the given link and account. Source is the auto cache (captcha types which were
+     * really requested before, see {@link #setExpectedCaptchaTypes(DownloadLink, Account, Set)}), if it has no entry the result of
+     * {@link #getExpectedCaptchaTypes(DownloadLink, Account)}.
+     *
+     * @return A new Set, empty if no captcha is expected. Never null.
+     */
+    public Set<CAPTCHA_TYPE> expectCaptchaTypes(DownloadLink link, Account acc) {
         synchronized (AUTOCAPTCHAMAP) {
-            final HashMap<String, Boolean> map = AUTOCAPTCHAMAP.get(acc);
+            final Set<CAPTCHA_TYPE> cached = getCachedCaptchaTypes(link, acc);
+            if (cached != null) {
+                return cached;
+            }
+            return copyCaptchaTypes(getExpectedCaptchaTypes(link, acc));
+        }
+    }
+
+    /** Returns a copy of the auto cache entry, null if there is none. */
+    private Set<CAPTCHA_TYPE> getCachedCaptchaTypes(DownloadLink link, Account acc) {
+        synchronized (AUTOCAPTCHAMAP) {
+            final HashMap<String, Set<CAPTCHA_TYPE>> map = AUTOCAPTCHAMAP.get(acc);
             if (map != null) {
                 final String ID = getHost() + "_" + (acc != null ? acc.getType() : "") + "_" + link.getHost();
-                final Boolean captcha = map.get(ID);
-                if (captcha != null) {
-                    return captcha;
+                final Set<CAPTCHA_TYPE> cached = map.get(ID);
+                if (cached != null) {
+                    return copyCaptchaTypes(cached);
                 }
+            }
+            return null;
+        }
+    }
+
+    private static Set<CAPTCHA_TYPE> copyCaptchaTypes(final Set<CAPTCHA_TYPE> types) {
+        final Set<CAPTCHA_TYPE> ret = EnumSet.noneOf(CAPTCHA_TYPE.class);
+        if (types != null) {
+            ret.addAll(types);
+        }
+        return ret;
+    }
+
+    /**
+     * Source: the auto cache, see {@link #expectCaptchaTypes(DownloadLink, Account)}. Without an entry there, the (still overridden by
+     * plugins) {@link #hasCaptcha(DownloadLink, Account)} decides.
+     */
+    public Boolean expectCaptcha(DownloadLink link, Account acc) {
+        synchronized (AUTOCAPTCHAMAP) {
+            final Set<CAPTCHA_TYPE> cached = getCachedCaptchaTypes(link, acc);
+            if (cached != null) {
+                return !cached.isEmpty();
             }
             return hasCaptcha(link, acc);
         }
     }
 
-    public void setHasCaptcha(DownloadLink link, Account acc, Boolean hasCaptcha) {
+    /**
+     * Stores the captcha types which were really requested for the link and account in the auto cache.
+     *
+     * @param types
+     *            New captcha types are added to the ones which are already known. An empty Set replaces them (no captcha expected). null
+     *            removes the entry, afterwards {@link #getExpectedCaptchaTypes(DownloadLink, Account)} is the source again.
+     */
+    public void setExpectedCaptchaTypes(DownloadLink link, Account acc, Set<CAPTCHA_TYPE> types) {
         synchronized (AUTOCAPTCHAMAP) {
-            if (hasCaptcha != null && hasCaptcha != hasCaptcha(link, acc)) {
-                final SingleDownloadController controller = link.getDownloadLinkController();
-                final LogInterface logger;
-                if (controller != null) {
-                    logger = controller.getLogger();
-                } else {
-                    logger = getLogger();
+            if (types != null && !types.isEmpty()) {
+                final Set<CAPTCHA_TYPE> expected = getExpectedCaptchaTypes(link, acc);
+                /* Plugins which only override hasCaptcha (no types yet) are outdated only if that says no captcha. */
+                final boolean outdated = expected != null && !expected.isEmpty() ? !expected.containsAll(types) : !hasCaptcha(link, acc);
+                if (outdated) {
+                    final SingleDownloadController controller = link.getDownloadLinkController();
+                    final LogInterface logger;
+                    if (controller != null) {
+                        logger = controller.getLogger();
+                    } else {
+                        logger = getLogger();
+                    }
+                    logger.info("Outdated expected captcha types detected:" + getHost() + " expected:" + expected + " requested:" + types);
                 }
-                logger.info("Outdated hasCaptcha detected:" + getHost());
             }
-            HashMap<String, Boolean> map = AUTOCAPTCHAMAP.get(acc);
-            if (map == null && Boolean.TRUE.equals(hasCaptcha)) {
-                map = new HashMap<String, Boolean>();
+            HashMap<String, Set<CAPTCHA_TYPE>> map = AUTOCAPTCHAMAP.get(acc);
+            if (map == null && types != null && !types.isEmpty()) {
+                map = new HashMap<String, Set<CAPTCHA_TYPE>>();
                 AUTOCAPTCHAMAP.put(acc, map);
             }
             if (map != null) {
                 final String ID = getHost() + "_" + (acc != null ? acc.getType() : "") + "_" + link.getHost();
-                if (hasCaptcha == null) {
-                    if (map.remove(ID) && map.size() == 0) {
+                if (types == null) {
+                    if (map.remove(ID) != null && map.size() == 0) {
                         AUTOCAPTCHAMAP.remove(acc);
                     }
+                } else if (types.isEmpty()) {
+                    map.put(ID, EnumSet.noneOf(CAPTCHA_TYPE.class));
                 } else {
-                    map.put(ID, hasCaptcha);
+                    final Set<CAPTCHA_TYPE> known = map.get(ID);
+                    final Set<CAPTCHA_TYPE> merged = copyCaptchaTypes(known);
+                    merged.addAll(types);
+                    map.put(ID, merged);
                 }
             }
         }

@@ -59,6 +59,7 @@ import jd.plugins.download.raf.HTTPChunk.ERROR;
 import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.config.JsonConfig;
 import org.appwork.utils.StringUtils;
+import org.appwork.utils.Time;
 import org.appwork.utils.formatter.TimeFormatter;
 import org.appwork.utils.logging2.LogInterface;
 import org.appwork.utils.logging2.LogSource;
@@ -1139,7 +1140,7 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
             if (isFileComplete()) {
                 return true;
             }
-            startTimeStamp = System.currentTimeMillis();
+            startTimeStamp = Time.systemIndependentCurrentJVMTimeMillis();
             downloadable.setConnectionHandler(this.getManagedConnetionHandler());
             downloadPluginProgress = new DownloadPluginProgress(downloadable, this, Color.GREEN.darker());
             downloadable.addPluginProgress(downloadPluginProgress);
@@ -1204,7 +1205,7 @@ public class HTTPDownloader extends DownloadInterface implements FileBytesCacheF
             try {
                 final long startTimeStamp = getStartTimeStamp();
                 if (startTimeStamp > 0) {
-                    downloadable.addDownloadTime(System.currentTimeMillis() - getStartTimeStamp());
+                    downloadable.addDownloadTime(Time.systemIndependentCurrentJVMTimeMillis() - getStartTimeStamp());
                 }
             } catch (final Throwable ignore) {
             }

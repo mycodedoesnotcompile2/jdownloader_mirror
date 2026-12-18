@@ -19,6 +19,7 @@ import org.jdownloader.gui.views.components.packagetable.columns.CommentColumn;
 import org.jdownloader.gui.views.components.packagetable.columns.ExtractToColumn;
 import org.jdownloader.gui.views.components.packagetable.columns.DownloadPasswordColumn;
 import org.jdownloader.gui.views.components.packagetable.columns.FileTypeColumn;
+import org.jdownloader.gui.views.components.packagetable.columns.ExpectedCaptchaTypeColumn;
 import org.jdownloader.gui.views.components.packagetable.columns.HasCaptchaColumn;
 import org.jdownloader.gui.views.components.packagetable.columns.LinkIDColumn;
 import org.jdownloader.gui.views.downloads.columns.AddedDateColumn;
@@ -127,6 +128,7 @@ public class LinkGrabberTableModel extends PackageControllerTableModel<CrawledPa
         this.addColumn(new ChecksumColumn());
         this.addColumn(new FileTypeColumn());
         this.addColumn(new HasCaptchaColumn());
+        this.addColumn(new ExpectedCaptchaTypeColumn());
         this.addColumn(new FileSizeColumn());
         this.addColumn(new FileCountColumn());
         this.addColumn(new EnabledFileCountColumn());

@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.appwork.exceptions.WTFException;
 import org.appwork.utils.JDK8BufferHelper;
 import org.appwork.utils.Regex;
+import org.appwork.utils.Time;
 import org.appwork.utils.logging2.LogInterface;
 import org.appwork.utils.logging2.LogSource;
 import org.appwork.utils.net.throttledconnection.MeteredThrottledInputStream;
@@ -493,7 +494,7 @@ public class HDSDownloader extends DownloadInterface {
                 }, null)) {
                     throw new SkipReasonException(SkipReason.INVALID_DESTINATION);
                 }
-                startTimeStamp = System.currentTimeMillis();
+                startTimeStamp = Time.systemIndependentCurrentJVMTimeMillis();
                 downloadPluginProgress = new DownloadPluginProgress(downloadable, this, Color.GREEN.darker());
                 downloadable.addPluginProgress(downloadPluginProgress);
                 downloadable.setAvailable(AvailableStatus.TRUE);
@@ -507,7 +508,7 @@ public class HDSDownloader extends DownloadInterface {
                 try {
                     final long startTimeStamp = getStartTimeStamp();
                     if (startTimeStamp > 0) {
-                        downloadable.addDownloadTime(System.currentTimeMillis() - getStartTimeStamp());
+                        downloadable.addDownloadTime(Time.systemIndependentCurrentJVMTimeMillis() - getStartTimeStamp());
                     }
                 } catch (final Throwable e) {
                 }

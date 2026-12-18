@@ -56,6 +56,7 @@ import org.appwork.utils.Application;
 import org.appwork.utils.Exceptions;
 import org.appwork.utils.IO;
 import org.appwork.utils.StringUtils;
+import org.appwork.utils.Time;
 import org.appwork.utils.formatter.TimeFormatter;
 import org.appwork.utils.logging2.LogInterface;
 import org.appwork.utils.logging2.LogSource;
@@ -594,7 +595,7 @@ public class OldRAFDownload extends DownloadInterface {
                     }, null)) {
                         throw new SkipReasonException(SkipReason.INVALID_DESTINATION);
                     }
-                    startTimeStamp = System.currentTimeMillis();
+                    startTimeStamp = Time.systemIndependentCurrentJVMTimeMillis();
                     downloadPluginProgress = new DownloadPluginProgress(downloadable, this, Color.GREEN.darker());
                     downloadable.addPluginProgress(downloadPluginProgress);
                     setupChunks();
@@ -610,7 +611,7 @@ public class OldRAFDownload extends DownloadInterface {
                     try {
                         final long startTimeStamp = getStartTimeStamp();
                         if (startTimeStamp > 0) {
-                            downloadable.addDownloadTime(System.currentTimeMillis() - getStartTimeStamp());
+                            downloadable.addDownloadTime(Time.systemIndependentCurrentJVMTimeMillis() - getStartTimeStamp());
                         }
                     } catch (final Throwable e) {
                     }
@@ -840,13 +841,13 @@ public class OldRAFDownload extends DownloadInterface {
 
     protected HashResult onChunksReady() throws Exception {
         try {
-            final long timeStamp = System.currentTimeMillis();
+            final long timeStamp = Time.systemIndependentCurrentJVMTimeMillis();
             try {
                 for (final RAFChunk chunk : chunks) {
                     chunk.closeConnections();
                 }
             } finally {
-                logger.info("All connections closed:" + TimeFormatter.formatMilliSeconds(System.currentTimeMillis() - timeStamp, 0));
+                logger.info("All connections closed:" + TimeFormatter.formatMilliSeconds(Time.systemIndependentCurrentJVMTimeMillis() - timeStamp, 0));
             }
         } finally {
             cleanupDownladInterface();
@@ -1130,20 +1131,20 @@ public class OldRAFDownload extends DownloadInterface {
             final RandomAccessFile loutputPartFileRaf = outputPartFileRaf.getAndSet(null);
             if (loutputPartFileRaf != null) {
                 try {
-                    final long timeStamp = System.currentTimeMillis();
+                    final long timeStamp = Time.systemIndependentCurrentJVMTimeMillis();
                     try {
                         loutputPartFileRaf.getChannel().force(true);
                     } catch (final IOException e) {
                         logger.log(e);
                     } finally {
-                        logger.info("Buffers forced to disk:" + TimeFormatter.formatMilliSeconds(System.currentTimeMillis() - timeStamp, 0));
+                        logger.info("Buffers forced to disk:" + TimeFormatter.formatMilliSeconds(Time.systemIndependentCurrentJVMTimeMillis() - timeStamp, 0));
                     }
                 } finally {
-                    final long timeStamp = System.currentTimeMillis();
+                    final long timeStamp = Time.systemIndependentCurrentJVMTimeMillis();
                     try {
                         loutputPartFileRaf.close();
                     } finally {
-                        logger.info("File closed:" + TimeFormatter.formatMilliSeconds(System.currentTimeMillis() - timeStamp, 0));
+                        logger.info("File closed:" + TimeFormatter.formatMilliSeconds(Time.systemIndependentCurrentJVMTimeMillis() - timeStamp, 0));
                     }
                 }
             }

@@ -45,6 +45,7 @@ import org.appwork.utils.Hash;
 import org.appwork.utils.IO;
 import org.appwork.utils.Regex;
 import org.appwork.utils.StringUtils;
+import org.appwork.utils.Time;
 import org.appwork.utils.UniqueAlltimeID;
 import org.appwork.utils.encoding.Base64;
 import org.appwork.utils.logging2.LogInterface;
@@ -156,7 +157,7 @@ import jd.plugins.download.Downloadable;
 import jd.plugins.download.HashResult;
 import jd.plugins.download.raf.ChunkRange;
 
-@HostPlugin(revision = "$Revision: 54167 $", interfaceVersion = 3, names = { "youtube.com" }, urls = { "youtubev2://.+" })
+@HostPlugin(revision = "$Revision: 54371 $", interfaceVersion = 3, names = { "youtube.com" }, urls = { "youtubev2://.+" })
 public class YoutubeDashV2 extends PluginForHost implements YoutubeHostPluginInterface {
     private static final String    YT_ALTERNATE_VARIANT = "YT_ALTERNATE_VARIANT";
     private static final String    DASH_AUDIO_FINISHED  = "DASH_AUDIO_FINISHED";
@@ -298,7 +299,7 @@ public class YoutubeDashV2 extends PluginForHost implements YoutubeHostPluginInt
         }
 
         public long getDuration() {
-            return System.currentTimeMillis() - startTimeStamp;
+            return Time.systemIndependentCurrentJVMTimeMillis() - startTimeStamp;
         }
 
         public long getSpeed() {

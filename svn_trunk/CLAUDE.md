@@ -301,6 +301,14 @@ Every **search field** (same definition as above) shows a small search icon at t
 
 File names and package names can be very long. To display them safely in the GUI, prefer the existing components `jd.controlling.downloadcontroller.FileNameField` and `jd.controlling.downloadcontroller.PackageNameField` over plain labels / text fields.
 
+## Icons
+
+JDownloader has a paid license for [icons8.com](https://icons8.com), so icons from there may be used in the project. The license summary is kept in `JDownloader/ressourcen/licenses/icons8.license` (plus `Icons8_Paid_License.pdf`).
+
+- Put new icons into the default theme `standard`: `JDownloader/themes/themes/standard/org/jdownloader/images/` (subfolders like `exttable/` or `logo/` as needed). `standard` is the theme every `Theme` starts with.
+- The file name is the value of the `IconKey` constant plus the extension, e.g. `IconKey.ICON_SEARCH = "search"` is `search.png`.
+- Add a license file next to every icon taken from icons8: same file name plus `.license`, containing the license URL `https://icons8.com/paid-license-99/#/`. Reference: `beer.png` and `beer.png.license`.
+
 ## Context Menu Actions: Selection via Callback
 
 Applies to every action of the package tables (download list, linkgrabber) that derives from `CustomizableTableContextAppAction` / `CustomizableSelectionAppAction`. Reference implementation: `UnskipSelectionAction`, `UnskipCaptchasPackageAction`.

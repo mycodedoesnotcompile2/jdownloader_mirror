@@ -44,7 +44,7 @@ import jd.plugins.hoster.MyPikpakCom;
 /**
  * Crawler for shared files/folders of PikPak. Supports password protected shares and (nested) folders.
  */
-@DecrypterPlugin(revision = "$Revision: 54369 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54373 $", interfaceVersion = 3, names = {}, urls = {})
 public class MyPikpakComCrawler extends PluginForDecrypt {
     public MyPikpakComCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -92,6 +92,8 @@ public class MyPikpakComCrawler extends PluginForDecrypt {
         final MyPikpakCom        hosterplugin;
         String                   passCode      = null;
         String                   passCodeToken = null;
+        /* Time the token was received at: Real date which is stored in the links. */
+        long                     passCodeTokenTime = -1;
         final List<DownloadLink> results       = new ArrayList<DownloadLink>();
         int                      numberofFiles = 0;
         /* IDs of all files and folders found so far. */
@@ -131,6 +133,7 @@ public class MyPikpakComCrawler extends PluginForDecrypt {
             }
         }
         ctx.passCodeToken = (String) response.get("pass_code_token");
+        ctx.passCodeTokenTime = System.currentTimeMillis();
         String title = (String) response.get("title");
         if (StringUtils.isEmpty(title)) {
             logger.warning("Failed to find folder title -> Fallback to shareID");
@@ -414,6 +417,11 @@ public class MyPikpakComCrawler extends PluginForDecrypt {
         file.setAvailable(true);
         if (ctx.passCode != null) {
             file.setDownloadPassword(ctx.passCode);
+            if (!StringUtils.isEmpty(ctx.passCodeToken)) {
+                /* The hoster plugin needs it to import files of this share: It is reused as long as it works. */
+                file.setProperty(MyPikpakCom.PROPERTY_PASS_CODE_TOKEN, ctx.passCodeToken);
+                file.setProperty(MyPikpakCom.PROPERTY_PASS_CODE_TOKEN_TIME, ctx.passCodeTokenTime);
+            }
         }
         ctx.numberofFiles++;
         return file;

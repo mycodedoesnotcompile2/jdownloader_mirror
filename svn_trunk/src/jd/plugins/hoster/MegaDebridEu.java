@@ -18,7 +18,9 @@ package jd.plugins.hoster;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
+import org.appwork.exceptions.WTFException;
 import org.appwork.storage.JSonMapperException;
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
@@ -42,13 +44,13 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.MultiHosterManagement;
 
-@HostPlugin(revision = "$Revision: 50531 $", interfaceVersion = 3, names = { "mega-debrid.eu" }, urls = { "" })
+@HostPlugin(revision = "$Revision: 54377 $", interfaceVersion = 3, names = { "mega-debrid.eu" }, urls = { "" })
 public class MegaDebridEu extends PluginForHost {
     private static MultiHosterManagement mhm = new MultiHosterManagement("mega-debrid.eu");
 
     public MegaDebridEu(PluginWrapper wrapper) {
         super(wrapper);
-        this.enablePremium("https://" + getHost() + "/index.php");
+        this.enablePremium("https://" + getHost() + "/index.php?page=offres");
     }
 
     @Override
@@ -62,7 +64,7 @@ public class MegaDebridEu extends PluginForHost {
 
     @Override
     public String getAGBLink() {
-        return "https://" + getHost() + "/index.php";
+        return "https://" + getHost() + "/index.php?page=conditionsutilisation";
     }
 
     @Override
@@ -71,7 +73,7 @@ public class MegaDebridEu extends PluginForHost {
     }
 
     private String getAPIBase() {
-        return "https://www.mega-debrid.eu/api.php";
+        return "https://www." + getHost() + "/api.php";
     }
 
     @Override
@@ -79,12 +81,11 @@ public class MegaDebridEu extends PluginForHost {
         final AccountInfo ac = new AccountInfo();
         final Map<String, Object> user = login(account);
         final String secondsLeft = user.get("vip_end").toString();
-        if (secondsLeft != null && secondsLeft.matches("\\d+")) {
-            ac.setValidUntil(Long.parseLong(secondsLeft) * 1000l);
-        } else {
+        if (secondsLeft == null || !secondsLeft.matches("\\d+")) {
             ac.setExpired(true);
+            return ac;
         }
-        // now it's time to get all supported hosts
+        ac.setValidUntil(Long.parseLong(secondsLeft) * 1000l);
         br.getPage(getAPIBase() + "?action=getHostersList");
         Map<String, Object> results = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
         if (!"ok".equalsIgnoreCase((String) results.get("response_code"))) {
@@ -128,7 +129,7 @@ public class MegaDebridEu extends PluginForHost {
     private Map<String, Object> login(final Account account) throws Exception {
         synchronized (account) {
             br.getPage(getAPIBase() + "?action=connectUser&login=" + Encoding.urlEncode(account.getUser()) + "&password=" + Encoding.urlEncode(account.getPass()));
-            final Map<String, Object> entries = handleAPIErrors(br, account, null);
+            final Map<String, Object> entries = handleAPIErrors(br, account, null, true);
             final String token = (String) entries.get("token");
             if (StringUtils.isEmpty(token)) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -138,18 +139,25 @@ public class MegaDebridEu extends PluginForHost {
         }
     }
 
-    private Map<String, Object> handleAPIErrors(final Browser br, final Account account, final DownloadLink link) throws PluginException, InterruptedException {
+    /**
+     * @param link
+     *            Only used if isLogin is false.
+     * @param isLogin
+     *            true: Request was part of the login -> errors are always thrown as account errors, regardless of the plugin environment
+     *            (login can also happen during a download). false: Request belongs to a download -> errors are link errors.
+     */
+    private Map<String, Object> handleAPIErrors(final Browser br, final Account account, final DownloadLink link, final boolean isLogin) throws PluginException, InterruptedException {
         Map<String, Object> entries = null;
         try {
             entries = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
         } catch (final JSonMapperException ignore) {
             /* This should never happen. */
             final String msg = "Invalid API response";
-            final long waitMillis = 60 * 1000l;
-            if (link != null) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg, waitMillis);
-            } else {
+            final long waitMillis = TimeUnit.MINUTES.toMillis(1);
+            if (isLogin) {
                 throw new AccountUnavailableException(msg, waitMillis);
+            } else {
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg, waitMillis);
             }
         }
         final String response_code = entries.get("response_code").toString();
@@ -158,16 +166,22 @@ public class MegaDebridEu extends PluginForHost {
             return entries;
         }
         final String response_text = entries.get("response_text").toString();
-        if (link == null) {
-            /* Error during linkcheck */
+        /* Account related errors: Can happen during login and during download. */
+        if (response_code.equals("UNALLOWED_IP")) {
+            throw new AccountUnavailableException(response_text, TimeUnit.MINUTES.toMillis(5));
+        }
+        if (isLogin) {
+            /* Error happened during login -> Treat it as account error. */
             throw new AccountInvalidException(response_text);
         }
-        /* Check for other account related errors */
-        if (response_code.equals("UNALLOWED_IP")) {
-            throw new AccountUnavailableException(response_text, 5 * 60 * 1000l);
-        }
         /* Error is download related */
-        mhm.handleErrorGeneric(account, link, response_text, 50, 5 * 60 * 1000l);
+        if (response_code.equals("UNRESTRICTING_ERROR_1")) {
+            /* "No server available for this hoster. Please try again later." -> Temporarily disable this host for this account. */
+            mhm.putError(account, link, TimeUnit.MINUTES.toMillis(5), response_text);
+            /* Unreachable code */
+            throw new WTFException();
+        }
+        mhm.handleErrorGeneric(account, link, response_text, 50, TimeUnit.MINUTES.toMillis(5));
         /* Unreachable code */
         throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
     }
@@ -191,7 +205,7 @@ public class MegaDebridEu extends PluginForHost {
             token = account.getStringProperty("token");
         }
         br.postPage(getAPIBase() + "?action=getLink&token=" + token, "link=" + url);
-        final Map<String, Object> entries = handleAPIErrors(br, account, link);
+        final Map<String, Object> entries = handleAPIErrors(br, account, link, false);
         final String dllink = entries.get("debridLink").toString();
         dl = new jd.plugins.BrowserAdapter().openDownload(br, link, dllink, true, 0);
         if (!this.looksLikeDownloadableContent(dl.getConnection())) {

@@ -553,6 +553,12 @@ public class SolverOrderTableModel extends ExtTableModel<SolverService> implemen
                     public void actionPerformed(ActionEvent e) {
                         if (editing != null) {
                             editing.onStatusWarningButton();
+                            /*
+                             * While the cell is in editing mode, the editor component is shown instead of the renderer, so the
+                             * (already updated) status would not be drawn for this row until the mouse leaves the button. Ending the
+                             * edit makes the row render the new status right away.
+                             */
+                            stopCellEditing();
                         }
                     }
                 });
@@ -571,6 +577,8 @@ public class SolverOrderTableModel extends ExtTableModel<SolverService> implemen
                              * clears the row selection. Restore it afterwards so the row the user was just looking at stays selected.
                              */
                             target.onStatusAction();
+                            /* Leave the editing mode so the row renders the new status right away (see the warning button above). */
+                            stopCellEditing();
                             if (getModel() != null && getModel().getTable() != null) {
                                 final int row = getModel().getRowforObject(target);
                                 if (row >= 0) {

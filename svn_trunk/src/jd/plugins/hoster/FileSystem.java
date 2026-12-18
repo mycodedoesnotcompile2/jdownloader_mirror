@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.appwork.exceptions.WTFException;
 import org.appwork.storage.config.JsonConfig;
 import org.appwork.utils.IO;
+import org.appwork.utils.Time;
 import org.appwork.utils.logging2.LogSource;
 import org.jdownloader.plugins.DownloadPluginProgress;
 import org.jdownloader.plugins.SkipReason;
@@ -35,7 +36,7 @@ import jd.plugins.download.DownloadLinkDownloadable;
 import jd.plugins.download.Downloadable;
 import jd.plugins.download.raf.HTTPDownloader;
 
-@HostPlugin(revision = "$Revision: 53614 $", interfaceVersion = 2, names = { "filesystem" }, urls = { "filesystem:/.+" })
+@HostPlugin(revision = "$Revision: 54371 $", interfaceVersion = 2, names = { "filesystem" }, urls = { "filesystem:/.+" })
 public class FileSystem extends PluginForHost {
     public FileSystem(PluginWrapper wrapper) {
         super(wrapper);
@@ -174,7 +175,7 @@ public class FileSystem extends PluginForHost {
                         }, null)) {
                             throw new SkipReasonException(SkipReason.INVALID_DESTINATION);
                         }
-                        startTimeStamp = System.currentTimeMillis();
+                        startTimeStamp = Time.systemIndependentCurrentJVMTimeMillis();
                         downloadPluginProgress = new DownloadPluginProgress(downloadable, this, Color.GREEN.darker());
                         downloadable.addPluginProgress(downloadPluginProgress);
                         downloadable.setAvailable(AvailableStatus.TRUE);
@@ -199,7 +200,7 @@ public class FileSystem extends PluginForHost {
                         try {
                             final long startTimeStamp = getStartTimeStamp();
                             if (startTimeStamp > 0) {
-                                downloadable.addDownloadTime(System.currentTimeMillis() - getStartTimeStamp());
+                                downloadable.addDownloadTime(Time.systemIndependentCurrentJVMTimeMillis() - getStartTimeStamp());
                             }
                         } catch (final Throwable e) {
                         }

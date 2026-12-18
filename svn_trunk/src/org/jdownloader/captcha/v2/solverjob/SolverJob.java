@@ -21,6 +21,7 @@ import org.appwork.utils.logging2.LogSource;
 import org.jdownloader.captcha.v2.AbstractResponse;
 import org.jdownloader.captcha.v2.Challenge;
 import org.jdownloader.captcha.v2.ChallengeResponseController;
+import org.jdownloader.captcha.v2.CaptchaSolverStatistics;
 import org.jdownloader.captcha.v2.ChallengeSolver;
 import org.jdownloader.captcha.v2.JobRunnable;
 import org.jdownloader.captcha.v2.ValidationResult;
@@ -183,6 +184,10 @@ public class SolverJob<T> {
     private final ConcurrentHashMap<ChallengeSolver<?>, Long>         solvingStartTimes     = new ConcurrentHashMap<ChallengeSolver<?>, Long>();
     private final ConcurrentHashMap<ChallengeSolver<?>, Long>         solvingEndTimes       = new ConcurrentHashMap<ChallengeSolver<?>, Long>();
     private final CopyOnWriteArraySet<ChallengeSolver<?>>             timedOutSet           = new CopyOnWriteArraySet<ChallengeSolver<?>>();
+    /* Solvers which delivered an answer (accepted or not), see addAnswer. Used for the solver statistics. */
+    private final CopyOnWriteArraySet<ChallengeSolver<?>>             answeredSet           = new CopyOnWriteArraySet<ChallengeSolver<?>>();
+    /* Solvers whose solve time was already added to the solver statistics (once per solver and job), see addAnswer. */
+    private final CopyOnWriteArraySet<ChallengeSolver<?>>             solveTimeSet          = new CopyOnWriteArraySet<ChallengeSolver<?>>();
     private final CopyOnWriteArraySet<ChallengeSolver<?>>             forcedStartSet        = new CopyOnWriteArraySet<ChallengeSolver<?>>();
     private final AtomicInteger                                       LOCK                  = new AtomicInteger();
     private final AtomicBoolean                                       alive                 = new AtomicBoolean(true);
@@ -227,6 +232,12 @@ public class SolverJob<T> {
     }
 
     public boolean addAnswer(AbstractResponse<T> abstractResponse) {
+        if (abstractResponse.getSolver() instanceof ChallengeSolver) {
+            final ChallengeSolver<?> answeringSolver = (ChallengeSolver<?>) abstractResponse.getSolver();
+            if (answeredSet.add(answeringSolver)) {
+                CaptchaSolverStatistics.getInstance().onSolverAnswered(this, answeringSolver);
+            }
+        }
         final ValidationResult validation = abstractResponse.getChallenge().validateResponse(abstractResponse);
         if (validation != ValidationResult.VALID) {
             rejectedValidationResult = validation;
@@ -236,6 +247,13 @@ public class SolverJob<T> {
             }
             abstractResponse.setValidation(validation);
             return false;
+        }
+        if (abstractResponse.getSolver() instanceof ChallengeSolver) {
+            /* The answer passed the validation: Count how long the solver needed for it, even if it comes too late to be used. */
+            final ChallengeSolver<?> timedSolver = (ChallengeSolver<?>) abstractResponse.getSolver();
+            if (solveTimeSet.add(timedSolver)) {
+                CaptchaSolverStatistics.getInstance().onSolveTime(this, timedSolver, getSolverWorkingMillis(timedSolver));
+            }
         }
         boolean kill = false;
         boolean isAlive;
@@ -337,6 +355,11 @@ public class SolverJob<T> {
                 }
             }
             solvingEndTimes.putIfAbsent(solver, Long.valueOf(Time.systemIndependentCurrentJVMTimeMillis()));
+            if (solvingSet.contains(solver) && !answeredSet.contains(solver)) {
+                /* The solver was started and ended without an answer: Count how it ended (solvers that never started are not counted). */
+                final SolverResult result = solverResults.get(solver);
+                CaptchaSolverStatistics.getInstance().onSolverEndedWithoutAnswer(this, solver, result != null ? result.getOutcome() : null, timedOutSet.contains(solver) || SkipRequest.TIMEOUT.equals(skipRequest));
+            }
             logSolverStatus(solver, "DONE (" + doneList.size() + "/" + solverList.size() + " solvers done) | " + getSolverTimesText(solver));
             final ChallengeSolverJobEventSender eventSender = getEventSender(false);
             if (eventSender != null) {
@@ -601,6 +624,7 @@ public class SolverJob<T> {
         if (solvingSet.add(solver)) {
             solvingStartTimes.putIfAbsent(solver, Long.valueOf(Time.systemIndependentCurrentJVMTimeMillis()));
             logSolverStatus(solver, "SOLVING (wait times over, captcha slot reserved)");
+            CaptchaSolverStatistics.getInstance().onSolverStarted(this, solver);
         }
         _notifyAll();
     }

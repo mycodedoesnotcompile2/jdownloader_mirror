@@ -16,7 +16,9 @@
 package jd.plugins.hoster;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.CaptchaHelperHostPluginCloudflareTurnstile;
 import org.jdownloader.plugins.components.XFileSharingProBasic;
@@ -34,7 +36,7 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 
-@HostPlugin(revision = "$Revision: 52026 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54378 $", interfaceVersion = 3, names = {}, urls = {})
 public class SharemodsCom extends XFileSharingProBasic {
     public SharemodsCom(final PluginWrapper wrapper) {
         super(wrapper);
@@ -156,8 +158,8 @@ public class SharemodsCom extends XFileSharingProBasic {
     }
 
     @Override
-    public CAPTCHA_TYPE[] getExpectedCaptchaTypes() {
+    public Set<CAPTCHA_TYPE> getExpectedCaptchaTypes() {
         // 2025-12-16
-        return new CAPTCHA_TYPE[] { CAPTCHA_TYPE.CLOUDFLARE_TURNSTILE };
+        return EnumSet.of(CAPTCHA_TYPE.CLOUDFLARE_TURNSTILE);
     }
 }

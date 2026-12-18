@@ -14,6 +14,8 @@ import jd.plugins.download.DownloadInterface;
 import jd.plugins.download.DownloadLinkDownloadable;
 import jd.plugins.download.Downloadable;
 
+import org.appwork.utils.Time;
+
 import org.jdownloader.DomainInfo;
 import org.jdownloader.api.downloads.ChannelCollector;
 import org.jdownloader.api.downloads.DownloadControllerEventPublisher;
@@ -99,7 +101,7 @@ public class DownloadPluginProgress extends PluginProgress {
     }
 
     public long getDuration() {
-        return System.currentTimeMillis() - startTimeStamp;
+        return Time.systemIndependentCurrentJVMTimeMillis() - startTimeStamp;
     }
 
     public long getSpeed() {

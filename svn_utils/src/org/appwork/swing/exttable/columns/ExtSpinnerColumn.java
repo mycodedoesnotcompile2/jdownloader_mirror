@@ -69,18 +69,61 @@ public abstract class ExtSpinnerColumn<E> extends ExtTextColumn<E> {
     private final SpinnerNumberModel floatModel;
     private FocusListener            tableFocusLost;
 
+    /**
+     * A SpinnerNumberModel which does not ignore the arrow buttons if the next/previous step would leave the limits. Instead, the value
+     * jumps to the limit (e.g. min 1, value 2, step 5: arrow down sets the value to 1). If the value already is on the limit, nothing
+     * changes.
+     */
+    private static class ClampingSpinnerNumberModel extends SpinnerNumberModel {
+        private static final long serialVersionUID = 1L;
+
+        private ClampingSpinnerNumberModel(final Number value, final Comparable<?> minimum, final Comparable<?> maximum, final Number stepSize) {
+            super(value, minimum, maximum, stepSize);
+        }
+
+        @Override
+        public Object getNextValue() {
+            final Object ret = super.getNextValue();
+            if (ret != null) {
+                return ret;
+            }
+            return getLimitIfNotReached(getMaximum(), true);
+        }
+
+        @Override
+        public Object getPreviousValue() {
+            final Object ret = super.getPreviousValue();
+            if (ret != null) {
+                return ret;
+            }
+            return getLimitIfNotReached(getMinimum(), false);
+        }
+
+        private Object getLimitIfNotReached(final Comparable<?> limit, final boolean up) {
+            if (!(limit instanceof Number)) {
+                return null;
+            }
+            final double current = getNumber().doubleValue();
+            final double limitValue = ((Number) limit).doubleValue();
+            if (up ? current < limitValue : current > limitValue) {
+                return limit;
+            }
+            return null;
+        }
+    }
+
     public ExtSpinnerColumn(final String name) {
         this(name, null);
     }
 
     public ExtSpinnerColumn(final String name, final ExtTableModel<E> table) {
         super(name, table);
-        this.intModel = new SpinnerNumberModel(0, Integer.MIN_VALUE, Integer.MAX_VALUE, 1);
-        this.longModel = new SpinnerNumberModel(Long.valueOf(0l), Long.valueOf(Long.MIN_VALUE), Long.valueOf(Long.MAX_VALUE), Long.valueOf(1l));
-        this.byteModel = new SpinnerNumberModel(Byte.valueOf((byte) 0), Byte.valueOf(Byte.MIN_VALUE), Byte.valueOf(Byte.MAX_VALUE), Byte.valueOf((byte) 1));
-        this.shortModel = new SpinnerNumberModel(Short.valueOf((short) 0), Short.valueOf(Short.MIN_VALUE), Short.valueOf(Short.MAX_VALUE), Short.valueOf((short) 1));
-        this.doubleModel = new SpinnerNumberModel(Double.valueOf(0.0d), Double.valueOf(-Double.MAX_VALUE), Double.valueOf(Double.MAX_VALUE), Double.valueOf(1.0d));
-        this.floatModel = new SpinnerNumberModel(Float.valueOf(0.0f), Float.valueOf(-Float.MAX_VALUE), Float.valueOf(Float.MAX_VALUE), Float.valueOf(1.0f));
+        this.intModel = new ClampingSpinnerNumberModel(Integer.valueOf(0), Integer.valueOf(Integer.MIN_VALUE), Integer.valueOf(Integer.MAX_VALUE), Integer.valueOf(1));
+        this.longModel = new ClampingSpinnerNumberModel(Long.valueOf(0l), Long.valueOf(Long.MIN_VALUE), Long.valueOf(Long.MAX_VALUE), Long.valueOf(1l));
+        this.byteModel = new ClampingSpinnerNumberModel(Byte.valueOf((byte) 0), Byte.valueOf(Byte.MIN_VALUE), Byte.valueOf(Byte.MAX_VALUE), Byte.valueOf((byte) 1));
+        this.shortModel = new ClampingSpinnerNumberModel(Short.valueOf((short) 0), Short.valueOf(Short.MIN_VALUE), Short.valueOf(Short.MAX_VALUE), Short.valueOf((short) 1));
+        this.doubleModel = new ClampingSpinnerNumberModel(Double.valueOf(0.0d), Double.valueOf(-Double.MAX_VALUE), Double.valueOf(Double.MAX_VALUE), Double.valueOf(1.0d));
+        this.floatModel = new ClampingSpinnerNumberModel(Float.valueOf(0.0f), Float.valueOf(-Float.MAX_VALUE), Float.valueOf(Float.MAX_VALUE), Float.valueOf(1.0f));
         this.editor = new JSpinner();
         this.intEditor = new JSpinner.NumberEditor(new JSpinner(intModel), "#");
         this.longEditor = new JSpinner.NumberEditor(new JSpinner(longModel), "#");

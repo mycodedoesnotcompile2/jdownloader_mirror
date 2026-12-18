@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.EnumSet;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -82,7 +83,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.components.PluginJSonUtils;
 
-@DecrypterPlugin(revision = "$Revision: 54291 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54378 $", interfaceVersion = 3, names = {}, urls = {})
 public class KinosTo extends PluginForDecrypt {
     public KinosTo(PluginWrapper wrapper) {
         super(wrapper);
@@ -339,9 +340,9 @@ public class KinosTo extends PluginForDecrypt {
     }
 
     @Override
-    public CAPTCHA_TYPE[] getExpectedCaptchaTypes() {
+    public Set<CAPTCHA_TYPE> getExpectedCaptchaTypes() {
         /* Multi step image click captcha on /redirect/ pages, see solveRedirectCaptcha */
-        return new CAPTCHA_TYPE[] { CAPTCHA_TYPE.IMAGE_MULTI_CLICK_CAPTCHA };
+        return EnumSet.of(CAPTCHA_TYPE.IMAGE_MULTI_CLICK_CAPTCHA);
     }
 
     private static final int    CAPTCHA_MAX_STEPS   = 10;

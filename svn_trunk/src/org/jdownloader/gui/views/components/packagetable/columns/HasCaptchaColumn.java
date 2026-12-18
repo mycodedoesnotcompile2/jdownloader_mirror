@@ -2,7 +2,9 @@ package org.jdownloader.gui.views.components.packagetable.columns;
 
 import java.awt.Component;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 import javax.swing.Icon;
 import javax.swing.JPopupMenu;
@@ -12,6 +14,7 @@ import javax.swing.table.JTableHeader;
 import org.appwork.swing.components.CheckBoxIcon;
 import org.appwork.swing.exttable.ExtTableHeaderRenderer;
 import org.appwork.swing.exttable.columns.ExtIconColumn;
+import org.jdownloader.captcha.v2.CaptchaAttemptStats;
 import org.jdownloader.gui.IconKey;
 import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.gui.views.downloads.columns.FileColumn;
@@ -21,6 +24,7 @@ import jd.controlling.AccountController;
 import jd.controlling.linkcrawler.CrawledLink;
 import jd.controlling.packagecontroller.AbstractNode;
 import jd.plugins.Account;
+import jd.plugins.CaptchaType.CAPTCHA_TYPE;
 import jd.plugins.DownloadLink;
 import jd.plugins.PluginForHost;
 
@@ -138,6 +142,50 @@ public class HasCaptchaColumn extends ExtIconColumn<AbstractNode> {
         return hasCaptcha;
     }
 
+    /**
+     * Returns the captcha types which can be expected for the link: The ones of the plugin without account. As long as there are some, they
+     * are replaced by the ones of every usable multihost account and then by the ones of every usable account of the host (the last
+     * account wins, an account without captcha ends the search). Source of every step is the auto cache, see
+     * {@link PluginForHost#expectCaptchaTypes(DownloadLink, Account)}. Also used by {@link ExpectedCaptchaTypeColumn}.<br>
+     * TODO: Check which account is really used for the download instead of letting the last usable account win.
+     *
+     * @return A new Set, empty if no captcha is expected or the plugin is unknown.
+     */
+    public static Set<CAPTCHA_TYPE> getExpectedCaptchaTypes(final DownloadLink dlink) {
+        final PluginForHost plg = dlink.getDefaultPlugin();
+        if (plg == null) {
+            return EnumSet.noneOf(CAPTCHA_TYPE.class);
+        }
+        Set<CAPTCHA_TYPE> types = plg.expectCaptchaTypes(dlink, null);
+        if (!types.isEmpty()) {
+            final List<Account> multiHostAccounts = AccountController.getInstance().getMultiHostAccounts(plg.getHost());
+            if (multiHostAccounts != null) {
+                accountLoop: for (final Account acc : multiHostAccounts) {
+                    if (acc.getPlugin() != null && acc.isValid() && !acc.isTempDisabled() && acc.isEnabled()) {
+                        types = acc.getPlugin().expectCaptchaTypes(dlink, acc);
+                    }
+                    if (types.isEmpty()) {
+                        break accountLoop;
+                    }
+                }
+            }
+        }
+        if (!types.isEmpty()) {
+            final ArrayList<Account> hostAccounts = AccountController.getInstance().list(plg.getHost());
+            if (hostAccounts != null) {
+                accountLoop: for (final Account acc : hostAccounts) {
+                    if (acc.getPlugin() != null && acc.isValid() && !acc.isTempDisabled() && acc.isEnabled()) {
+                        types = acc.getPlugin().expectCaptchaTypes(dlink, acc);
+                    }
+                    if (types.isEmpty()) {
+                        break accountLoop;
+                    }
+                }
+            }
+        }
+        return types;
+    }
+
     @Override
     protected Icon getIcon(AbstractNode value) {
         if (value instanceof DownloadLink) {
@@ -164,7 +212,8 @@ public class HasCaptchaColumn extends ExtIconColumn<AbstractNode> {
         if (value instanceof DownloadLink) {
             final DownloadLink dlink = ((DownloadLink) value);
             if (hasCaptcha(dlink)) {
-                return _GUI.T.HasCaptchaColumn_getTooltipText_yes();
+                /* Tell which captcha type and solver were used last for the link, if a captcha was requested for it in this session. */
+                return CaptchaAttemptStats.createTooltip(_GUI.T.HasCaptchaColumn_getTooltipText_yes(), CaptchaAttemptStats.get(dlink));
             } else {
                 return _GUI.T.HasCaptchaColumn_getTooltipText_no();
             }

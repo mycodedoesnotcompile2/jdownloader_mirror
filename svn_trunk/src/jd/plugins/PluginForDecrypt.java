@@ -849,8 +849,8 @@ public abstract class PluginForDecrypt extends Plugin {
      * @return Possible captcha types or null/empty Set if no captcha is expected.
      */
     public Set<CAPTCHA_TYPE> getExpectedCaptchaTypes(CryptedLink link, Account acc) {
-        /* Default: Fall back to the legacy variant without parameters. */
-        return getExpectedCaptchaTypesAsSet();
+        /* Default: Fall back to the variant without parameters. */
+        return getExpectedCaptchaTypes();
     }
 
     /**

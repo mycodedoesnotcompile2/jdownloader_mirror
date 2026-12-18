@@ -1683,26 +1683,13 @@ public abstract class Plugin implements ActionListener {
         return getChallengeRound() > 0;
     }
 
-    /*
-     * Returns list of expected captcha types. <br> Returns null or empty list if no captcha is expected.
-     */
-    public CAPTCHA_TYPE[] getExpectedCaptchaTypes() {
-        return null;
-    }
-
     /**
-     * Returns the result of {@link #getExpectedCaptchaTypes()} as Set. Used as default for the link specific variants in
-     * {@link PluginForHost} and {@link PluginForDecrypt}. <br>
-     * Returns null if no captcha is expected.
+     * Returns the expected captcha types. Used as default for the link specific variants in {@link PluginForHost} and
+     * {@link PluginForDecrypt}. <br>
+     * Returns null or an empty Set if no captcha is expected. Use {@link EnumSet#of(Enum)} for several or single types.
      */
-    protected final Set<CAPTCHA_TYPE> getExpectedCaptchaTypesAsSet() {
-        final CAPTCHA_TYPE[] types = getExpectedCaptchaTypes();
-        if (types == null || types.length == 0) {
-            return null;
-        }
-        final Set<CAPTCHA_TYPE> ret = EnumSet.noneOf(CAPTCHA_TYPE.class);
-        ret.addAll(Arrays.asList(types));
-        return ret;
+    public Set<CAPTCHA_TYPE> getExpectedCaptchaTypes() {
+        return null;
     }
 
     protected void displayBubbleNotification(final String title, final String text) {

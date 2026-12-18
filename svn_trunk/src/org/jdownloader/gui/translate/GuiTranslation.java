@@ -108,7 +108,7 @@ public interface GuiTranslation extends TranslateInterface {
     @Default(lngs = { "en" }, values = { "Browse" })
     String gui_btn_select();
 
-    @Default(lngs = { "en" }, values = { "Enter Captcha for %s1 to continue!" })
+    @Default(lngs = { "en" }, values = { "Enter Captcha for %s1" })
     String gui_captchaWindow_askForInput(String hoster);
 
     @Default(lngs = { "en" }, values = { "Waiting for Captcha for %s1 to continue!" })
@@ -683,6 +683,84 @@ public interface GuiTranslation extends TranslateInterface {
 
     @Default(lngs = { "en" }, values = { "File Count" })
     String FileCountColumn_FileCountColumn();
+
+    @Default(lngs = { "en" }, values = { "Captcha Attempts" })
+    String CaptchaAttemptsColumn_title();
+
+    @Default(lngs = { "en" }, values = { "Captcha requests: %s1 | Answered: %s2 | Skipped: %s3 | Timeout: %s4 | Refreshed: %s5 | Aborted: %s6" })
+    String CaptchaAttemptsColumn_tooltip(int requests, int answered, int skipped, int timeouts, int refreshes, int aborted);
+
+    @Default(lngs = { "en" }, values = { "Last captcha type: %s1" })
+    String CaptchaAttemptsColumn_tooltip_lastCaptchaType(String type);
+
+    @Default(lngs = { "en" }, values = { "Last solver: %s1" })
+    String CaptchaAttemptsColumn_tooltip_lastSolver(String solver);
+
+    @Default(lngs = { "en" }, values = { "Captcha Type" })
+    String CaptchaTypeColumn_title();
+
+    @Default(lngs = { "en" }, values = { "Expected captcha type(s)" })
+    String ExpectedCaptchaTypeColumn_title();
+
+    @Default(lngs = { "en" }, values = { "View Statistics" })
+    String SolverOrderContainer_viewStatistics();
+
+    @Default(lngs = { "en" }, values = { "Shows how often the selected solver was used in this session and how the captchas ended." })
+    String SolverOrderContainer_viewStatistics_tooltip();
+
+    @Default(lngs = { "en" }, values = { "Statistics: %s1" })
+    String SolverStatisticsDialog_title(String solver);
+
+    @Default(lngs = { "en" }, values = { "Statistics of this session (kept in memory only, they are gone after a restart). A solver only counts a captcha once it actually started working on it. The solve time is the time from the start of the solver until its answer, skips, timeouts and failures are not included." })
+    String SolverStatisticsDialog_intro();
+
+    @Default(lngs = { "en" }, values = { "Captcha type" })
+    String SolverStatisticsDialog_column_captchaType();
+
+    @Default(lngs = { "en" }, values = { "Total" })
+    String SolverStatisticsDialog_total();
+
+    @Default(lngs = { "en" }, values = { "Sent" })
+    String SolverStatisticsDialog_column_sent();
+
+    @Default(lngs = { "en" }, values = { "Answered" })
+    String SolverStatisticsDialog_column_answered();
+
+    @Default(lngs = { "en" }, values = { "Correct" })
+    String SolverStatisticsDialog_column_correct();
+
+    @Default(lngs = { "en" }, values = { "Incorrect" })
+    String SolverStatisticsDialog_column_incorrect();
+
+    @Default(lngs = { "en" }, values = { "Timeout" })
+    String SolverStatisticsDialog_column_timeout();
+
+    @Default(lngs = { "en" }, values = { "Aborted" })
+    String SolverStatisticsDialog_column_aborted();
+
+    @Default(lngs = { "en" }, values = { "Failed" })
+    String SolverStatisticsDialog_column_failed();
+
+    @Default(lngs = { "en" }, values = { "Avg. solve time" })
+    String SolverStatisticsDialog_column_avgTime();
+
+    @Default(lngs = { "en" }, values = { "Min. solve time" })
+    String SolverStatisticsDialog_column_minTime();
+
+    @Default(lngs = { "en" }, values = { "Max. solve time" })
+    String SolverStatisticsDialog_column_maxTime();
+
+    @Default(lngs = { "en" }, values = { "N/A" })
+    String SolverStatisticsDialog_noTime();
+
+    @Default(lngs = { "en" }, values = { "The solver has not delivered an answer for this captcha type yet." })
+    String SolverStatisticsDialog_noTime_tooltip_type();
+
+    @Default(lngs = { "en" }, values = { "The solver has not delivered an answer yet." })
+    String SolverStatisticsDialog_noTime_tooltip_total();
+
+    @Default(lngs = { "en" }, values = { "Time from the start of the solver until its answer, based on %s1 answers. Skips, timeouts and failures are not included." })
+    String SolverStatisticsDialog_time_tooltip(String answers);
 
     @Default(lngs = { "en" }, values = { "Enabled File Count" })
     String EnabledFileCountColumn_EnabledFileCountColumn();
@@ -3336,6 +3414,9 @@ public interface GuiTranslation extends TranslateInterface {
 
     @Default(lngs = { "en" }, values = { "Rotate captcha image 90° to the right (keys: R or right arrow = right, L or left arrow = left, with Alt while typing)" })
     String AbstractImageCaptchaDialog_rotateButton_tooltip();
+
+    @Default(lngs = { "en" }, values = { "Rotate captcha image 90° to the left (keys: L or left arrow, with Alt while typing)" })
+    String AbstractImageCaptchaDialog_rotateLeftButton_tooltip();
 
     @Default(lngs = { "en" }, values = { "Hotkeys:\r\nR / right arrow = rotate right\r\nL / left arrow = rotate left\r\nG = greyscale\r\nWhile typing in the text field, hold Alt:\r\nAlt + R / right arrow = rotate right\r\nAlt + L / left arrow = rotate left\r\nAlt + G = greyscale" })
     String AbstractImageCaptchaDialog_hotkeys_tooltip();
@@ -6446,7 +6527,7 @@ public interface GuiTranslation extends TranslateInterface {
     @Default(lngs = { "en" }, values = { "%s1s" })
     String TimingTableModel_seconds(String seconds);
 
-    @Default(lngs = { "en" }, values = { "Challenge timeout: %s1. After this time a captcha is given up, even if not all solvers have been started. Solvers and challenges can affect that timeout." })
+    @Default(lngs = { "en" }, values = { "Challenge timeout: %s1. After this time a captcha is given up, even if not all solvers have been started. Challenges can lower that timeout if they have their own timeout lower than the global timeout." })
     String SolverTimingDialog_challengeTimeout(String time);
 
     @Default(lngs = { "en" }, values = { "Immediately" })

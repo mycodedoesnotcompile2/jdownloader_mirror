@@ -469,6 +469,33 @@ public class ChallengeResponseController {
     }
 
     public <T> SolverJob<T> handle(final Challenge<T> c) throws InterruptedException, SkipException {
+        /* Count the attempt for the download list column "Captcha Attempts" (download links only, kept in the RAM). */
+        final DownloadLink attemptLink = c.getDownloadLink();
+        final CaptchaAttemptStats attemptStats = attemptLink != null ? CaptchaAttemptStats.getOrCreate(attemptLink) : null;
+        if (attemptStats != null) {
+            attemptStats.onRequest(CAPTCHA_TYPE.getCaptchaTypeForChallenge(c));
+        }
+        try {
+            final SolverJob<T> job = handleChallenge(c);
+            if (attemptStats != null && job.getResponse() != null) {
+                attemptStats.onAnswered();
+            }
+            return job;
+        } catch (final SkipException e) {
+            if (attemptStats != null) {
+                attemptStats.onSkip(e.getSkipRequest());
+            }
+            throw e;
+        } catch (final InterruptedException e) {
+            /* The download was stopped (or the plugin aborted) while the captcha was requested. */
+            if (attemptStats != null) {
+                attemptStats.onAborted();
+            }
+            throw e;
+        }
+    }
+
+    private <T> SolverJob<T> handleChallenge(final Challenge<T> c) throws InterruptedException, SkipException {
         final Set<ChallengeVetoReason> vetoReasons = new HashSet<ChallengeVetoReason>();
         final List<ChallengeSolver<T>> solvers = createList(c, vetoReasons);
         sortByServiceOrder(solvers);

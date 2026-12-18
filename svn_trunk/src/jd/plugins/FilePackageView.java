@@ -761,7 +761,7 @@ public class FilePackageView extends ChildrenView<FilePackage, DownloadLink> {
                     final SingleDownloadController controller = downloadLink.getDownloadLinkController();
                     if (controller != null) {
                         final DownloadInterface downloadInterface = controller.getDownloadInstance();
-                        if (downloadInterface == null || ((System.currentTimeMillis() - downloadInterface.getStartTimeStamp()) < 5000)) {
+                        if (downloadInterface == null || ((Time.systemIndependentCurrentJVMTimeMillis() - downloadInterface.getStartTimeStamp()) < 5000)) {
                             linkInfo.speed = 0;
                         } else {
                             linkInfo.speed = downloadView.getSpeedBps();
@@ -782,7 +782,7 @@ public class FilePackageView extends ChildrenView<FilePackage, DownloadLink> {
                     linkInfo.bytesTotal = view.getBytesTotal();
                     linkInfo.bytesDone = view.getBytesLoaded();
                     final DownloadInterface downloadInterface = controller.getDownloadInstance();
-                    if (downloadInterface == null || ((System.currentTimeMillis() - downloadInterface.getStartTimeStamp()) < 5000)) {
+                    if (downloadInterface == null || ((Time.systemIndependentCurrentJVMTimeMillis() - downloadInterface.getStartTimeStamp()) < 5000)) {
                         linkInfo.speed = 0;
                     } else {
                         linkInfo.speed = view.getSpeedBps();

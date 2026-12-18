@@ -36,6 +36,7 @@ import org.jdownloader.api.myjdownloader.event.MyJDownloaderListener;
 import org.jdownloader.captcha.v2.CaptchaSolverCaptchaTypesSettingsPanelBuilder;
 import org.jdownloader.captcha.v2.CaptchaSolverCaptchaTypesSettingsPanelBuilder.SolverServiceCaptchaTypeAccessor;
 import org.jdownloader.captcha.v2.CaptchaSolverLimitRule;
+import org.jdownloader.captcha.v2.CaptchaSolverStatistics;
 import org.jdownloader.captcha.v2.ChallengeResponseController;
 import org.jdownloader.captcha.v2.ChallengeSolver.SolverFeature;
 import org.jdownloader.captcha.v2.SolverService;
@@ -61,6 +62,8 @@ public class SolverOrderContainer extends org.appwork.swing.MigPanel implements 
     private final SolverOrderTable     solverOrder;
     /** Opens the timing dialog, shown directly below the solver table. */
     private final JButton              timingButton;
+    /** Opens the statistics of the selected solver in this session, greyed out as long as there are none. */
+    private final JButton              statisticsButton;
     private BasicJDTable<CAPTCHA_TYPE> detailTable;
     private JScrollPane                detailScrollPane;
     private JLabel                     detailLabel;
@@ -150,6 +153,21 @@ public class SolverOrderContainer extends org.appwork.swing.MigPanel implements 
                 UIOManager.I().show(null, new SolverTimingDialog(selectedSolver));
             }
         });
+        statisticsButton = new JButton(new AppAction() {
+            {
+                setIconKey(IconKey.ICON_LIST);
+                setName(_GUI.T.SolverOrderContainer_viewStatistics());
+                setTooltipText(_GUI.T.SolverOrderContainer_viewStatistics_tooltip());
+            }
+
+            @Override
+            public void actionPerformed(final ActionEvent e) {
+                final SolverService solver = selectedSolver;
+                if (solver != null) {
+                    UIOManager.I().show(null, new SolverStatisticsDialog(solver));
+                }
+            }
+        });
         updateTimingButton();
         /* Enabled/ready state of the solvers changes: the table model is updated then. */
         urlOrder.getModel().addTableModelListener(new TableModelListener() {
@@ -161,7 +179,7 @@ public class SolverOrderContainer extends org.appwork.swing.MigPanel implements 
         /*
          * Button row below the table, left aligned: the captcha wizard (only if the debug panel is available) comes first, then the timing button.
          */
-        final MigPanel buttonRow = new MigPanel("ins 0", "[][]", "[]");
+        final MigPanel buttonRow = new MigPanel("ins 0", "[][][]", "[]");
         SwingUtils.setOpaque(buttonRow, false);
         if (CaptchaConfigPanel.isDebugPanelAvailable()) {
             final JButton wizardButton = new JButton(new AppAction() {
@@ -181,6 +199,7 @@ public class SolverOrderContainer extends org.appwork.swing.MigPanel implements 
             buttonRow.add(wizardButton);
         }
         buttonRow.add(timingButton);
+        buttonRow.add(statisticsButton);
         add(buttonRow, "gaptop 6, alignx left, growx 0, wrap");
         /* Header label shown above the detail table; separated from the solver table above by a gap. */
         detailLabel = new JLabel();
@@ -536,6 +555,7 @@ public class SolverOrderContainer extends org.appwork.swing.MigPanel implements 
      * usable, without a selection at least one solver has to be.
      */
     private void updateTimingButton() {
+        updateStatisticsButton();
         final SolverService selected = selectedSolver;
         if (selected != null) {
             timingButton.setEnabled(selected.isUsable());
@@ -549,6 +569,21 @@ public class SolverOrderContainer extends org.appwork.swing.MigPanel implements 
             }
         }
         timingButton.setEnabled(usable);
+    }
+
+    /**
+     * The statistics button needs a selected solver which was used in this session (see {@link CaptchaSolverStatistics#hasStatistics(String)}),
+     * otherwise it is greyed out. The state is read when the selection or the solver table changes and when the panel is shown.
+     */
+    private void updateStatisticsButton() {
+        final SolverService selected = selectedSolver;
+        statisticsButton.setEnabled(selected != null && CaptchaSolverStatistics.getInstance().hasStatistics(selected.getID()));
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        updateStatisticsButton();
     }
 
     private void refreshLayout() {

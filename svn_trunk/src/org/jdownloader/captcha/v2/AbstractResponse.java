@@ -23,6 +23,9 @@ public class AbstractResponse<T> {
             final Object solver = getSolver();
             if (solver != null && solver instanceof ChallengeSolver) {
                 final Challenge<T> c = getChallenge();
+                if (c != null) {
+                    CaptchaSolverStatistics.getInstance().onValidated((ChallengeSolver<?>) solver, c, validation);
+                }
                 switch (validation) {
                 case EMPTY_RESPONSE:
                 case INVALID_TOKEN:

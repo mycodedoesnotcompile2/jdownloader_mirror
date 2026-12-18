@@ -17,6 +17,7 @@ import org.appwork.exceptions.WTFException;
 import org.appwork.storage.config.JsonConfig;
 import org.appwork.utils.Application;
 import org.appwork.utils.IO;
+import org.appwork.utils.Time;
 import org.appwork.utils.logging2.LogInterface;
 import org.appwork.utils.logging2.LogSource;
 import org.appwork.utils.net.httpconnection.SocketStreamInterface;
@@ -260,7 +261,7 @@ public class SimpleFTPDownloadInterface extends DownloadInterface {
                 }, null)) {
                     throw new SkipReasonException(SkipReason.INVALID_DESTINATION);
                 }
-                startTimeStamp = System.currentTimeMillis();
+                startTimeStamp = Time.systemIndependentCurrentJVMTimeMillis();
                 downloadPluginProgress = new DownloadPluginProgress(downloadable, this, Color.GREEN.darker());
                 downloadable.addPluginProgress(downloadPluginProgress);
                 downloadable.setAvailable(AvailableStatus.TRUE);
@@ -274,7 +275,7 @@ public class SimpleFTPDownloadInterface extends DownloadInterface {
                 try {
                     final long startTimeStamp = getStartTimeStamp();
                     if (startTimeStamp > 0) {
-                        downloadable.addDownloadTime(System.currentTimeMillis() - getStartTimeStamp());
+                        downloadable.addDownloadTime(Time.systemIndependentCurrentJVMTimeMillis() - getStartTimeStamp());
                     }
                 } catch (final Throwable e) {
                 }

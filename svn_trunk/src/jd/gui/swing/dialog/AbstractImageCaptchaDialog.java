@@ -293,6 +293,7 @@ public abstract class AbstractImageCaptchaDialog<T> extends AbstractCaptchaDialo
 
     @Override
     protected void addAdditionalButtons(final JPanel toolbar) {
+        toolbar.add(createRotateLeftButton(), "width 28!");
         toolbar.add(createRotateButton(), "width 28!");
         toolbar.add(createGreyscaleToggle(), "width 28!");
     }
@@ -392,8 +393,33 @@ public abstract class AbstractImageCaptchaDialog<T> extends AbstractCaptchaDialo
 
     /** Creates the button that rotates the captcha image 90 degrees to the right (the keys L/R and left/right arrow rotate too). */
     protected JButton createRotateButton() {
-        /* TODO: find a nicer icon for this button */
-        final JButton ret = new JButton(new Icon() {
+        final JButton ret = createRotateButton(true);
+        ret.setToolTipText(_GUI.T.AbstractImageCaptchaDialog_rotateButton_tooltip());
+        ret.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(final ActionEvent e) {
+                rotate(1);
+            }
+        });
+        return ret;
+    }
+
+    /** Creates the button that rotates the captcha image 90 degrees to the left (the keys L and left arrow rotate too). */
+    protected JButton createRotateLeftButton() {
+        final JButton ret = createRotateButton(false);
+        ret.setToolTipText(_GUI.T.AbstractImageCaptchaDialog_rotateLeftButton_tooltip());
+        ret.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(final ActionEvent e) {
+                rotate(-1);
+            }
+        });
+        return ret;
+    }
+
+    /** Creates a button with the rotate icon, the action and tooltip are up to the caller. */
+    private JButton createRotateButton(final boolean clockwise) {
+        return new JButton(new Icon() {
             @Override
             public void paintIcon(final Component c, final Graphics g, final int x, final int y) {
                 final Graphics2D g2 = (Graphics2D) g.create();
@@ -401,10 +427,15 @@ public abstract class AbstractImageCaptchaDialog<T> extends AbstractCaptchaDialo
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                     g2.setColor(c.getForeground());
                     g2.setStroke(new BasicStroke(1.6f));
+                    /* The counterclockwise icon is the clockwise one mirrored horizontally. */
+                    g2.translate(clockwise ? x : x + getIconWidth(), y);
+                    if (!clockwise) {
+                        g2.scale(-1, 1);
+                    }
                     /* Circle open at the top left, with an arrow head at its end (pointing up) = clockwise. */
-                    g2.drawArc(x + 3, y + 3, 12, 12, 90, -270);
-                    final int px = x + 3;
-                    final int py = y + 9;
+                    g2.drawArc(3, 3, 12, 12, 90, -270);
+                    final int px = 3;
+                    final int py = 9;
                     g2.fillPolygon(new int[] { px - 3, px + 3, px }, new int[] { py + 1, py + 1, py - 4 }, 3);
                 } finally {
                     g2.dispose();
@@ -420,16 +451,11 @@ public abstract class AbstractImageCaptchaDialog<T> extends AbstractCaptchaDialo
             public int getIconHeight() {
                 return 18;
             }
-        });
-        ret.setFocusable(false);
-        ret.setToolTipText(_GUI.T.AbstractImageCaptchaDialog_rotateButton_tooltip());
-        ret.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(final ActionEvent e) {
-                rotate(1);
+        }) {
+            {
+                setFocusable(false);
             }
-        });
-        return ret;
+        };
     }
 
     /**

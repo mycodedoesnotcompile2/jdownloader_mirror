@@ -269,6 +269,13 @@ public class PluginForCaptchaSolverSolverService extends AbstractSolverService i
     protected String getReadyStatusText() {
         final List<Account> validAccounts = getUsableAccounts();
         final Double balance = getBalance();
+        if (isAccountsGloballyDisabledWarning()) {
+            /* The solver is not ready (see isReady()) and the warning button explains why, so "Ready" would contradict it: Show the balance only. */
+            if (balance == null) {
+                return "";
+            }
+            return _GUI.T.CaptchaSolverAccount_balance(AccountInfo.formatCaptchaSolverBalance(balance.doubleValue(), getBalanceCurrency()));
+        }
         if (balance == null) {
             return super.getReadyStatusText();
         }
