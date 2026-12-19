@@ -20,31 +20,30 @@ import org.jdownloader.images.NewTheme;
 
 public class CaptchaType {
     public enum CAPTCHA_TYPE {
-        IMAGE {
+        ALTCHA {
             @Override
             public boolean canHandle(Challenge<?> c) {
-                /* Click captchas are ImageCaptchaChallenges too but have their own captcha types (see below). */
-                return c instanceof ImageCaptchaChallenge && !(c instanceof MultiClickCaptchaChallenge);
+                return c instanceof AltchaChallenge;
             }
 
             @Override
             public String getDisplayName() {
-                return "Image Captcha";
+                return "ALTCHA";
             }
 
             @Override
             public String getDemoUrl() {
-                return null;
+                return "https://altcha.org/";
             }
 
             @Override
             public String getDescription() {
-                return "Simple image-based captcha where you need to solve a visual challenge";
+                return "Open source proof-of-work captcha which usually requires no user interaction but a calculation. 'The privacy-friendly CAPTCHA that stops bots and spam.'";
             }
 
             @Override
             public String getDomain() {
-                return null;
+                return "altcha.org";
             }
 
             @Override
@@ -52,268 +51,30 @@ public class CaptchaType {
                 return true;
             }
         },
-        IMAGE_SINGLE_CLICK_CAPTCHA {
+        CLOUDFLARE_TURNSTILE {
             @Override
             public boolean canHandle(Challenge<?> c) {
-                /* A single click captcha is a click captcha that expects exactly one click. */
-                return c instanceof MultiClickCaptchaChallenge && ((MultiClickCaptchaChallenge) c).isSingleClick();
+                return c instanceof CloudflareTurnstileChallenge;
             }
 
             @Override
             public String getDisplayName() {
-                return "Single Click image Captcha";
+                return "Cloudflare Turnstile";
             }
 
             @Override
             public String getDemoUrl() {
-                return null;
+                return "https://2captcha.com/demo/cloudflare-turnstile";
             }
 
             @Override
             public String getDescription() {
-                return "Simple click-based captcha where you click on a single element";
-            }
-
-            @Override
-            public boolean hasTestChallenges() {
-                return true;
+                return "Cloudflare's Turnstile captcha alternative with improved performance";
             }
 
             @Override
             public String getDomain() {
-                return null;
-            }
-        },
-        IMAGE_MULTI_CLICK_CAPTCHA {
-            @Override
-            public boolean canHandle(Challenge<?> c) {
-                return c instanceof MultiClickCaptchaChallenge && !((MultiClickCaptchaChallenge) c).isSingleClick();
-            }
-
-            @Override
-            public String getDisplayName() {
-                return "Multi Click image Captcha";
-            }
-
-            @Override
-            public String getDemoUrl() {
-                return null;
-            }
-
-            @Override
-            public String getDescription() {
-                return "Advanced click-based captcha requiring multiple clicks on specific elements";
-            }
-
-            @Override
-            public boolean hasTestChallenges() {
-                return true;
-            }
-
-            @Override
-            public String getDomain() {
-                return null;
-            }
-        },
-        RECAPTCHA_V3 {
-            @Override
-            public boolean canHandle(Challenge<?> c) {
-                if (!(c instanceof RecaptchaV2Challenge)) {
-                    return false;
-                }
-                final RecaptchaV2Challenge cl = (RecaptchaV2Challenge) c;
-                return cl.isV3() && !cl.isEnterprise();
-            }
-
-            @Override
-            public String getDisplayName() {
-                return "reCAPTCHA v3";
-            }
-
-            @Override
-            public String getDemoUrl() {
-                return "https://www.google.com/recaptcha/api2/demo";
-            }
-
-            @Override
-            public String getDescription() {
-                return "Google's reCAPTCHA v3 that runs in the background without user interaction";
-            }
-
-            @Override
-            public String getDomain() {
-                return "google.com";
-            }
-
-            @Override
-            public boolean hasTestChallenges() {
-                return true;
-            }
-        },
-        RECAPTCHA_V3_ENTERPRISE {
-            @Override
-            public boolean canHandle(Challenge<?> c) {
-                if (!(c instanceof RecaptchaV2Challenge)) {
-                    return false;
-                }
-                final RecaptchaV2Challenge cl = (RecaptchaV2Challenge) c;
-                return cl.isV3() && cl.isEnterprise();
-            }
-
-            @Override
-            public String getDisplayName() {
-                return "reCAPTCHA v3 Enterprise";
-            }
-
-            @Override
-            public String getDemoUrl() {
-                return "https://www.google.com/recaptcha/api2/demo";
-            }
-
-            @Override
-            public String getDescription() {
-                return "Google's reCAPTCHA v3 Enterprise that runs in the background without user interaction";
-            }
-
-            @Override
-            public String getDomain() {
-                return "google.com";
-            }
-
-            @Override
-            public boolean hasTestChallenges() {
-                return true;
-            }
-        },
-        RECAPTCHA_V2_INVISIBLE {
-            @Override
-            public boolean canHandle(Challenge<?> c) {
-                if (!(c instanceof RecaptchaV2Challenge)) {
-                    return false;
-                }
-                final RecaptchaV2Challenge cl = (RecaptchaV2Challenge) c;
-                if (cl.isInvisible()) {
-                    return true;
-                } else {
-                    return false;
-                }
-            }
-
-            @Override
-            public String getDisplayName() {
-                return "reCAPTCHA v2 Invisible";
-            }
-
-            @Override
-            public String getDemoUrl() {
-                return "https://www.google.com/recaptcha/api2/demo";
-            }
-
-            @Override
-            public String getDescription() {
-                return "Google's invisible reCAPTCHA v2 that runs in the background without user interaction";
-            }
-
-            @Override
-            public String getDomain() {
-                return "google.com";
-            }
-
-            @Override
-            public boolean hasTestChallenges() {
-                return true;
-            }
-        },
-        RECAPTCHA_V2_ENTERPRISE {
-            @Override
-            public boolean canHandle(Challenge<?> c) {
-                if (!(c instanceof RecaptchaV2Challenge)) {
-                    return false;
-                }
-                final RecaptchaV2Challenge cl = (RecaptchaV2Challenge) c;
-                return cl.isEnterprise();
-            }
-
-            @Override
-            public String getDisplayName() {
-                return "reCAPTCHA v2 Enterprise";
-            }
-
-            @Override
-            public String getDemoUrl() {
-                return "https://recaptcha-demo.appspot.com/recaptcha-v2-invisible.php";
-            }
-
-            @Override
-            public String getDescription() {
-                return "Google's enterprise reCAPTCHA v2 with advanced security features";
-            }
-
-            @Override
-            public String getDomain() {
-                return "google.com";
-            }
-
-            @Override
-            public boolean hasTestChallenges() {
-                return true;
-            }
-        },
-        RECAPTCHA_V2 {
-            @Override
-            public boolean canHandle(Challenge<?> c) {
-                return c instanceof RecaptchaV2Challenge;
-            }
-
-            @Override
-            public String getDisplayName() {
-                return "reCAPTCHA v2";
-            }
-
-            @Override
-            public String getDemoUrl() {
-                return "https://www.google.com/recaptcha/api2/demo";
-            }
-
-            @Override
-            public String getDescription() {
-                return "Google's reCAPTCHA v2 with checkbox verification";
-            }
-
-            @Override
-            public String getDomain() {
-                return "google.com";
-            }
-
-            @Override
-            public boolean hasTestChallenges() {
-                return true;
-            }
-        },
-        HCAPTCHA {
-            @Override
-            public boolean canHandle(Challenge<?> c) {
-                return c instanceof HCaptchaChallenge;
-            }
-
-            @Override
-            public String getDisplayName() {
-                return "hCaptcha";
-            }
-
-            @Override
-            public String getDemoUrl() {
-                return "https://hcaptcha.com/?tab=demo";
-            }
-
-            @Override
-            public String getDescription() {
-                return "Privacy-focused alternative to reCAPTCHA with image-based challenges";
-            }
-
-            @Override
-            public String getDomain() {
-                return "hcaptcha.com";
+                return "cloudflare.com";
             }
 
             @Override
@@ -390,64 +151,37 @@ public class CaptchaType {
                 return DomainInfo.getInstance("filecrypt.cc").getFavIcon();
             }
         },
-        POW_CAPTCHA {
+        FRIENDLY_CAPTCHA {
             @Override
             public boolean canHandle(Challenge<?> c) {
-                return c instanceof PowCaptchaChallenge;
+                return false;
             }
 
             @Override
             public String getDisplayName() {
-                return "powCAPTCHA";
+                return "Friendly Captcha";
             }
 
             @Override
             public String getDemoUrl() {
-                return "https://powcaptcha.com/";
+                return "https://friendlycaptcha.com/#demo";
             }
 
             @Override
             public String getDescription() {
-                return "Proof-of-work captcha which requires no user interaction but a calculation.";
+                return "Friendly Captcha 'Truly Invisible CAPTCHA, Privacy-First, Bot Protection'";
             }
 
             @Override
             public String getDomain() {
-                return "powcaptcha.com";
+                return "friendlycaptcha.com";
+            }
+
+            @Override
+            public boolean isJDownloaderSupported() {
+                return false;
             }
         },
-        ALTCHA {
-            @Override
-            public boolean canHandle(Challenge<?> c) {
-                return c instanceof AltchaChallenge;
-            }
-
-            @Override
-            public String getDisplayName() {
-                return "ALTCHA";
-            }
-
-            @Override
-            public String getDemoUrl() {
-                return "https://altcha.org/";
-            }
-
-            @Override
-            public String getDescription() {
-                return "Open source proof-of-work captcha which usually requires no user interaction but a calculation. 'The privacy-friendly CAPTCHA that stops bots and spam.'";
-            }
-
-            @Override
-            public String getDomain() {
-                return "altcha.org";
-            }
-
-            @Override
-            public boolean hasTestChallenges() {
-                return true;
-            }
-        },
-        /* Types that exist but we don't support. */
         GEETEST_V1 {
             @Override
             public boolean canHandle(Challenge<?> c) {
@@ -510,30 +244,62 @@ public class CaptchaType {
                 return false;
             }
         },
-        CLOUDFLARE_TURNSTILE {
+        HCAPTCHA {
             @Override
             public boolean canHandle(Challenge<?> c) {
-                return c instanceof CloudflareTurnstileChallenge;
+                return c instanceof HCaptchaChallenge;
             }
 
             @Override
             public String getDisplayName() {
-                return "Cloudflare Turnstile";
+                return "hCaptcha";
             }
 
             @Override
             public String getDemoUrl() {
-                return "https://2captcha.com/demo/cloudflare-turnstile";
+                return "https://hcaptcha.com/?tab=demo";
             }
 
             @Override
             public String getDescription() {
-                return "Cloudflare's Turnstile captcha alternative with improved performance";
+                return "Privacy-focused alternative to reCAPTCHA with image-based challenges";
             }
 
             @Override
             public String getDomain() {
-                return "cloudflare.com";
+                return "hcaptcha.com";
+            }
+
+            @Override
+            public boolean hasTestChallenges() {
+                return true;
+            }
+        },
+        IMAGE {
+            @Override
+            public boolean canHandle(Challenge<?> c) {
+                /* Click captchas are ImageCaptchaChallenges too but have their own captcha types (see below). */
+                return c instanceof ImageCaptchaChallenge && !(c instanceof MultiClickCaptchaChallenge);
+            }
+
+            @Override
+            public String getDisplayName() {
+                return "Image Captcha";
+            }
+
+            @Override
+            public String getDemoUrl() {
+                return null;
+            }
+
+            @Override
+            public String getDescription() {
+                return "Simple image-based captcha where you need to solve a visual challenge";
+            }
+
+            @Override
+            public String getDomain() {
+                return null;
             }
 
             @Override
@@ -572,35 +338,283 @@ public class CaptchaType {
                 return false;
             }
         },
-        FRIENDLY_CAPTCHA {
+        IMAGE_MULTI_CLICK_CAPTCHA {
             @Override
             public boolean canHandle(Challenge<?> c) {
-                return false;
+                return c instanceof MultiClickCaptchaChallenge && !((MultiClickCaptchaChallenge) c).isSingleClick();
             }
 
             @Override
             public String getDisplayName() {
-                return "Friendly Captcha";
+                return "Multi Click image Captcha";
             }
 
             @Override
             public String getDemoUrl() {
-                return "https://friendlycaptcha.com/#demo";
+                return null;
             }
 
             @Override
             public String getDescription() {
-                return "Friendly Captcha 'Truly Invisible CAPTCHA, Privacy-First, Bot Protection'";
+                return "Advanced click-based captcha requiring multiple clicks on specific elements";
+            }
+
+            @Override
+            public boolean hasTestChallenges() {
+                return true;
             }
 
             @Override
             public String getDomain() {
-                return "friendlycaptcha.com";
+                return null;
+            }
+        },
+        POW_CAPTCHA {
+            @Override
+            public boolean canHandle(Challenge<?> c) {
+                return c instanceof PowCaptchaChallenge;
             }
 
             @Override
-            public boolean isJDownloaderSupported() {
-                return false;
+            public String getDisplayName() {
+                return "powCAPTCHA";
+            }
+
+            @Override
+            public String getDemoUrl() {
+                return "https://powcaptcha.com/";
+            }
+
+            @Override
+            public String getDescription() {
+                return "Proof-of-work captcha which requires no user interaction but a calculation.";
+            }
+
+            @Override
+            public String getDomain() {
+                return "powcaptcha.com";
+            }
+        },
+        RECAPTCHA_V2 {
+            @Override
+            public boolean canHandle(Challenge<?> c) {
+                return c instanceof RecaptchaV2Challenge;
+            }
+
+            @Override
+            public int getMatchPriority() {
+                return 3;
+            }
+
+            @Override
+            public String getDisplayName() {
+                return "reCAPTCHA v2";
+            }
+
+            @Override
+            public String getDemoUrl() {
+                return "https://www.google.com/recaptcha/api2/demo";
+            }
+
+            @Override
+            public String getDescription() {
+                return "Google's reCAPTCHA v2 with checkbox verification";
+            }
+
+            @Override
+            public String getDomain() {
+                return "google.com";
+            }
+
+            @Override
+            public boolean hasTestChallenges() {
+                return true;
+            }
+        },
+        RECAPTCHA_V2_ENTERPRISE {
+            @Override
+            public boolean canHandle(Challenge<?> c) {
+                if (!(c instanceof RecaptchaV2Challenge)) {
+                    return false;
+                }
+                final RecaptchaV2Challenge cl = (RecaptchaV2Challenge) c;
+                return cl.isEnterprise();
+            }
+
+            @Override
+            public int getMatchPriority() {
+                return 2;
+            }
+
+            @Override
+            public String getDisplayName() {
+                return "reCAPTCHA v2 Enterprise";
+            }
+
+            @Override
+            public String getDemoUrl() {
+                return "https://recaptcha-demo.appspot.com/recaptcha-v2-invisible.php";
+            }
+
+            @Override
+            public String getDescription() {
+                return "Google's enterprise reCAPTCHA v2 with advanced security features";
+            }
+
+            @Override
+            public String getDomain() {
+                return "google.com";
+            }
+
+            @Override
+            public boolean hasTestChallenges() {
+                return true;
+            }
+        },
+        RECAPTCHA_V2_INVISIBLE {
+            @Override
+            public boolean canHandle(Challenge<?> c) {
+                if (!(c instanceof RecaptchaV2Challenge)) {
+                    return false;
+                }
+                final RecaptchaV2Challenge cl = (RecaptchaV2Challenge) c;
+                if (cl.isInvisible()) {
+                    return true;
+                } else {
+                    return false;
+                }
+            }
+
+            @Override
+            public int getMatchPriority() {
+                return 1;
+            }
+
+            @Override
+            public String getDisplayName() {
+                return "reCAPTCHA v2 Invisible";
+            }
+
+            @Override
+            public String getDemoUrl() {
+                return "https://www.google.com/recaptcha/api2/demo";
+            }
+
+            @Override
+            public String getDescription() {
+                return "Google's invisible reCAPTCHA v2 that runs in the background without user interaction";
+            }
+
+            @Override
+            public String getDomain() {
+                return "google.com";
+            }
+
+            @Override
+            public boolean hasTestChallenges() {
+                return true;
+            }
+        },
+        RECAPTCHA_V3 {
+            @Override
+            public boolean canHandle(Challenge<?> c) {
+                if (!(c instanceof RecaptchaV2Challenge)) {
+                    return false;
+                }
+                final RecaptchaV2Challenge cl = (RecaptchaV2Challenge) c;
+                return cl.isV3() && !cl.isEnterprise();
+            }
+
+            @Override
+            public String getDisplayName() {
+                return "reCAPTCHA v3";
+            }
+
+            @Override
+            public String getDemoUrl() {
+                return "https://www.google.com/recaptcha/api2/demo";
+            }
+
+            @Override
+            public String getDescription() {
+                return "Google's reCAPTCHA v3 that runs in the background without user interaction";
+            }
+
+            @Override
+            public String getDomain() {
+                return "google.com";
+            }
+
+            @Override
+            public boolean hasTestChallenges() {
+                return true;
+            }
+        },
+        RECAPTCHA_V3_ENTERPRISE {
+            @Override
+            public boolean canHandle(Challenge<?> c) {
+                if (!(c instanceof RecaptchaV2Challenge)) {
+                    return false;
+                }
+                final RecaptchaV2Challenge cl = (RecaptchaV2Challenge) c;
+                return cl.isV3() && cl.isEnterprise();
+            }
+
+            @Override
+            public String getDisplayName() {
+                return "reCAPTCHA v3 Enterprise";
+            }
+
+            @Override
+            public String getDemoUrl() {
+                return "https://www.google.com/recaptcha/api2/demo";
+            }
+
+            @Override
+            public String getDescription() {
+                return "Google's reCAPTCHA v3 Enterprise that runs in the background without user interaction";
+            }
+
+            @Override
+            public String getDomain() {
+                return "google.com";
+            }
+
+            @Override
+            public boolean hasTestChallenges() {
+                return true;
+            }
+        },
+        IMAGE_SINGLE_CLICK_CAPTCHA {
+            @Override
+            public boolean canHandle(Challenge<?> c) {
+                /* A single click captcha is a click captcha that expects exactly one click. */
+                return c instanceof MultiClickCaptchaChallenge && ((MultiClickCaptchaChallenge) c).isSingleClick();
+            }
+
+            @Override
+            public String getDisplayName() {
+                return "Single Click image Captcha";
+            }
+
+            @Override
+            public String getDemoUrl() {
+                return null;
+            }
+
+            @Override
+            public String getDescription() {
+                return "Simple click-based captcha where you click on a single element";
+            }
+
+            @Override
+            public boolean hasTestChallenges() {
+                return true;
+            }
+
+            @Override
+            public String getDomain() {
+                return null;
             }
         };
 
@@ -675,6 +689,15 @@ public class CaptchaType {
         }
 
         /**
+         * Priority when matching a challenge (see {@link #getCaptchaTypeForChallenge(Challenge)}): the type with the lowest value wins if
+         * several types can handle the same challenge. Only needed for generic types which are a fallback for more specific ones. A new
+         * type does not need to override this, it is always considered.
+         */
+        public int getMatchPriority() {
+            return 0;
+        }
+
+        /**
          * Retrieves the captcha type that can handle the given challenge.
          *
          * @param c
@@ -685,12 +708,13 @@ public class CaptchaType {
             if (c == null) {
                 return null;
             }
-            for (CAPTCHA_TYPE type : CAPTCHA_TYPE.values()) {
-                if (type.canHandle(c)) {
-                    return type;
+            CAPTCHA_TYPE ret = null;
+            for (final CAPTCHA_TYPE type : CAPTCHA_TYPE.values()) {
+                if (type.canHandle(c) && (ret == null || type.getMatchPriority() < ret.getMatchPriority())) {
+                    ret = type;
                 }
             }
-            return null;
+            return ret;
         }
     }
 

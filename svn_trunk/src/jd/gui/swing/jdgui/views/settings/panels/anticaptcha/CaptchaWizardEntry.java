@@ -6,7 +6,7 @@ import jd.plugins.CaptchaType.CAPTCHA_TYPE;
 
 /**
  * One row of the domain table of the {@link CaptchaWizardDialog}: a domain together with the captcha type the user needs to solve there.
- * Identity is (domain, captcha type); the enabled state and the request type are no part of it.
+ * The captcha type is null if the plugin does not know it, the user chooses it in the table (that creates a new entry). Identity is (domain, captcha type); the enabled state and the request type are no part of it.
  */
 public class CaptchaWizardEntry {
     private static final String SEPARATOR = "|";
@@ -27,8 +27,13 @@ public class CaptchaWizardEntry {
         return domain;
     }
 
+    /** @return null if the captcha type is not known (yet) */
     public CAPTCHA_TYPE getCaptchaType() {
         return captchaType;
+    }
+
+    public boolean hasCaptchaType() {
+        return captchaType != null;
     }
 
     public CaptchaRequestType getRequestType() {
@@ -45,12 +50,12 @@ public class CaptchaWizardEntry {
 
     /** A key which identifies the entry (domain and captcha type), independent of the upper/lower case of the domain. */
     public String getKey() {
-        return domain.toLowerCase() + SEPARATOR + captchaType.name();
+        return domain.toLowerCase() + SEPARATOR + (captchaType == null ? "" : captchaType.name());
     }
 
     @Override
     public int hashCode() {
-        return domain.toLowerCase().hashCode() * 31 + captchaType.hashCode();
+        return domain.toLowerCase().hashCode() * 31 + (captchaType == null ? 0 : captchaType.hashCode());
     }
 
     @Override

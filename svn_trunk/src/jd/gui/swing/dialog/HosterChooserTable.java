@@ -22,7 +22,11 @@ public class HosterChooserTable extends BasicJDTable<LazyHostPlugin> {
     private LazyHostPlugin defaultPlugin;
 
     public HosterChooserTable(List<LazyHostPlugin> plugins) {
-        super(new HosterChooserTableModel(plugins));
+        this(new HosterChooserTableModel(plugins));
+    }
+
+    public HosterChooserTable(HosterChooserTableModel model) {
+        super(model);
         this.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         getSelectionModel().addListSelectionListener(this);
         refresh(null);

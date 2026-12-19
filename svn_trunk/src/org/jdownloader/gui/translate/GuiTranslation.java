@@ -7958,28 +7958,28 @@ public interface GuiTranslation extends TranslateInterface {
     @Default(lngs = { "en" }, values = { "Finish" })
     String CaptchaWizard_finish();
 
-    @Default(lngs = { "en" }, values = { "The order of your usable built-in solvers is wrong: JAntiCaptcha should come first, then dialog in JDownloader, dialog in browser and MyJDownloader." })
+    @Default(lngs = { "en" }, values = { "The order of your usable built-in solvers is not optimal: JAntiCaptcha should come first, then dialog in JDownloader, dialog in browser and MyJDownloader." })
     String CaptchaWizard_precheck_orderWrong();
 
     @Default(lngs = { "en" }, values = { "The order of your usable built-in solvers is correct." })
     String CaptchaWizard_precheck_orderOk();
 
-    @Default(lngs = { "en" }, values = { "Fix the order of the built-in solvers" })
+    @Default(lngs = { "en" }, values = { "Optimize the order of the built-in solvers" })
     String CaptchaWizard_precheck_fixOrder();
 
-    @Default(lngs = { "en" }, values = { "Update captcha sort order" })
+    @Default(lngs = { "en" }, values = { "Update captcha sort order (your choice in step 1: manual and automatic captcha solving)" })
     String CaptchaWizard_finish_sortOrder();
 
-    @Default(lngs = { "en" }, values = { "Update captcha sort order (manual first)" })
+    @Default(lngs = { "en" }, values = { "Update captcha sort order (your choice in step 1: manual captcha solving only)" })
     String CaptchaWizard_finish_sortOrderManual();
 
-    @Default(lngs = { "en" }, values = { "Update captcha sort order (automatic first)" })
+    @Default(lngs = { "en" }, values = { "Update captcha sort order (your choice in step 1: automatic captcha solving via paid external captcha solver)" })
     String CaptchaWizard_finish_sortOrderAutomatic();
 
     @Default(lngs = { "en" }, values = { "Sorts all usable solvers by your preference from step 1." })
     String CaptchaWizard_finish_sortOrderInfo();
 
-    @Default(lngs = { "en" }, values = { "Opens a table to compare solvers and find a combination that covers all your captcha types. The solvers listed above are highlighted as a suggestion, the choice is yours." })
+    @Default(lngs = { "en" }, values = { "Opens a table to compare solvers and find a combination that covers all your captcha types.\r\nThe solvers listed above are highlighted as a suggestion, the choice is yours." })
     String CaptchaWizard_finish_openComparisonInfo();
 
     @Default(lngs = { "en" }, values = { "Open captcha comparison table" })
@@ -8167,6 +8167,15 @@ public interface GuiTranslation extends TranslateInterface {
 
     @Default(lngs = { "en" }, values = { "Add" })
     String CaptchaWizard_step2_add();
+
+    @Default(lngs = { "en" }, values = { "Choose a captcha type for at least one selected entry. Entries without a captcha type are dropped when you continue." })
+    String CaptchaWizard_step2_chooseType();
+
+    @Default(lngs = { "en" }, values = { "Choose captcha type..." })
+    String CaptchaWizard_column_captchaType_choose();
+
+    @Default(lngs = { "en" }, values = { "None or unknown" })
+    String CaptchaWizard_expectedTypes_noneOrUnknown();
 
     @Default(lngs = { "en" }, values = { "Enabled" })
     String CaptchaWizard_column_enabled();

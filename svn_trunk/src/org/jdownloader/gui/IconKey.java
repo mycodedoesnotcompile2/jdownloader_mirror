@@ -122,6 +122,7 @@ public class IconKey {
     public static final String ICON_TEST                        = "test";
     public static final String ICON_FALSE_ORANGE                = "false-orange";
     public static final String ICON_LIST                        = "list";
+    public static final String ICON_STATISTIC                   = "statistic";
     public static final String ICON_RIGHT                       = "right";
     public static final String ICON_LOAD                        = "load";
     public static final String ICON_BITCOIN                     = "bitcoin";

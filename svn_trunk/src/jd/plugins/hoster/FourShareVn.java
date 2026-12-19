@@ -18,6 +18,7 @@ package jd.plugins.hoster;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import org.appwork.storage.JSonMapperException;
 import org.appwork.storage.TypeRef;
@@ -50,7 +51,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54262 $", interfaceVersion = 2, names = { "4share.vn" }, urls = { "https?://(?:www\\.)?(?:up\\.)?4share\\.vn/f/([a-z0-9]{16,})" })
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 2, names = { "4share.vn" }, urls = { "https?://(?:www\\.)?(?:up\\.)?4share\\.vn/f/([a-z0-9]{16,})" })
 public class FourShareVn extends PluginForHost {
     public FourShareVn(PluginWrapper wrapper) {
         super(wrapper);
@@ -62,8 +63,8 @@ public class FourShareVn extends PluginForHost {
         final Browser br = super.createNewBrowserInstance();
         br.setFollowRedirects(true);
         /* 2024-06-26: Website is very slow */
-        br.setReadTimeout(2 * 60 * 1000);
-        br.setConnectTimeout(2 * 60 * 1000);
+        br.setReadTimeout((int) TimeUnit.MINUTES.toMillis(2));
+        br.setConnectTimeout((int) TimeUnit.MINUTES.toMillis(2));
         return br;
     }
 
@@ -517,7 +518,7 @@ public class FourShareVn extends PluginForHost {
             }
             if (msg.matches("(?i).*Please input valid access token.*")) {
                 /* Invalid access token */
-                throw new AccountUnavailableException(msg, 1 * 60 * 1000l);
+                throw new AccountUnavailableException(msg, TimeUnit.MINUTES.toMillis(1));
             } else if (msg.matches("(?i).*Not valid file_id.*")) {
                 /* File offline */
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, msg);
@@ -535,25 +536,17 @@ public class FourShareVn extends PluginForHost {
             if (link != null) {
                 throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, errortext);
             } else {
-                throw new AccountUnavailableException(errortext, 1 * 60 * 1000l);
+                throw new AccountUnavailableException(errortext, TimeUnit.MINUTES.toMillis(1));
             }
         }
     }
 
     private void handleErrorsWebsite(final Browser br) throws PluginException {
         if (this.br.containsHTML("(?i)File này tạm dừng Download do yêu cầu của Người upload|Thông báo với Administrator\\!")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown server error", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown server error", TimeUnit.MINUTES.toMillis(30));
         } else if (br.containsHTML("chứa file này đang bảo dưỡng")) {
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server is under maintenance!");
         }
-    }
-
-    @Override
-    public void reset() {
-    }
-
-    @Override
-    public void resetDownloadlink(final DownloadLink link) {
     }
 
     @Override
@@ -563,11 +556,5 @@ public class FourShareVn extends PluginForHost {
         } else {
             return true;
         }
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        // recaptcha
-        return false;
     }
 }

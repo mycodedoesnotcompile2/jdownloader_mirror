@@ -328,6 +328,14 @@ Applies to the Captcha Wizard (`CaptchaWizardDialog` and its tables) and everyth
 - **Exception, the automatic sort order of the solver order table** (`CaptchaWizardDialog#applySortOrder`): among the usable solvers JAntiCaptcha is always at the very top, and the manual solvers always come in the order dialog in JDownloader (`JD_LOCAL_DIALOG`), dialog in the browser (`JD_LOCAL_BROWSER`), MyJDownloader (`JD_REMOTE_MYJD`), whatever preference the user chose. The preference only decides where the manual solvers as a block are placed relative to the external solvers.
 - **Exception, the order in which the solvers are started while solving a captcha** (default order, order for login captchas, see `ChallengeResponseController#getDefaultOrderRank` and `#getLoginCaptchaOrderRank`): JAntiCaptcha stays **first**. It usually needs far less than a second and may solve some very old simple captchas completely automatically, so it is worth trying first. This does not make it more important than the other solvers, it is only cheap to try.
 
+## Hoster Selection Lists: Exclude Internal Plugins
+
+Every dialog or list in which the user chooses a hoster (add account, buy account, account usage rules, captcha wizard, ...) must not offer plugins with `LazyPlugin.FEATURE.INTERNAL` (e.g. the offline plugin). They are no real hosters. Check it with `lazyHostPlugin.hasFeature(LazyPlugin.FEATURE.INTERNAL)`.
+
+- `HosterChooserTableModel` (shared by the add account dialog and the captcha wizard) filters them itself, as do `BuyAction`, `NewRuleAction` and the captcha wizard (`CaptchaWizardDialog#getAddableDomains`).
+- Further exclusions depend on the purpose (multihosters, captcha solvers, plugins without account support), see `NewRuleAction` for the complete list of an account related dialog.
+- Not a selection for adding something: lists which only show existing plugin settings (`PluginSettingsPanel`) may still contain internal plugins.
+
 ## Base64 Decoding
 
 Use the AppWorkUtils class `org.appwork.utils.encoding.Base64` for all Base64 handling, not `java.util.Base64`.

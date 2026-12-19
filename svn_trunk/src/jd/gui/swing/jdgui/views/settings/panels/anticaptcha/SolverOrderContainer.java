@@ -155,7 +155,7 @@ public class SolverOrderContainer extends org.appwork.swing.MigPanel implements 
         });
         statisticsButton = new JButton(new AppAction() {
             {
-                setIconKey(IconKey.ICON_LIST);
+                setIconKey(IconKey.ICON_STATISTIC);
                 setName(_GUI.T.SolverOrderContainer_viewStatistics());
                 setTooltipText(_GUI.T.SolverOrderContainer_viewStatistics_tooltip());
             }
@@ -177,27 +177,25 @@ public class SolverOrderContainer extends org.appwork.swing.MigPanel implements 
             }
         });
         /*
-         * Button row below the table, left aligned: the captcha wizard (only if the debug panel is available) comes first, then the timing button.
+         * Button row below the table, left aligned: the captcha wizard comes first, then the timing button.
          */
         final MigPanel buttonRow = new MigPanel("ins 0", "[][][]", "[]");
         SwingUtils.setOpaque(buttonRow, false);
-        if (CaptchaConfigPanel.isDebugPanelAvailable()) {
-            final JButton wizardButton = new JButton(new AppAction() {
-                {
-                    setIconKey(IconKey.ICON_WIZARD);
-                    setName(_GUI.T.CaptchaWizard_button());
-                    setTooltipText(_GUI.T.CaptchaWizard_button_tooltip());
-                }
+        final JButton wizardButton = new JButton(new AppAction() {
+            {
+                setIconKey(IconKey.ICON_WIZARD);
+                setName(_GUI.T.CaptchaWizard_button());
+                setTooltipText(_GUI.T.CaptchaWizard_button_tooltip());
+            }
 
-                @Override
-                public void actionPerformed(final ActionEvent e) {
-                    CaptchaWizardDialog.showWizard();
-                    /* The wizard may have changed the solver order: show it in the table. */
-                    ((SolverOrderTableModel) solverOrder.getModel()).reloadOrder();
-                }
-            });
-            buttonRow.add(wizardButton);
-        }
+            @Override
+            public void actionPerformed(final ActionEvent e) {
+                CaptchaWizardDialog.showWizard();
+                /* The wizard may have changed the solver order: show it in the table. */
+                ((SolverOrderTableModel) solverOrder.getModel()).reloadOrder();
+            }
+        });
+        buttonRow.add(wizardButton);
         buttonRow.add(timingButton);
         buttonRow.add(statisticsButton);
         add(buttonRow, "gaptop 6, alignx left, growx 0, wrap");

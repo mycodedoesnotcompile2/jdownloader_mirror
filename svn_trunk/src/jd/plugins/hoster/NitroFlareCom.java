@@ -24,6 +24,7 @@ import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import org.appwork.exceptions.WTFException;
@@ -62,7 +63,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 
-@HostPlugin(revision = "$Revision: 54163 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = {}, urls = {})
 public class NitroFlareCom extends PluginForHost {
     /* Documentation | docs: https://nitroflare.com/member?s=api */
     /* Don't touch the following! */
@@ -451,7 +452,7 @@ public class NitroFlareCom extends PluginForHost {
                     /* This should never happen */
                     throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown API error in free download step 1");
                 }
-                long wait = Long.parseLong(waittime) * 1000l;
+                long wait = TimeUnit.SECONDS.toMillis(Long.parseLong(waittime));
                 final CaptchaHelperHostPluginRecaptchaV2 rc2 = new CaptchaHelperHostPluginRecaptchaV2(this, br, reCaptchaKey);
                 final int reCaptchaV2Timeout = rc2.getSolutionTimeout();
                 final long timestampBeforeCaptchaSolving = System.currentTimeMillis();
@@ -536,7 +537,7 @@ public class NitroFlareCom extends PluginForHost {
                                 wait = Long.parseLong(waitSecsStr) - passedTime;
                             }
                             if (wait > 0) {
-                                sleep(wait * 1000l, link);
+                                sleep(TimeUnit.SECONDS.toMillis(wait), link);
                             }
                         }
                         query.add("captcha", Encoding.urlEncode(captchaCode));
@@ -547,7 +548,7 @@ public class NitroFlareCom extends PluginForHost {
                         long waitMillis = 60;
                         if (waitSecsStr != null) {
                             logger.info("Found pre-download-waittime seconds: " + waitSecsStr);
-                            waitMillis = Long.parseLong(waitSecsStr) * 1000l;
+                            waitMillis = TimeUnit.SECONDS.toMillis(Long.parseLong(waitSecsStr));
                         } else {
                             logger.warning("Failed to parse pre-download-waittime from html");
                         }
@@ -684,16 +685,16 @@ public class NitroFlareCom extends PluginForHost {
                  * This should be a rare error. </br>
                  * 2024-02-21: This may still happen sometimes for unknown reasons
                  */
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "You don't have an entry ticket. Please refresh the page to get a new one.", 2 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "You don't have an entry ticket. Please refresh the page to get a new one.", TimeUnit.MINUTES.toMillis(2));
             } else if (br.containsHTML("File doesn't exist")) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             }
         }
         if (StringUtils.startsWithCaseInsensitive(br.getRequest().getHtmlCode(), "To continue this download please")) {
-            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "To continue this download please purchase premium or turn off your VPN.", 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "To continue this download please purchase premium or turn off your VPN.", TimeUnit.HOURS.toMillis(1));
         } else if (StringUtils.startsWithCaseInsensitive(br.getRequest().getHtmlCode(), "You can't use free download with a VPN")) {
             /* You can't use free download with a VPN / proxy turned on. Please turn it off and try again. */
-            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "You can't use free download with a VPN / proxy turned on. Please turn it off and try again", 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "You can't use free download with a VPN / proxy turned on. Please turn it off and try again", TimeUnit.HOURS.toMillis(1));
         } else if (br.containsHTML("This file is available with premium key only|This file is available with Premium only")) {
             throwPremiumRequiredException(this.getDownloadLink());
         } else if (br.containsHTML("Free downloading is not possible")) {
@@ -701,17 +702,17 @@ public class NitroFlareCom extends PluginForHost {
             final String waitminutesStr = br.getRegex("You have to wait (\\d+) minutes to download").getMatch(0);
             if (waitminutesStr != null) {
                 final int waitminutes = Integer.parseInt(waitminutesStr);
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, waitminutes * 60 * 1001l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(waitminutes));
             } else if (PluginJsonConfig.get(NitroflareConfig.class).isAllowMultipleFreeDownloads()) {
                 /* Wait shorter amount of time if user allows multiple free downloads according to plugin config. */
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, 20 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(20));
             } else {
                 throw new PluginException(LinkStatus.ERROR_IP_BLOCKED);
             }
         } else if (StringUtils.startsWithCaseInsensitive(br.getRequest().getHtmlCode(), "﻿Free download is currently unavailable due to overloading in the server")) {
-            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Free download Overloaded, will try again later", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Free download Overloaded, will try again later", TimeUnit.MINUTES.toMillis(5));
         } else if (br.containsHTML(">\\s*Your ip (has|is) been blocked, if you think it is mistake contact us")) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Your ip is blocked", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Your ip is blocked", TimeUnit.MINUTES.toMillis(30));
         }
         if (isLastResort) {
             final int htmllength = br.getRequest().getHtmlCode().length();
@@ -913,7 +914,7 @@ public class NitroFlareCom extends PluginForHost {
                 if (!StringUtils.isEmpty(tmpsec)) {
                     seconds = Integer.parseInt(tmpsec);
                 }
-                final long waittime = ((years * 86400000 * 365) + (days * 86400000) + (hours * 3600000) + (minutes * 60000) + (seconds * 1000));
+                final long waittime = TimeUnit.DAYS.toMillis(years * 365 + days) + TimeUnit.HOURS.toMillis(hours) + TimeUnit.MINUTES.toMillis(minutes) + TimeUnit.SECONDS.toMillis(seconds);
                 ai.setValidUntil(System.currentTimeMillis() + waittime);
             }
             account.setAccountInfo(ai);
@@ -1011,7 +1012,7 @@ public class NitroFlareCom extends PluginForHost {
             if (!solveCaptcha) {
                 /* Captcha has been tried before and something went wrong... */
                 API_AUTO_DISABLED.set(true);
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Auto retry without API", 15 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Auto retry without API", TimeUnit.SECONDS.toMillis(15));
             }
             final Request previousRequest = br.getRequest().cloneRequest();
             final String captchaResponse;
@@ -1038,9 +1039,9 @@ public class NitroFlareCom extends PluginForHost {
         default:
             /* Handle unknown errors */
             if (link == null) {
-                throw new AccountUnavailableException("API error: " + msg, 5 * 60 * 1000l);
+                throw new AccountUnavailableException("API error: " + msg, TimeUnit.MINUTES.toMillis(5));
             } else {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "API error: " + msg, 5 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "API error: " + msg, TimeUnit.MINUTES.toMillis(5));
             }
         }
         return entries;
@@ -1173,7 +1174,7 @@ public class NitroFlareCom extends PluginForHost {
             // I don't see why this would happening logs contain no proxy!
             throw new PluginException(LinkStatus.ERROR_FATAL, err1);
         } else if (account != null && br.getHttpConnection() != null && (br.getRequest().getHtmlCode().equals("Your premium has reached the maximum volume for today") || br.containsHTML("<p id=\"error\"[^>]+>\\s*Your premium has reached the maximum volume for today|>\\s*This download exceeds the daily download limit"))) {
-            throw new AccountUnavailableException("Daily downloadlimit reached", 5 * 60 * 1000l);
+            throw new AccountUnavailableException("Daily downloadlimit reached", TimeUnit.MINUTES.toMillis(5));
         } else if (br.containsHTML(">\\s*This download exceeds the daily download limit\\. You can purchase")) {
             // not enough traffic to download THIS file, doesn't mean zero traffic left.
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "You do not have enough traffic left to start this download.");
@@ -1182,7 +1183,7 @@ public class NitroFlareCom extends PluginForHost {
             if (br.getHttpConnection().getResponseCode() == 404) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
             } else if (br.containsHTML("ERROR: link expired. Please unlock the file again")) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'link expired'", 2 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 'link expired'", TimeUnit.MINUTES.toMillis(2));
             } else {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
@@ -1231,11 +1232,6 @@ public class NitroFlareCom extends PluginForHost {
         } else {
             return false;
         }
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        return false;
     }
 
     @Override

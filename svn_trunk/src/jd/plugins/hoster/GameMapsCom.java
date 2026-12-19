@@ -34,7 +34,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 49212 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 2, names = {}, urls = {})
 public class GameMapsCom extends PluginForHost {
     private String         dllink            = null;
     private final String   cacheLinkProperty = "cacheLink";
@@ -89,16 +89,6 @@ public class GameMapsCom extends PluginForHost {
     @Override
     public String getAGBLink() {
         return "https://www.gamemaps.com/terms-of-use";
-    }
-
-    @Override
-    public boolean hasCaptcha(DownloadLink link, jd.plugins.Account acc) {
-        return false;
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        return false;
     }
 
     @Override
@@ -187,13 +177,5 @@ public class GameMapsCom extends PluginForHost {
             }
         }
         return dllink;
-    }
-
-    @Override
-    public void reset() {
-    }
-
-    @Override
-    public void resetDownloadlink(DownloadLink link) {
     }
 }

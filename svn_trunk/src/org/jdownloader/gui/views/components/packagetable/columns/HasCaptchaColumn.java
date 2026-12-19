@@ -2,7 +2,7 @@ package org.jdownloader.gui.views.components.packagetable.columns;
 
 import java.awt.Component;
 import java.util.ArrayList;
-import java.util.EnumSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 
@@ -149,12 +149,12 @@ public class HasCaptchaColumn extends ExtIconColumn<AbstractNode> {
      * {@link PluginForHost#expectCaptchaTypes(DownloadLink, Account)}. Also used by {@link ExpectedCaptchaTypeColumn}.<br>
      * TODO: Check which account is really used for the download instead of letting the last usable account win.
      *
-     * @return A new Set, empty if no captcha is expected or the plugin is unknown.
+     * @return A Set which must not be modified, empty if no captcha is expected or the plugin is unknown.
      */
     public static Set<CAPTCHA_TYPE> getExpectedCaptchaTypes(final DownloadLink dlink) {
         final PluginForHost plg = dlink.getDefaultPlugin();
         if (plg == null) {
-            return EnumSet.noneOf(CAPTCHA_TYPE.class);
+            return Collections.emptySet();
         }
         Set<CAPTCHA_TYPE> types = plg.expectCaptchaTypes(dlink, null);
         if (!types.isEmpty()) {

@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import javax.script.ScriptEngine;
@@ -53,7 +54,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.SiteType.SiteTemplate;
 import jd.utils.locale.JDL;
 
-@HostPlugin(revision = "$Revision: 52239 $", interfaceVersion = 2, names = { "hulkshare.com" }, urls = { "https?://(www\\.)?(hulksharedecrypted\\.com/playlistsong/\\d+|(((hulkshare\\.com|hu\\.lk)/dl/|hulksharedecrypted\\.com/)|old\\.hulkshare\\.com/dl/)[a-z0-9]{12})" })
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 2, names = { "hulkshare.com" }, urls = { "https?://(www\\.)?(hulksharedecrypted\\.com/playlistsong/\\d+|(((hulkshare\\.com|hu\\.lk)/dl/|hulksharedecrypted\\.com/)|old\\.hulkshare\\.com/dl/)[a-z0-9]{12})" })
 public class HulkShareCom extends PluginForHost {
     private String              BRBEFORE            = "";
     private static final String PASSWORDTEXT        = "(<br><b>Password:</b> <input|<br><b>Passwort:</b> <input)";
@@ -235,7 +236,7 @@ public class HulkShareCom extends PluginForHost {
             if (tmpsec != null) {
                 seconds = Integer.parseInt(tmpsec);
             }
-            int waittime = ((3600 * hours) + (60 * minutes) + seconds + 1) * 1000;
+            int waittime = (int) (TimeUnit.HOURS.toMillis(hours) + TimeUnit.MINUTES.toMillis(minutes) + TimeUnit.SECONDS.toMillis(seconds + 1));
             if (waittime != 0) {
                 logger.info("Detected waittime #1, waiting " + waittime + " milliseconds");
                 // Not enough waittime to reconnect->Wait and try again
@@ -255,7 +256,7 @@ public class HulkShareCom extends PluginForHost {
             String tmpsec = new Regex(BRBEFORE, "\\s+(\\d+)\\s+seconds?").getMatch(0);
             String tmpdays = new Regex(BRBEFORE, "\\s+(\\d+)\\s+days?").getMatch(0);
             if (tmphrs == null && tmpmin == null && tmpsec == null && tmpdays == null) {
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, null, 60 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, null, TimeUnit.HOURS.toMillis(1));
             } else {
                 int minutes = 0, seconds = 0, hours = 0, days = 0;
                 if (tmphrs != null) {
@@ -270,7 +271,7 @@ public class HulkShareCom extends PluginForHost {
                 if (tmpdays != null) {
                     days = Integer.parseInt(tmpdays);
                 }
-                int waittime = ((days * 24 * 3600) + (3600 * hours) + (60 * minutes) + seconds + 1) * 1000;
+                int waittime = (int) (TimeUnit.DAYS.toMillis(days) + TimeUnit.HOURS.toMillis(hours) + TimeUnit.MINUTES.toMillis(minutes) + TimeUnit.SECONDS.toMillis(seconds + 1));
                 logger.info("Detected waittime #2, waiting " + waittime + "milliseconds");
                 // Not enough waittime to reconnect->Wait and try again
                 if (waittime < 120000) {
@@ -281,10 +282,10 @@ public class HulkShareCom extends PluginForHost {
             }
         }
         if (BRBEFORE.contains("You're using all download slots for IP")) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, null, 10 * 60 * 1001l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, null, TimeUnit.MINUTES.toMillis(10));
         }
         if (BRBEFORE.contains("Error happened when generating Download Link")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error!", 10 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error!", TimeUnit.MINUTES.toMillis(10));
         }
         // Errorhandling for only-premium links
         if (new Regex(BRBEFORE, "( can download files up to |Upgrade your account to download bigger files|>Upgrade your account to download larger files|>The file You requested  reached max downloads limit for Free Users|Please Buy Premium To download this file<|This file reached max downloads limit)").matches()) {
@@ -313,7 +314,7 @@ public class HulkShareCom extends PluginForHost {
             }
         }
         if (BRBEFORE.contains(MAINTENANCE)) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, JDL.L("plugins.hoster.xfilesharingprobasic.undermaintenance", MAINTENANCEUSERTEXT), 2 * 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, JDL.L("plugins.hoster.xfilesharingprobasic.undermaintenance", MAINTENANCEUSERTEXT), TimeUnit.HOURS.toMillis(2));
         }
     }
 
@@ -451,7 +452,7 @@ public class HulkShareCom extends PluginForHost {
             checkServerErrors();
             /** Downloadlink just redirects into nowhere */
             if (br.getURL().contains("hulkshare.com/dl/") || br.containsHTML("(Uploaded Now|<b>Size:</b> 0 b<br)")) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error: bad downloadlink!", 30 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error: bad downloadlink!", TimeUnit.MINUTES.toMillis(30));
             }
             if (br.containsHTML(">\\s*This is a private file\\.")) {
                 throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
@@ -725,11 +726,6 @@ public class HulkShareCom extends PluginForHost {
     }
 
     @Override
-    public boolean hasAutoCaptcha() {
-        return false;
-    }
-
-    @Override
     public boolean hasCaptcha(DownloadLink link, jd.plugins.Account acc) {
         if (acc != null && AccountType.PREMIUM.equals(acc.getType())) {
             return false;
@@ -784,14 +780,6 @@ public class HulkShareCom extends PluginForHost {
         }
     }
 
-    @Override
-    public void reset() {
-    }
-
-    @Override
-    public void resetDownloadlink(DownloadLink link) {
-    }
-
     private void waitTime(long timeBefore, DownloadLink downloadLink) throws PluginException {
         int passedTime = (int) ((System.currentTimeMillis() - timeBefore) / 1000) - 1;
         // Ticket Time
@@ -804,7 +792,7 @@ public class HulkShareCom extends PluginForHost {
             tt -= passedTime;
             logger.info("Waittime detected, waiting " + ttt + " - " + passedTime + " seconds from now on...");
             if (tt > 0) {
-                sleep(tt * 1001l, downloadLink);
+                sleep(TimeUnit.SECONDS.toMillis(tt), downloadLink);
             }
         }
     }

@@ -17,6 +17,7 @@ package jd.plugins.hoster;
 
 import java.io.IOException;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 import org.appwork.utils.formatter.SizeFormatter;
 import org.appwork.utils.formatter.TimeFormatter;
@@ -42,7 +43,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 49692 $", interfaceVersion = 3, names = { "flyfiles.net" }, urls = { "https?://(?:www\\.)?flyfiles\\.net/([a-z0-9]{10})" })
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = { "flyfiles.net" }, urls = { "https?://(?:www\\.)?flyfiles\\.net/([a-z0-9]{10})" })
 public class FlyFilesNet extends PluginForHost {
     private static final String PROPERTY_NOCHUNKS = "NOCHUNKS";
 
@@ -62,11 +63,6 @@ public class FlyFilesNet extends PluginForHost {
 
     private String getContentURL(final DownloadLink link) {
         return link.getPluginPatternMatcher().replaceFirst("(?i)https://", "http://");
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        return false;
     }
 
     @Override
@@ -169,7 +165,7 @@ public class FlyFilesNet extends PluginForHost {
                     throw new PluginException(LinkStatus.ERROR_CAPTCHA);
                 }
             } else if (br.containsHTML("#downlink\\|#")) {
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Hoster connection limit reached.", 10 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Hoster connection limit reached.", TimeUnit.MINUTES.toMillis(10));
             }
             dllink = getDllink(br);
             if (dllink == null) {
@@ -309,7 +305,7 @@ public class FlyFilesNet extends PluginForHost {
             // they don't show any info about limits or waits. You seem to just
             // get '#' instead of link.
             if (br.containsHTML("#downlink\\|#")) {
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Hoster connection limit reached.", 10 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Hoster connection limit reached.", TimeUnit.MINUTES.toMillis(10));
             }
             if (dllink == null) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -353,14 +349,6 @@ public class FlyFilesNet extends PluginForHost {
     @Override
     public int getMaxSimultanPremiumDownloadNum() {
         return Integer.MAX_VALUE;
-    }
-
-    @Override
-    public void reset() {
-    }
-
-    @Override
-    public void resetDownloadlink(DownloadLink link) {
     }
 
     @Override

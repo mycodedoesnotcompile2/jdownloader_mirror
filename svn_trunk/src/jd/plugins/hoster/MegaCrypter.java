@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
+import java.util.concurrent.TimeUnit;
 
 import javax.crypto.Cipher;
 import javax.crypto.CipherOutputStream;
@@ -18,6 +19,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.appwork.storage.simplejson.JSonUtils;
 import org.appwork.utils.Regex;
 import org.appwork.utils.StringUtils;
+import org.appwork.utils.Time;
 import org.appwork.utils.encoding.Base64;
 import org.appwork.utils.formatter.SizeFormatter;
 import org.jdownloader.gui.IconKey;
@@ -41,7 +43,7 @@ import jd.plugins.PluginProgress;
 import jd.plugins.components.PluginJSonUtils;
 import jd.utils.locale.JDL;
 
-@HostPlugin(revision = "$Revision: 54310 $", interfaceVersion = 3, names = { "megacrypter.noestasinvitado.com" }, urls = { "https?://(?:www\\.)?(megacrypter\\.noestasinvitado\\.com)/(!|%21)[A-Za-z0-9\\-_\\!%]+" })
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = { "megacrypter.noestasinvitado.com" }, urls = { "https?://(?:www\\.)?(megacrypter\\.noestasinvitado\\.com)/(!|%21)[A-Za-z0-9\\-_\\!%]+" })
 public class MegaCrypter extends PluginForHost {
     @Override
     public String[] siteSupportedNames() {
@@ -92,15 +94,6 @@ public class MegaCrypter extends PluginForHost {
     }
 
     private String mcUrl = null;
-
-    public boolean hasAutoCaptcha() {
-        return false;
-    }
-
-    @Override
-    public boolean hasCaptcha(final DownloadLink downloadLink, final jd.plugins.Account acc) {
-        return false;
-    }
 
     @Override
     public String getAGBLink() {
@@ -160,9 +153,9 @@ public class MegaCrypter extends PluginForHost {
                         throw new PluginException(LinkStatus.ERROR_RETRY);
                     case MEGA_ETOOMANY:
                     case MEGA_ETOOMANYCONNECTIONS:
-                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server busy. Try again later", 5 * 60 * 1000l);
+                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server busy. Try again later", TimeUnit.MINUTES.toMillis(5));
                     case MC_INTERNAL_ERROR:
-                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error. Try again later", 15 * 60 * 1000l);
+                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error. Try again later", TimeUnit.MINUTES.toMillis(15));
                     case MC_EMETHOD:
                     case MC_EREQ:
                     case MC_LINK_ERROR:
@@ -187,7 +180,7 @@ public class MegaCrypter extends PluginForHost {
                     case MEGA_ESID:
                     case MEGA_ETEMPUNAVAIL:
                     case MEGA_EWRITE:
-                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error:" + v + ". Try again later", 15 * 60 * 1000l);
+                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error:" + v + ". Try again later", TimeUnit.MINUTES.toMillis(15));
                     default:
                         throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Error " + code);
                     }
@@ -352,11 +345,11 @@ public class MegaCrypter extends PluginForHost {
                     super.updateValues(current, total);
                     if (lastCurrent == -1 || lastCurrent > current) {
                         lastCurrent = current;
-                        startTimeStamp = System.currentTimeMillis();
+                        startTimeStamp = Time.systemIndependentCurrentJVMTimeMillis();
                         this.setETA(-1);
                         return;
                     }
-                    long currentTimeDifference = System.currentTimeMillis() - startTimeStamp;
+                    long currentTimeDifference = Time.systemIndependentCurrentJVMTimeMillis() - startTimeStamp;
                     if (currentTimeDifference <= 0) {
                         return;
                     }
@@ -464,16 +457,8 @@ public class MegaCrypter extends PluginForHost {
     }
 
     @Override
-    public void reset() {
-    }
-
-    @Override
     public int getMaxSimultanFreeDownloadNum() {
         return -1;
-    }
-
-    @Override
-    public void resetDownloadlink(final DownloadLink link) {
     }
 
     /* The server checks that the content type is exactly application/json. */

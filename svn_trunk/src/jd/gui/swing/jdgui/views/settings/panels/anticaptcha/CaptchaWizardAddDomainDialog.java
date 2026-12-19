@@ -43,8 +43,10 @@ import net.miginfocom.swing.MigLayout;
  */
 public class CaptchaWizardAddDomainDialog extends AbstractDialog<Integer> {
     private final List<LazyHostPlugin> plugins;
+    private final CaptchaWizardExpectedTypes expectedTypes;
     private ExtTextField               filter;
     private HosterChooserTable         hosterTable;
+    private CaptchaWizardHosterModel   hosterModel;
     private volatile String            domain;
 
     /**
@@ -52,8 +54,8 @@ public class CaptchaWizardAddDomainDialog extends AbstractDialog<Integer> {
      *            the hoster plugins the user can choose from
      * @return the domain the user chose, or null if the dialog was canceled
      */
-    public static String showDialog(final Collection<LazyHostPlugin> plugins) {
-        final CaptchaWizardAddDomainDialog dialog = new CaptchaWizardAddDomainDialog(plugins);
+    public static String showDialog(final Collection<LazyHostPlugin> plugins, final CaptchaWizardExpectedTypes expectedTypes) {
+        final CaptchaWizardAddDomainDialog dialog = new CaptchaWizardAddDomainDialog(plugins, expectedTypes);
         try {
             Dialog.getInstance().showDialog(dialog);
         } catch (final DialogNoAnswerException e) {
@@ -62,9 +64,10 @@ public class CaptchaWizardAddDomainDialog extends AbstractDialog<Integer> {
         return dialog.domain;
     }
 
-    private CaptchaWizardAddDomainDialog(final Collection<LazyHostPlugin> plugins) {
+    private CaptchaWizardAddDomainDialog(final Collection<LazyHostPlugin> plugins, final CaptchaWizardExpectedTypes expectedTypes) {
         super(Dialog.STYLE_HIDE_ICON, _GUI.T.CaptchaWizard_addDomain_title(), null, _GUI.T.lit_add(), _GUI.T.lit_cancel());
         this.plugins = new ArrayList<LazyHostPlugin>(plugins);
+        this.expectedTypes = expectedTypes;
         setDimensor(new RememberLastDialogDimension(getClass().getSimpleName()));
     }
 
@@ -114,7 +117,8 @@ public class CaptchaWizardAddDomainDialog extends AbstractDialog<Integer> {
                 }
             }
         });
-        hosterTable = new HosterChooserTable(plugins);
+        hosterModel = new CaptchaWizardHosterModel(plugins, expectedTypes);
+        hosterTable = new HosterChooserTable(hosterModel);
         /* Double click on a hoster adds it right away. */
         hosterTable.addMouseListener(new MouseAdapter() {
             @Override

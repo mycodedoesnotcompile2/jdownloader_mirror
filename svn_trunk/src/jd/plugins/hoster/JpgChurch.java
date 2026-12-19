@@ -46,7 +46,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.SiteType.SiteTemplate;
 import jd.plugins.decrypter.JpgChurchCrawler;
 
-@HostPlugin(revision = "$Revision: 52944 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54380 $", interfaceVersion = 3, names = {}, urls = {})
 public class JpgChurch extends PluginForHost {
     public JpgChurch(PluginWrapper wrapper) {
         super(wrapper);
@@ -333,7 +333,7 @@ public class JpgChurch extends PluginForHost {
                 if (!success) {
                     /* Invalidate potentially previously saved password */
                     link.setDownloadPassword(null);
-                    throw new PluginException(LinkStatus.ERROR_CAPTCHA);
+                    throw new PluginException(LinkStatus.ERROR_RETRY, "Wrong password entered");
                 }
                 link.setDownloadPassword(passCode);
                 /* Save session cookie to speed-up next attempt. */
@@ -460,10 +460,5 @@ public class JpgChurch extends PluginForHost {
     @Override
     public SiteTemplate siteTemplateType() {
         return SiteTemplate.CheveretoImageHosting;
-    }
-
-    @Override
-    public boolean hasCaptcha(DownloadLink link, jd.plugins.Account acc) {
-        return false;
     }
 }

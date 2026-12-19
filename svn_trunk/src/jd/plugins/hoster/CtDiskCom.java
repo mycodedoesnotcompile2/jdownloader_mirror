@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import org.appwork.storage.TypeRef;
@@ -58,7 +59,7 @@ import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.UserAgents;
 import jd.plugins.decrypter.CtDiskComFolder;
 
-@HostPlugin(revision = "$Revision: 51847 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = {}, urls = {})
 @PluginDependencies(dependencies = { CtDiskComFolder.class })
 public class CtDiskCom extends PluginForHost {
     public static final String                WEBAPI_BASE       = "https://webapi.ctfile.com";
@@ -86,8 +87,8 @@ public class CtDiskCom extends PluginForHost {
     public Browser createNewBrowserInstance() {
         final Browser br = super.createNewBrowserInstance();
         br.getHeaders().put("Accept-Language", "en-gb, en;q=0.9");
-        br.setConnectTimeout(120 * 1000);
-        br.setReadTimeout(120 * 1000);
+        br.setConnectTimeout((int) TimeUnit.MINUTES.toMillis(2));
+        br.setReadTimeout((int) TimeUnit.MINUTES.toMillis(2));
         br.setFollowRedirects(true);
         return br;
     }
@@ -113,11 +114,6 @@ public class CtDiskCom extends PluginForHost {
     @Override
     public String rewriteHost(String host) {
         return this.rewriteHost(CtDiskComFolder.getPluginDomains(), host, "ctfile.com");
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        return false;
     }
 
     private String getDomainCorrectedURL(final String url) {
@@ -373,7 +369,7 @@ public class CtDiskCom extends PluginForHost {
         final int wait_seconds = ((Number) filemap.get("wait_seconds")).intValue();
         final long start_time = ((Number) filemap.get("start_time")).longValue();
         /* 2025-11-18: wait_time cannot be skipped anymore */
-        this.sleep(wait_seconds * 1000, link); // typically 30 seconds
+        this.sleep(TimeUnit.SECONDS.toMillis(wait_seconds), link); // typically 30 seconds
         final UrlQuery query = new UrlQuery();
         query.add("uid", userid);
         query.add("fid", fileid);
@@ -398,7 +394,7 @@ public class CtDiskCom extends PluginForHost {
              * which can be avoided by simply retrying later.
              */
             if (errormsg.equalsIgnoreCase("require for verifycode")) {
-                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Rate limit reached (captcha required) | Try again later | Serverside error: " + errormsg, 1 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Rate limit reached (captcha required) | Try again later | Serverside error: " + errormsg, TimeUnit.MINUTES.toMillis(1));
             } else {
                 throw new PluginException(LinkStatus.ERROR_FATAL, errormsg);
             }
@@ -431,7 +427,7 @@ public class CtDiskCom extends PluginForHost {
             }
             if (br.containsHTML("window\\.location\\.href\\s*=\\s*\"https?://[^/]+/premium/")) {
                 /* 2021-10-22: Redirect to "buy premium" page if user tries to start more than 1 simultaneous downloads. */
-                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Wait before starting more downloads", 1 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Wait before starting more downloads", TimeUnit.MINUTES.toMillis(1));
             } else {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }

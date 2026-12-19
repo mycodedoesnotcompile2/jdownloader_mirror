@@ -1,5 +1,6 @@
 package org.jdownloader.captcha.v2;
 
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Set;
 
@@ -21,8 +22,8 @@ public class CaptchaAttemptStats {
     private final CaptchaCounters counters          = new CaptchaCounters();
     /** The captcha type of the last request, null if there was none. */
     private volatile CAPTCHA_TYPE lastCaptchaType;
-    /** All captcha types that were requested for the link (guarded by synchronizing on the set itself). */
-    private final Set<CAPTCHA_TYPE> captchaTypes = EnumSet.noneOf(CAPTCHA_TYPE.class);
+    /** All captcha types that were requested for the link. Never modified, a new type replaces the Set (copy on write). */
+    private volatile Set<CAPTCHA_TYPE> captchaTypes = Collections.emptySet();
     /** The name of the solver which was started last for this link, null if there was none. */
     private volatile String       lastSolverName;
 
@@ -58,17 +59,14 @@ public class CaptchaAttemptStats {
     }
 
     /**
-     * Returns all captcha types that were requested for the link so far (a copy, empty if there were none).
+     * Returns all captcha types that were requested for the link so far (unmodifiable, empty if there were none).
      */
     public static Set<CAPTCHA_TYPE> getCaptchaTypes(final DownloadLink link) {
-        final Set<CAPTCHA_TYPE> ret = EnumSet.noneOf(CAPTCHA_TYPE.class);
         final CaptchaAttemptStats stats = get(link);
         if (stats != null) {
-            synchronized (stats.captchaTypes) {
-                ret.addAll(stats.captchaTypes);
-            }
+            return stats.captchaTypes;
         }
-        return ret;
+        return Collections.emptySet();
     }
 
     /**
@@ -138,8 +136,13 @@ public class CaptchaAttemptStats {
         counters.increment(CaptchaCounter.REQUESTED);
         lastCaptchaType = captchaType;
         if (captchaType != null) {
-            synchronized (captchaTypes) {
-                captchaTypes.add(captchaType);
+            synchronized (this) {
+                if (!captchaTypes.contains(captchaType)) {
+                    final Set<CAPTCHA_TYPE> copy = EnumSet.noneOf(CAPTCHA_TYPE.class);
+                    copy.addAll(captchaTypes);
+                    copy.add(captchaType);
+                    captchaTypes = Collections.unmodifiableSet(copy);
+                }
             }
         }
     }

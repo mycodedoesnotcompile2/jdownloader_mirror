@@ -87,7 +87,7 @@ import org.jdownloader.settings.GraphicalUserInterfaceSettings.SIZEUNIT;
 import org.jdownloader.settings.staticreferences.CFG_CAPTCHA;
 import org.jdownloader.settings.staticreferences.CFG_GUI;
 
-@HostPlugin(revision = "$Revision: 53890 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = {}, urls = {})
 public class RapidGatorNet extends PluginForHost {
     public RapidGatorNet(final PluginWrapper wrapper) {
         super(wrapper);
@@ -110,8 +110,8 @@ public class RapidGatorNet extends PluginForHost {
         br.setCookie(getHost(), "lang", "en");
         br.setCustomCharset("UTF-8");
         final int customReadTimeoutSeconds = get(RapidGatorConfig.class).getReadTimeout();
-        br.setReadTimeout(customReadTimeoutSeconds * 1000);
-        br.setConnectTimeout(1 * 60 * 1000);
+        br.setReadTimeout((int) TimeUnit.SECONDS.toMillis(customReadTimeoutSeconds));
+        br.setConnectTimeout((int) TimeUnit.MINUTES.toMillis(1));
         /* For API */
         br.addAllowedResponseCodes(401, 402, 501, 423);
         br.setFollowRedirects(true);
@@ -163,10 +163,10 @@ public class RapidGatorNet extends PluginForHost {
     private static final String      PROPERTY_ACCOUNT_API_TRAFFIC_LEFT                 = "api_account_traffic_left";
     private static final String      PROPERTY_ACCOUNT_API_TRAFFIC_MAX                  = "api_account_traffic_MAX";
     /* 2019-12-12: Lowered from 2 to 1 hour */
-    private final long               FREE_RECONNECTWAIT_GENERAL_MILLIS                 = 1 * 60 * 60 * 1001L;
-    private final long               FREE_RECONNECTWAIT_DAILYLIMIT_MILLIS              = 3 * 60 * 60 * 1000L;
-    private final long               FREE_RECONNECTWAIT_BETWEEN_DOWNLOADS_MILLIS       = 2 * 60 * 60 * 1000L;
-    private final int                FREE_CAPTCHA_EXPIRE_TIME_MILLIS                   = 105 * 1000;
+    private final long               FREE_RECONNECTWAIT_GENERAL_MILLIS                 = TimeUnit.HOURS.toMillis(1);
+    private final long               FREE_RECONNECTWAIT_DAILYLIMIT_MILLIS              = TimeUnit.HOURS.toMillis(3);
+    private final long               FREE_RECONNECTWAIT_BETWEEN_DOWNLOADS_MILLIS       = TimeUnit.HOURS.toMillis(2);
+    private final int                FREE_CAPTCHA_EXPIRE_TIME_MILLIS                   = (int) TimeUnit.SECONDS.toMillis(105);
     /* Don't touch the following! */
     private static AtomicInteger     freeRunning                                       = new AtomicInteger(0);
     private static final String      PROPERTY_LAST_USED_CAPTCHA_TYPE                   = "last_used_captcha_type_v2";
@@ -260,11 +260,6 @@ public class RapidGatorNet extends PluginForHost {
         } else {
             return true;
         }
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        return false;
     }
 
     private String hotlinkDirectURL = null;
@@ -555,7 +550,7 @@ public class RapidGatorNet extends PluginForHost {
                     logger.info("Performing free download in premium mode | subscribersOnlyDownload= " + errormessageSubscribersOnlyDownload);
                 }
                 logger.info("Pre download wait in seconds: " + waitSecondsStr);
-                long waitMillis = Long.parseLong(waitSecondsStr) * 1000;
+                long waitMillis = TimeUnit.SECONDS.toMillis(Long.parseLong(waitSecondsStr));
                 final Browser br2 = br.cloneBrowser();
                 br2.getHeaders().put("X-Requested-With", "XMLHttpRequest");
                 br2.getHeaders().put("Accept", "application/json, text/javascript, */*; q=0.01");
@@ -926,7 +921,7 @@ public class RapidGatorNet extends PluginForHost {
     /* Maps an account to the timestamp at which the website login was last disabled because of a captcha and/or 2fa requirement. */
     protected static WeakHashMap<Account, Long> SKIP_WEBSITE_INFO_FOR_API      = new WeakHashMap<Account, Long>();
     /* Duration for which the website login stays disabled after a captcha and/or 2fa requirement was encountered: 7 days. */
-    protected static final long                 SKIP_WEBSITE_INFO_FOR_API_TIME = 7 * 24 * 60 * 60 * 1000l;
+    protected static final long                 SKIP_WEBSITE_INFO_FOR_API_TIME = TimeUnit.DAYS.toMillis(7);
     private final ThreadLocal<Boolean>          fetchAccountInfoAPI            = new ThreadLocal<Boolean>();
 
     public AccountInfo fetchAccountInfoAPI(final Account account) throws Exception {
@@ -1505,7 +1500,7 @@ public class RapidGatorNet extends PluginForHost {
         if (session_refresh_timeoutMinutes > 0) {
             logger.info(String.format(Locale.ROOT, "Currently sessions are re-freshed every %d minutes", session_refresh_timeoutMinutes));
         }
-        final long timestamp_session_validity = account.getLongProperty(session_create_property, 0) + session_refresh_timeoutMinutes * 60 * 1000l;
+        final long timestamp_session_validity = account.getLongProperty(session_create_property, 0) + TimeUnit.MINUTES.toMillis(session_refresh_timeoutMinutes);
         if (session_refresh_timeoutMinutes > 0 && System.currentTimeMillis() > timestamp_session_validity) {
             /*
              * 2019-12-23: We could avoid checking sessions as we know their age before already but I currently want all session_ids to get
@@ -1549,7 +1544,7 @@ public class RapidGatorNet extends PluginForHost {
     private Map<String, Object> loginAPI(final Account account) throws Exception {
         synchronized (account) {
             final long lastPleaseWait = account.getLongProperty("lastPleaseWait", -1);
-            final long pleaseWait = lastPleaseWait > 0 ? ((5 * 60 * 1000l) - (System.currentTimeMillis() - lastPleaseWait)) : 0;
+            final long pleaseWait = lastPleaseWait > 0 ? ((TimeUnit.MINUTES.toMillis(5)) - (System.currentTimeMillis() - lastPleaseWait)) : 0;
             if (pleaseWait > 5000) {
                 throw new AccountUnavailableException("Frequest logins. Please wait!", pleaseWait);
             }
@@ -1584,7 +1579,7 @@ public class RapidGatorNet extends PluginForHost {
             session_id = getAccountSession(response);
             if (StringUtils.isEmpty(session_id)) {
                 /* This should never happen */
-                throw new AccountUnavailableException("Fatal: Failed to find sessionID", 1 * 60 * 1000l);
+                throw new AccountUnavailableException("Fatal: Failed to find sessionID", TimeUnit.MINUTES.toMillis(1));
             } else {
                 /* Store session_id */
                 setAccountSession(account, session_id);
@@ -1643,16 +1638,16 @@ public class RapidGatorNet extends PluginForHost {
         } else if (con.getResponseCode() == 404) {
             handle404API(link, account, session_id, trustError404);
         } else if (con.getResponseCode() == 416) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 416", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 416", TimeUnit.MINUTES.toMillis(5));
         } else if (con.getResponseCode() == 423) {
             // HTTP/1.1 423 Locked
             // {"response":null,"response_status":423,"response_details":"Error: Exceeded traffic"}
             // Hotlink?!
             /* 2019-12-16: {"response":null,"status":423,"details":"Error: Exceeded traffic"} --> See code below! */
         } else if (con.getResponseCode() == 500) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 500", 60 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 500", TimeUnit.HOURS.toMillis(1));
         } else if (con.getResponseCode() == 503) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 503: Service Temporarily Unavailable", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 503: Service Temporarily Unavailable", TimeUnit.MINUTES.toMillis(5));
         }
         Map<String, Object> entries = null;
         try {
@@ -1660,9 +1655,9 @@ public class RapidGatorNet extends PluginForHost {
         } catch (final JSonMapperException ignore) {
             /* This should never happen. */
             if (link != null) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Invalid API response", 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Invalid API response", TimeUnit.MINUTES.toMillis(1));
             } else {
-                throw new AccountUnavailableException("Invalid API response", 60 * 1000);
+                throw new AccountUnavailableException("Invalid API response", TimeUnit.MINUTES.toMillis(1));
             }
         }
         final Map<String, Object> response = (Map<String, Object>) entries.get("response");
@@ -1692,18 +1687,18 @@ public class RapidGatorNet extends PluginForHost {
             if (errorMessage != null) {
                 if (status == 423 || StringUtils.containsIgnoreCase(errorMessage, "Exceeded traffic")) {
                     /* 2019-12-16: {"response":null,"status":423,"details":"Error: Exceeded traffic"} */
-                    throw new AccountUnavailableException("Reached daily downloadlimit", 5 * 60 * 1000);
+                    throw new AccountUnavailableException("Reached daily downloadlimit", TimeUnit.MINUTES.toMillis(5));
                 }
                 if (errorMessage.contains("Denied by IP")) {
-                    throw new AccountUnavailableException("Denied by IP", 2 * 60 * 60 * 1000l);
+                    throw new AccountUnavailableException("Denied by IP", TimeUnit.HOURS.toMillis(2));
                 } else if (errorMessage.contains("Please wait")) {
                     account.setProperty("lastPleaseWait", System.currentTimeMillis());
                     if (link == null) {
                         /* we are inside fetchAccountInfo */
-                        throw new AccountUnavailableException("Frequent logins. Please wait", 5 * 60 * 1000l);
+                        throw new AccountUnavailableException("Frequent logins. Please wait", TimeUnit.MINUTES.toMillis(5));
                     } else {
                         /* we are inside handlePremium */
-                        throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Server says: 'Please wait ...'", 10 * 60 * 1000l);
+                        throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Server says: 'Please wait ...'", TimeUnit.MINUTES.toMillis(10));
                     }
                 } else if (errorMessage.contains("User is not PREMIUM") || errorMessage.contains("This file can be downloaded by premium only") || errorMessage.contains("You can download files up to")) {
                     if (session_id != null) {
@@ -1737,10 +1732,10 @@ public class RapidGatorNet extends PluginForHost {
             if (status == 404) {
                 handle404API(link, account, session_id, trustError404);
             } else if (status == 500) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "API error 500", 5 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "API error 500", TimeUnit.MINUTES.toMillis(5));
             } else if (status == 503) {
                 // {"response":null,"status":503,"details":"Download temporarily unavailable"}
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, errorMessage, 30 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, errorMessage, TimeUnit.MINUTES.toMillis(30));
             } else if (StringUtils.containsIgnoreCase(errorMessage, "This download session is not for you")) {
                 handleInvalidSession(link, account, session_id, "Error 'This download session is not for you'");
             } else if (StringUtils.containsIgnoreCase(errorMessage, "Session not found")) {
@@ -1753,13 +1748,13 @@ public class RapidGatorNet extends PluginForHost {
                 } else {
                     statusMessage = "\r\nPlease confirm your current IP adress via the activation link you got per mail to continue using this account.";
                 }
-                throw new AccountUnavailableException(statusMessage, 1 * 60 * 1000l);
+                throw new AccountUnavailableException(statusMessage, TimeUnit.MINUTES.toMillis(1));
             } else {
                 logger.info("Unknown error happened");
                 if (link != null) {
-                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, errorMessage, 60 * 1000l);
+                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, errorMessage, TimeUnit.MINUTES.toMillis(1));
                 } else {
-                    throw new AccountUnavailableException(errorMessage, 60 * 1000);
+                    throw new AccountUnavailableException(errorMessage, TimeUnit.MINUTES.toMillis(1));
                 }
             }
             /*
@@ -1923,7 +1918,7 @@ public class RapidGatorNet extends PluginForHost {
                     if (map.size() == 0) {
                         INVALIDSESSIONMAP.remove(link);
                     }
-                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "File seems to be temporarily not available, please try again later", 30 * 60 * 1000l);
+                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "File seems to be temporarily not available, please try again later", TimeUnit.MINUTES.toMillis(30));
                 } else {
                     throwAccountUnavailableException(account, error_hint);
                 }
@@ -1935,7 +1930,7 @@ public class RapidGatorNet extends PluginForHost {
 
     private void throwAccountUnavailableException(final Account account, final String error_hint) throws PluginException {
         /* We should not have to reset the session_id property here as it should happen automatically on next accountcheck! */
-        final long waittime = 1 * 60 * 1000l;
+        final long waittime = TimeUnit.MINUTES.toMillis(1);
         if (error_hint != null) {
             throw new AccountUnavailableException(String.format("[%s]Session expired - waiting before opening new session", error_hint), waittime);
         } else {
@@ -2001,9 +1996,9 @@ public class RapidGatorNet extends PluginForHost {
             /* Errors which should only happen in account mode */
             if (br.containsHTML("You have reached quota|You have reached daily quota of downloaded information for premium accounts")) {
                 logger.info("You've reached daily download quota for " + account.getUser() + " account");
-                throw new AccountUnavailableException("Daily downloadlimit reached", 5 * 60 * 1000);
+                throw new AccountUnavailableException("Daily downloadlimit reached", TimeUnit.MINUTES.toMillis(5));
             } else if (!this.isLoggedINWebsite(br)) {
-                throw new AccountUnavailableException("Session expired?", 1 * 60 * 1000);
+                throw new AccountUnavailableException("Session expired?", TimeUnit.MINUTES.toMillis(1));
             }
         }
         /* Check for offline file */
@@ -2038,7 +2033,7 @@ public class RapidGatorNet extends PluginForHost {
         if (timeMillisUntilNextFreeDownloadIsPossible > 0) {
             maxReconnectWait = timeMillisUntilNextFreeDownloadIsPossible;
         } else {
-            maxReconnectWait = 2 * 60 * 60 * 1000;
+            maxReconnectWait = TimeUnit.HOURS.toMillis(2);
         }
         final String reconnectWaitMinutesStr = br.getRegex("Delay between downloads must be not less than (\\d+) min[^<]*<").getMatch(0);
         if (reconnectWaitMinutesStr != null) {
@@ -2046,7 +2041,7 @@ public class RapidGatorNet extends PluginForHost {
              * Mostly 120 minutes. They do not provide the real time to wait but if we know when the last free download was started with the
              * current IP, we can calculate that.
              */
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, Math.min(maxReconnectWait, Long.parseLong(reconnectWaitMinutesStr) * 60 * 1000));
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, Math.min(maxReconnectWait, TimeUnit.MINUTES.toMillis(Long.parseLong(reconnectWaitMinutesStr))));
         }
         if (br.containsHTML(">\\s*Error\\. Link expired\\. You have reached your daily limit of downloads\\.")) {
             throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Link expired, or You've reached your daily limit ", Math.min(maxReconnectWait, FREE_RECONNECTWAIT_DAILYLIMIT_MILLIS));
@@ -2055,7 +2050,7 @@ public class RapidGatorNet extends PluginForHost {
              * 2020-03-11: Do not throw ERROR_IP_BLOCKED error here as this error will usually only show up for 30-60 seconds between
              * downloads or upon instant retry of an e.g. interrupted free download --> Reconnect is not required
              */
-            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Wait before starting new downloads", 1 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Wait before starting new downloads", TimeUnit.MINUTES.toMillis(1));
         } else if (br.containsHTML("File is temporarily not available, please try again later")) {
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "File is temporarily not available, please try again later");
         } else if (br.containsHTML(">\\s*File is temporarily unavailable, please try again later\\.\\s*Maintenance in data center")) {
@@ -2073,7 +2068,7 @@ public class RapidGatorNet extends PluginForHost {
             throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "You can't download more than one file within a certain time period in free mode", PluginJsonConfig.get(RapidGatorConfig.class).getWaitSecondsOnErrorYouCantDownloadMoreThanOneFile() * 1000l);
         }
         if (br.containsHTML(">\\s*An unexpected error occurred\\s*\\.?\\s*<")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "An unexpected error occurred", 15 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "An unexpected error occurred", TimeUnit.MINUTES.toMillis(15));
         }
         /* Check if item is only downloadable for premium users. */
         final String premiumonly_subscribersOnlyDownload = getErrormessageSubscriberOnlyDownload(br);
@@ -2091,24 +2086,24 @@ public class RapidGatorNet extends PluginForHost {
         final String errormsgFreeFilesizeLimit = br.getRegex("'(You can download files up to ([\\d\\.]+ ?(MB|GB)) in free mode)\\s*<").getMatch(0);
         if (errormsgFreeFilesizeLimit != null) {
             if (isPremiumAccount(account)) {
-                throw new AccountUnavailableException("Expired premium account!?", 30 * 60 * 1000);
+                throw new AccountUnavailableException("Expired premium account!?", TimeUnit.MINUTES.toMillis(30));
             } else {
                 throw new AccountRequiredException(errormsgFreeFilesizeLimit);
             }
         } else if (br.containsHTML("This file can be downloaded by premium only\\s*</div>")) {
             if (isPremiumAccount(account)) {
-                throw new AccountUnavailableException("Expired premium account!?", 30 * 60 * 1000);
+                throw new AccountUnavailableException("Expired premium account!?", TimeUnit.MINUTES.toMillis(30));
             } else {
                 throw new AccountRequiredException("This file can be downloaded by premium only");
             }
         }
         /* Check for some generic http error response codes */
         if (br.getHttpConnection().getResponseCode() == 403) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", TimeUnit.MINUTES.toMillis(5));
         } else if (br.getHttpConnection().getResponseCode() == 404) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404", TimeUnit.MINUTES.toMillis(5));
         } else if (br.getHttpConnection().getResponseCode() == 416) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 416", 10 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 416", TimeUnit.MINUTES.toMillis(10));
         }
     }
 
@@ -2193,10 +2188,6 @@ public class RapidGatorNet extends PluginForHost {
             panel.addStringPair("    Expire date:", expire != null ? new Date(expire.longValue()).toString() : null);
             panel.addStringPair("    Auto renew:", Boolean.TRUE.equals(autorenew) ? "Yes" : "No");
         }
-    }
-
-    @Override
-    public void reset() {
     }
 
     @Override

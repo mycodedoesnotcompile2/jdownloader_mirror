@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import org.appwork.storage.JSonStorage;
 import org.appwork.storage.TypeRef;
@@ -42,7 +43,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
 /** API docs: https://a.hatfile.com/JD2/doc.html */
-@HostPlugin(revision = "$Revision: 53565 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = {}, urls = {})
 public class HatfileCom extends PluginForHost {
     public static final String  API_BASE                      = "https://a.hatfile.com/JD2/api.php";
     private static final String PROPERTY_SESSION              = "session";
@@ -153,7 +154,7 @@ public class HatfileCom extends PluginForHost {
             /* Session expired */
         case 5:
             /* Invalid session */
-            throw new AccountUnavailableException("Session expired", 60 * 1000l);
+            throw new AccountUnavailableException("Session expired", TimeUnit.MINUTES.toMillis(1));
         case 101:
             /* Invalid HatFile URL */
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, msg);
@@ -162,13 +163,13 @@ public class HatfileCom extends PluginForHost {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND, msg);
         case 103:
             /* Storage unavailable (I guess this should never happen during downloading) */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg, 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg, TimeUnit.MINUTES.toMillis(5));
         case 104:
             /* Not enough Premium traffic */
-            throw new AccountUnavailableException(msg, 60 * 60 * 1000l);
+            throw new AccountUnavailableException(msg, TimeUnit.HOURS.toMillis(1));
         case 500:
             /* Server error */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg, 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg, TimeUnit.MINUTES.toMillis(5));
         default:
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg);
         }
@@ -205,7 +206,7 @@ public class HatfileCom extends PluginForHost {
                 final String session = account.getStringProperty(PROPERTY_SESSION, null);
                 final long expiresAt = account.getLongProperty(PROPERTY_SESSION_EXPIRES_AT, 0);
                 /* Re-use the session until 30 minutes before it actually expires. */
-                if (session != null && System.currentTimeMillis() < expiresAt - 30 * 60 * 1000l) {
+                if (session != null && System.currentTimeMillis() < expiresAt - TimeUnit.MINUTES.toMillis(30)) {
                     return session;
                 }
             }
@@ -392,16 +393,6 @@ public class HatfileCom extends PluginForHost {
         } else {
             return 0;
         }
-    }
-
-    @Override
-    public boolean hasCaptcha(final DownloadLink link, final Account acc) {
-        return false;
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        return false;
     }
 
     @Override

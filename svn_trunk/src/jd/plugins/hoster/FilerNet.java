@@ -58,7 +58,7 @@ import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.settings.GraphicalUserInterfaceSettings.SIZEUNIT;
 import org.jdownloader.settings.staticreferences.CFG_GUI;
 
-@HostPlugin(revision = "$Revision: 53504 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54386 $", interfaceVersion = 2, names = {}, urls = {})
 public class FilerNet extends PluginForHost {
     private static final int    STATUSCODE_APIDISABLED                             = 400;
     private static final String ERRORMESSAGE_APIDISABLEDTEXT                       = "API is disabled, please wait or use filer.net in your browser";
@@ -409,7 +409,7 @@ public class FilerNet extends PluginForHost {
 
     protected void errorNoFreeSlotsAvailable() throws PluginException {
         final int waitMinutes = this.getPluginConfig().getIntegerProperty(SETTING_WAIT_MINUTES_ON_ERROR_NO_FREE_SLOTS, defaultSETTING_WAIT_MINUTES_ON_ERROR_NO_FREE_SLOTS);
-        throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "No free slots available, wait or buy premium!", waitMinutes * 60 * 1000l);
+        throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "No free slots available, wait or buy premium!", TimeUnit.MINUTES.toMillis(waitMinutes));
     }
 
     private BasicAuthentication getAPIBasicAuthentication(final Account account) throws MalformedURLException {
@@ -436,7 +436,7 @@ public class FilerNet extends PluginForHost {
         ai.setTrafficRefill(true);
         final Number register_date = (Number) data.get("register_date");
         if (register_date != null) {
-            ai.setCreateTime(register_date.longValue() * 1000);
+            ai.setCreateTime(TimeUnit.SECONDS.toMillis(register_date.longValue()));
         }
         if (Boolean.TRUE.equals(data.get("premium"))) {
             account.setType(AccountType.PREMIUM);
@@ -453,7 +453,7 @@ public class FilerNet extends PluginForHost {
             }
             final Long validUntil = (Long) ReflectionUtils.cast(data.get("until"), Long.class);
             if (validUntil != null) {
-                ai.setValidUntil(validUntil.longValue() * 1000, br);
+                ai.setValidUntil(TimeUnit.SECONDS.toMillis(validUntil.longValue()), br);
             }
         } else {
             account.setType(AccountType.FREE);
@@ -711,7 +711,7 @@ public class FilerNet extends PluginForHost {
             @Override
             protected Map<String, Object> handle(FilerNet plugin, Map<String, Object> entries, Account account) throws Exception {
                 if (account != null) {
-                    throw new AccountUnavailableException("Access denied, please contact filer.net support! Maybe IP blocked.", TimeUnit.MINUTES.toHours(1));
+                    throw new AccountUnavailableException("Access denied, please contact filer.net support! Maybe IP blocked.", TimeUnit.HOURS.toMillis(1));
                 }
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Unexpected API error " + entries);
             }
@@ -831,9 +831,9 @@ public class FilerNet extends PluginForHost {
                 }
                 // Waittime too small->Don't reconnect
                 if (wait.intValue() < 61) {
-                    throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Wait before starting new downloads...", wait.intValue() * 1000l);
+                    throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "Wait before starting new downloads...", TimeUnit.SECONDS.toMillis(wait.intValue()));
                 } else {
-                    throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, wait.intValue() * 1000l);
+                    throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.SECONDS.toMillis(wait.intValue()));
                 }
             }
 
@@ -1053,9 +1053,9 @@ public class FilerNet extends PluginForHost {
             final int errorcode = Integer.parseInt(errorcodeStr);
             if (errorcode == 415) {
                 final int userConfiguredWaitMinutes = this.getPluginConfig().getIntegerProperty(SETTING_WAIT_MINUTES_ON_ERROR_CODE_415, defaultSETTING_WAIT_MINUTES_ON_ERROR_CODE_415);
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Error 415", userConfiguredWaitMinutes * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Error 415", TimeUnit.MINUTES.toMillis(userConfiguredWaitMinutes));
             } else {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Error " + errorcodeStr, 15 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Error " + errorcodeStr, TimeUnit.MINUTES.toMillis(15));
             }
         }
         if (br.containsHTML(">\\s*Maximale Verbindungen erreicht")) {
@@ -1074,13 +1074,13 @@ public class FilerNet extends PluginForHost {
                 if (time != null) {
                     throw new AccountUnavailableException("Limit reached", (Integer.parseInt(time) + 60) * 1000l);
                 } else {
-                    throw new AccountUnavailableException("Limit reached", 60 * 60 * 1000l);
+                    throw new AccountUnavailableException("Limit reached", TimeUnit.HOURS.toMillis(1));
                 }
             } else {
                 if (time != null) {
                     throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Free limit reached", (Integer.parseInt(time) + 60) * 1000l);
                 } else {
-                    throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Free limit reached", 60 * 60 * 1000l);
+                    throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Free limit reached", TimeUnit.HOURS.toMillis(1));
                 }
             }
         }
@@ -1090,7 +1090,7 @@ public class FilerNet extends PluginForHost {
                 /* This code should never be reached */
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Final downloadurl did not lead to downloadable content", 3 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Final downloadurl did not lead to downloadable content", TimeUnit.MINUTES.toMillis(3));
         }
     }
 
@@ -1114,10 +1114,5 @@ public class FilerNet extends PluginForHost {
         } else {
             return false;
         }
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        return false;
     }
 }

@@ -17,6 +17,7 @@ package jd.plugins.hoster;
 
 import java.io.IOException;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.SizeFormatter;
@@ -47,7 +48,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.utils.locale.JDL;
 
-@HostPlugin(revision = "$Revision: 53996 $", interfaceVersion = 2, names = { "filesmonster.com" }, urls = { "https?://[\\w\\.\\d]*?filesmonsterdecrypted\\.com/(download\\.php\\?id=|dl/.*?/free/2/).+" })
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 2, names = { "filesmonster.com" }, urls = { "https?://[\\w\\.\\d]*?filesmonsterdecrypted\\.com/(download\\.php\\?id=|dl/.*?/free/2/).+" })
 public class FilesMonsterCom extends PluginForHost {
     private static final String POSTTHATREGEX            = "\"((?:https?://(?:www\\.)?filesmonster\\.com)?/dl/.*?/free/.*?)\"";
     private static final String POSTTHATREGEX2           = "((?:https?://(?:www\\.)?filesmonster\\.com)?/dl/.*?/free/.+)";
@@ -70,7 +71,7 @@ public class FilesMonsterCom extends PluginForHost {
     }
 
     public static void prepBR(Browser br) {
-        br.setReadTimeout(3 * 60 * 1000);
+        br.setReadTimeout((int) TimeUnit.MINUTES.toMillis(3));
         br.setCookie("http://filesmonster.com/", "yab_ulanguage", "en");
     }
 
@@ -232,7 +233,7 @@ public class FilesMonsterCom extends PluginForHost {
 
     public static void handleErrors(final Browser br) throws PluginException {
         if (br.containsHTML(TEMPORARYUNAVAILABLE)) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, JDL.L("plugins.hoster.filesmonstercom.temporaryunavailable", "Download not available at the moment"), 120 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, JDL.L("plugins.hoster.filesmonstercom.temporaryunavailable", "Download not available at the moment"), TimeUnit.HOURS.toMillis(2));
         }
         String wait = br.getRegex("You can wait for the start of downloading (\\d+)").getMatch(0);
         if (wait == null) {
@@ -256,10 +257,10 @@ public class FilesMonsterCom extends PluginForHost {
             }
         }
         if (wait != null) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, Long.parseLong(wait) * 60 * 1001l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(Long.parseLong(wait)));
         }
         if (br.containsHTML("Minimum interval between free downloads is 45 minutes")) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, 45 * 60 * 1001l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(45));
         }
         if (br.containsHTML("Respectfully yours Adminstration of Filesmonster\\.com")) {
             throw new PluginException(LinkStatus.ERROR_IP_BLOCKED);
@@ -531,10 +532,10 @@ public class FilesMonsterCom extends PluginForHost {
             if (sec == 0) { // minimum time of 1 sec
                 sec = 1;
             }
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, sec * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, TimeUnit.SECONDS.toMillis(sec));
         }
         if (br.containsHTML(TEMPORARYUNAVAILABLE)) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, JDL.L("plugins.hoster.filesmonstercom.temporaryunavailable", "Download not available at the moment"), 120 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, JDL.L("plugins.hoster.filesmonstercom.temporaryunavailable", "Download not available at the moment"), TimeUnit.HOURS.toMillis(2));
         } else if (br.containsHTML("You are using your account from an unusual location")) {
             // You are using your account from an unusual location.
             // >Click here to unblock this location with email message<
@@ -544,12 +545,12 @@ public class FilesMonsterCom extends PluginForHost {
              */
             throw new PluginException(LinkStatus.ERROR_PREMIUM, "You are using your account from an unusual location!", PluginException.VALUE_ID_PREMIUM_TEMP_DISABLE);
         } else if (br.containsHTML("\">Today you have already downloaded ") || br.containsHTML("\">You have not enough traffic in your account to download this file") || br.containsHTML("You have reached your download limit")) {
-            throw new AccountUnavailableException("Traffic limit reached", 5 * 60 * 1000);
+            throw new AccountUnavailableException("Traffic limit reached", TimeUnit.MINUTES.toMillis(5));
         }
         String premlink = br.getRegex("\"(https?://filesmonster\\.com/get/.*?)\"").getMatch(0);
         if (premlink == null) {
             if (br.containsHTML("You have reached max \\d+ downloads per")) {
-                throw new AccountUnavailableException("Daily max downloads limit reached", 5 * 60 * 1000);
+                throw new AccountUnavailableException("Daily max downloads limit reached", TimeUnit.MINUTES.toMillis(5));
             }
             logger.warning("Failed to find premium downloadlink");
             throw new PluginException(LinkStatus.ERROR_FATAL, "Failed to find premium downloadlink. Check if you can download this file via browser, if so, please report this as a bug.");
@@ -679,19 +680,6 @@ public class FilesMonsterCom extends PluginForHost {
         sbinfo.append("Do NOT enable this setting if you're not familiar with JDownloader!\r\n");
         getConfig().addEntry(new ConfigEntry(ConfigContainer.TYPE_LABEL, sbinfo.toString()));
         getConfig().addEntry(new ConfigEntry(ConfigContainer.TYPE_CHECKBOX, getPluginConfig(), FilesMonsterCom.ADDLINKSACCOUNTDEPENDANT, JDL.L("plugins.hoster.filesmonstercom.AddLinksDependingOnAvailableAccounts", "Add only premium-only links whenever a premium account is available\r\n and add only free-only-links whenever no premium account is available?\r\nDisabled = Always add all links!")).setDefaultValue(false));
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        return false;
-    }
-
-    @Override
-    public void reset() {
-    }
-
-    @Override
-    public void resetDownloadlink(final DownloadLink link) {
     }
 
     @Override

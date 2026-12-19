@@ -45,7 +45,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.DirectHTTP;
 import jd.plugins.hoster.GenericM3u8;
 
-@DecrypterPlugin(revision = "$Revision: 54111 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = {}, urls = {})
 public class VidsrcCrawler extends PluginForDecrypt {
     public VidsrcCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -176,8 +176,7 @@ public class VidsrcCrawler extends PluginForDecrypt {
         final String apiToken = (String) config.get("apiToken");
         if (apiToken == null) {
             /* Player is protected by a captcha gate which is not supported (yet). */
-            logger.warning("Missing apiToken -> Captcha gate?");
-            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Missing apiToken -> Captcha gate?");
         }
         String api = (String) config.get("api");
         if (api == null) {

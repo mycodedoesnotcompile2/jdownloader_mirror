@@ -28,6 +28,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.TimeUnit;
 
 import org.appwork.storage.JSonMapperException;
 import org.appwork.storage.TypeRef;
@@ -65,7 +66,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.utils.locale.JDL;
 
-@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = {}, urls = {})
 public class DepositFiles extends PluginForHost {
     public static AtomicReference<String>          MAINPAGE = new AtomicReference<String>();
     /* don't touch the following! */
@@ -171,11 +172,6 @@ public class DepositFiles extends PluginForHost {
     }
 
     @Override
-    public boolean hasAutoCaptcha() {
-        return false;
-    }
-
-    @Override
     public boolean hasCaptcha(DownloadLink link, jd.plugins.Account acc) {
         if (acc == null) {
             /* no account, yes we can expect captcha */
@@ -276,45 +272,45 @@ public class DepositFiles extends PluginForHost {
         }
         /* Check for "no free slots" */
         if (br.containsHTML("Leider, sind alle Slots f")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "No Free Downloadslot", 20 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "No Free Downloadslot", TimeUnit.MINUTES.toMillis(20));
         }
         if (br.containsHTML("html_download_api-not_exists")) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
         /* Server under maintenance */
         if (br.containsHTML("(html_download_api-temporary_unavailable|The site is temporarily unavailable for we are making some important upgrades)")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Under maintenance, contact depositfiles support", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Under maintenance, contact depositfiles support", TimeUnit.MINUTES.toMillis(30));
         }
         /* download not available at the moment */
         if (br.containsHTML("Entschuldigung aber im Moment koennen Sie nur diesen Downloadmodus")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, 20 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, TimeUnit.MINUTES.toMillis(20));
         }
         /* limit reached */
         if (br.containsHTML("(Sie haben ein Limit fuer Downloaden ausgeschoepft|You used up your limit|Please try in|You have reached your download time limit)")) {
             String wait = br.getRegex("html_download_api-limit_interval\">(\\d+)</span>").getMatch(0);
             if (wait != null) {
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, Integer.parseInt(wait) * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.SECONDS.toMillis(Integer.parseInt(wait)));
             }
             wait = br.getRegex(">Try in (\\d+) minutes or use GOLD account").getMatch(0);
             if (wait != null) {
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, (Integer.parseInt(wait) + 1) * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(Integer.parseInt(wait) + 1));
             }
             wait = br.getRegex(">Try in (\\d+) seconds or use GOLD account").getMatch(0);
             if (wait != null) {
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, Integer.parseInt(wait) * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.SECONDS.toMillis(Integer.parseInt(wait)));
             }
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(30));
         }
         if (br.containsHTML("(Anschlusslimit|Bitte versuchen Sie in|Sie haben Ihre Download Zeitfrist erreicht\\.<)")) {
             String wait = br.getRegex("versuchen Sie in.*?(\\d+) minu").getMatch(0);
             if (wait != null) {
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, (Integer.parseInt(wait) + 1) * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(Integer.parseInt(wait) + 1));
             }
             wait = br.getRegex("versuchen Sie in.*?(\\d+) Seku").getMatch(0);
             if (wait != null) {
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, Integer.parseInt(wait) * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.SECONDS.toMillis(Integer.parseInt(wait)));
             }
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(30));
         }
         /* country slots full */
         if (br.containsHTML("but all downloading slots for your country")) {
@@ -322,14 +318,14 @@ public class DepositFiles extends PluginForHost {
             // if (wait != null) throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, Integer.parseInt(wait.trim()) *
             // 1000l);
             // set to one minute according to user request
-            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, JDL.L("plugins.hoster.depositfilescom.errors.allslotsbusy", "All download slots for your country are busy"), 1 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, JDL.L("plugins.hoster.depositfilescom.errors.allslotsbusy", "All download slots for your country are busy"), TimeUnit.MINUTES.toMillis(1));
         }
         /* already loading */
         if (br.containsHTML("Von Ihren IP-Addresse werden schon einige")) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, 5 * 60 * 1001l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(5));
         }
         if (br.containsHTML("You cannot download more than one file in parallel")) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, 5 * 60 * 1001l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(5));
         }
         /* unknown error, try again */
         final String wait = br.getRegex("(?i)Bitte versuchen Sie noch mal nach(.*?)<\\/strong>").getMatch(0);
@@ -444,7 +440,7 @@ public class DepositFiles extends PluginForHost {
                 }
             }
             final String waitStr = br.getRegex("setTimeout\\('show_url\\((\\d+)").getMatch(0);
-            long preDownloadWaittimeMillis = waitStr != null ? Long.parseLong(waitStr) * 1000 : 0;
+            long preDownloadWaittimeMillis = waitStr != null ? TimeUnit.SECONDS.toMillis(Long.parseLong(waitStr)) : 0;
             if (preDownloadWaittimeMillis > 120000) {
                 /* Long wait -> IP limit reached */
                 throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, preDownloadWaittimeMillis);
@@ -475,7 +471,7 @@ public class DepositFiles extends PluginForHost {
             }
             /* Wait pre download time if captcha solving didn't already take enough time. */
             if (preDownloadWaittimeMillis > 0) {
-                sleep(Long.parseLong(waitStr) * 1001, link);
+                sleep(TimeUnit.SECONDS.toMillis(Long.parseLong(waitStr)), link);
             }
             final Browser ajax = br.cloneBrowser();
             ajax.getHeaders().put("X-Requested-With", "XMLHttpRequest");
@@ -483,7 +479,7 @@ public class DepositFiles extends PluginForHost {
             // // ajax request, here they give you more html & js. Think this is where the captcha type is determined.
             ajax.getPage("/get_file.php?abspeed=0&fid=" + fid);
             if (ajax.containsHTML("But currently no free download slots for")) {
-                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "No free slots available", 5 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_HOSTER_TEMPORARILY_UNAVAILABLE, "No free slots available", TimeUnit.MINUTES.toMillis(5));
             }
             if (needsCaptcha && captchaResponse == null) {
                 /* Captcha hasn't been requested before -> Do it now. */
@@ -576,9 +572,9 @@ public class DepositFiles extends PluginForHost {
         if (br.containsHTML("File does't exist")) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         } else if (dl.getConnection().getHeaderField("Guest-Limit") != null) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, 10 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(10));
         } else if (br.containsHTML("(<title>\\s*404 Not Found\\s*</title>|<h1>\\s*404 Not Found\\s*</h1>)")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", 10 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", TimeUnit.MINUTES.toMillis(10));
         } else {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
@@ -879,7 +875,7 @@ public class DepositFiles extends PluginForHost {
              * We can't validate logins so we always need to generate a fresh token. </br>
              * API will request login captchas if we're doing this too frequently.
              */
-            account.setRefreshTimeout(5 * 60 * 60 * 1000l);
+            account.setRefreshTimeout(TimeUnit.HOURS.toMillis(5));
         } catch (final PluginException e) {
             if (e.getLinkStatus() == LinkStatus.ERROR_PREMIUM) {
                 account.removeProperty("accountData");
@@ -939,7 +935,7 @@ public class DepositFiles extends PluginForHost {
             } else {
                 /* mode == "free" */
                 /* 2023-07-17: This will most likely fail. Looks like they've disabled free downloads in API mode. */
-                sleep(delay.intValue() * 1001, link);
+                sleep(TimeUnit.SECONDS.toMillis(delay.intValue()), link);
                 // final CaptchaHelperHostPluginRecaptchaV2 rc = new CaptchaHelperHostPluginRecaptchaV2(this, br,
                 // "6LdyfgcTAAAAAArE1fk9cGyExtKfT4a12dWcViye");
                 // final String recaptchaV2Response = rc.getToken();
@@ -957,7 +953,7 @@ public class DepositFiles extends PluginForHost {
             /* This should never happen. */
             if ("Guest".equals(root_data.get("mode"))) {
                 /* API response looks like free/anonymous download mode although we're supposed to be in premium mode */
-                throw new AccountUnavailableException("Account not in use-VPN/Proxy blocked?", 15 * 60 * 1000l);
+                throw new AccountUnavailableException("Account not in use-VPN/Proxy blocked?", TimeUnit.MINUTES.toMillis(15));
             } else {
                 throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Bad API response: Failed to find final downloadurl");
             }
@@ -988,9 +984,9 @@ public class DepositFiles extends PluginForHost {
         } catch (final JSonMapperException ignore) {
             /* This should never happen. */
             if (link != null) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Invalid API response", 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Invalid API response", TimeUnit.MINUTES.toMillis(1));
             } else {
-                throw new AccountUnavailableException("Invalid API response", 60 * 1000);
+                throw new AccountUnavailableException("Invalid API response", TimeUnit.MINUTES.toMillis(1));
             }
         }
         handleErrorsApi(entries, link, account, errorStrIgnore);
@@ -1024,7 +1020,7 @@ public class DepositFiles extends PluginForHost {
             /* Unknown error -> Should never happen */
             /* E.g. 2020-12-22: {"status":"Error","status_code":0,"error":"","error_code":0} */
             if (link == null) {
-                throw new AccountUnavailableException("Unknown API error: " + error, 5 * 60 * 1000l);
+                throw new AccountUnavailableException("Unknown API error: " + error, TimeUnit.MINUTES.toMillis(5));
             } else {
                 throw new PluginException(LinkStatus.ERROR_FATAL, error);
             }
@@ -1048,18 +1044,6 @@ public class DepositFiles extends PluginForHost {
             link = link.replaceFirst("(?i)https://", "http://");
         }
         return link;
-    }
-
-    @Override
-    public void reset() {
-    }
-
-    @Override
-    public void resetDownloadlink(final DownloadLink link) {
-    }
-
-    @Override
-    public void resetPluginGlobals() {
     }
 
     public void setLangtoGer(final Browser br) throws IOException {

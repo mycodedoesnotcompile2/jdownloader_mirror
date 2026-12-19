@@ -106,7 +106,7 @@ import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 import jd.plugins.components.UserAgents;
 
-@HostPlugin(revision = "$Revision: 54355 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XFileSharingProBasic extends PluginForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
@@ -3889,12 +3889,6 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
         }
         /* No Referer at all. */
         return null;
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        /* Assume we never got auto captcha as most services will use e.g. reCaptchaV2 nowdays. */
-        return false;
     }
 
     @Override

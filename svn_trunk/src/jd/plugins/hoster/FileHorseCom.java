@@ -31,7 +31,7 @@ import jd.plugins.PluginForHost;
 import org.appwork.utils.formatter.SizeFormatter;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
 
-@HostPlugin(revision = "$Revision: 52202 $", interfaceVersion = 3, names = { "filehorse.com" }, urls = { "https?://(www\\.)?(mac\\.)?filehorse\\.com/download\\-([a-z0-9\\-]+)/(\\d+/)?" })
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = { "filehorse.com" }, urls = { "https?://(www\\.)?(mac\\.)?filehorse\\.com/download\\-([a-z0-9\\-]+)/(\\d+/)?" })
 public class FileHorseCom extends PluginForHost {
     public FileHorseCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -127,20 +127,8 @@ public class FileHorseCom extends PluginForHost {
         return true;
     }
 
-    public boolean hasAutoCaptcha() {
-        return false;
-    }
-
-    @Override
-    public void reset() {
-    }
-
     @Override
     public int getMaxSimultanFreeDownloadNum() {
         return -1;
-    }
-
-    @Override
-    public void resetDownloadlink(DownloadLink link) {
     }
 }

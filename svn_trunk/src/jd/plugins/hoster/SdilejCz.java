@@ -16,6 +16,7 @@
 package jd.plugins.hoster;
 
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.TimeUnit;
 
 import org.appwork.utils.formatter.SizeFormatter;
 
@@ -37,7 +38,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 50530 $", interfaceVersion = 3, names = { "sdilej.cz" }, urls = { "https?://(?:www\\.)?sdilej\\.cz/([A-Fa-f0-9]+)(/([a-z0-9-\\.]+))?" })
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = { "sdilej.cz" }, urls = { "https?://(?:www\\.)?sdilej\\.cz/([A-Fa-f0-9]+)(/([a-z0-9-\\.]+))?" })
 public class SdilejCz extends PluginForHost {
     /** Former czshare.com */
     private static AtomicInteger SIMULTANEOUS_PREMIUM                        = new AtomicInteger(-1);
@@ -95,11 +96,6 @@ public class SdilejCz extends PluginForHost {
 
     @Override
     public boolean hasCaptcha(DownloadLink link, Account acc) {
-        return false;
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
         return false;
     }
 
@@ -211,7 +207,7 @@ public class SdilejCz extends PluginForHost {
         } else if (br.containsHTML("Soubor je dočasně nedostupný\\.")) {
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error");
         } else if (br.containsHTML("Z Vaší IP adresy momentálně probíhá jiné stahování\\. Využijte PROFI")) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "IP already downloading", 12 * 60 * 1000);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "IP already downloading", TimeUnit.MINUTES.toMillis(12));
         }
     }
 
@@ -251,7 +247,7 @@ public class SdilejCz extends PluginForHost {
                 String code = getCaptchaCode("/captcha.php", link);
                 br.postPage("/download.php", "id=" + fileID + "&file=" + file + "&size=" + size + "&server=" + server + "&captchastring2=" + Encoding.urlEncode(code) + "&freedown=Ov%C4%9B%C5%99it+a+st%C3%A1hnout");
                 if (br.containsHTML("Chyba 6 / Error 6")) {
-                    throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, 60 * 60 * 1000);
+                    throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.HOURS.toMillis(1));
                 } else if (br.containsHTML(">\\s*Zadaný ověřovací kód nesouhlasí") || br.containsHTML(CAPTCHATEXT)) {
                     throw new PluginException(LinkStatus.ERROR_CAPTCHA);
                 }
@@ -280,7 +276,7 @@ public class SdilejCz extends PluginForHost {
             this.handleErrors(br);
             this.throwConnectionExceptions(br, dl.getConnection());
             if (br.containsHTML("/free-stahovani")) {
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Too many concurrent free downloads", 1 * 60 * 1000);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Too many concurrent free downloads", TimeUnit.MINUTES.toMillis(1));
             }
             this.throwFinalConnectionException(br, dl.getConnection());
         }
@@ -370,17 +366,5 @@ public class SdilejCz extends PluginForHost {
             return false;
         }
         return super.canHandle(link, account);
-    }
-
-    @Override
-    public void reset() {
-    }
-
-    @Override
-    public void resetDownloadlink(DownloadLink link) {
-    }
-
-    @Override
-    public void resetPluginGlobals() {
     }
 }

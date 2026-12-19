@@ -65,7 +65,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.websocket.WebSocketClient;
 
-@HostPlugin(revision = "$Revision: 54363 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 2, names = {}, urls = {})
 public class FileFactory extends PluginForHost {
     public FileFactory(final PluginWrapper wrapper) {
         super(wrapper);
@@ -358,7 +358,7 @@ public class FileFactory extends PluginForHost {
             }
         }
         if (account != null && Boolean.FALSE.equals(this.isLoggedIn(br))) {
-            throw new AccountUnavailableException("Session expired?", 1 * 60 * 1000l);
+            throw new AccountUnavailableException("Session expired?", TimeUnit.MINUTES.toMillis(1));
         }
         if (Boolean.TRUE.equals(getBoolean(br, "requiresPremium")) && !Boolean.TRUE.equals(isPremium(br))) {
             throw new AccountRequiredException();
@@ -400,10 +400,10 @@ public class FileFactory extends PluginForHost {
         /* Handle errors inside url parameters */
         final String error_type = query == null ? null : query.get("type");
         if (error_type != null) {
-            long waitMillis = 30 * 60 * 1000;
+            long waitMillis = TimeUnit.MINUTES.toMillis(30);
             final String waitMinutesStr = query.get("minutesLeft");
             if (waitMinutesStr != null && waitMinutesStr.matches("\\d+")) {
-                waitMillis = Long.parseLong(waitMinutesStr) * 60 * 1000;
+                waitMillis = TimeUnit.MINUTES.toMillis(Long.parseLong(waitMinutesStr));
             }
             if (error_type.equalsIgnoreCase("rate_limit")) {
                 throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Rate limit reached", waitMillis);
@@ -548,8 +548,8 @@ public class FileFactory extends PluginForHost {
             }
             final String jwt = Base64.decodeToString(jwtContent);
             final String exp = new Regex(jwt, "\"exp\"\\s*:\\s*(\\d+)").getMatch(0);
-            final long expireOn = Long.parseLong(exp) * 1000;
-            if (System.currentTimeMillis() + (5 * 60 * 1000) < expireOn) {
+            final long expireOn = TimeUnit.SECONDS.toMillis(Long.parseLong(exp));
+            if (System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(5) < expireOn) {
                 // only use if still valid for at last 5 minutes
                 return true;
             } else {
@@ -897,11 +897,11 @@ public class FileFactory extends PluginForHost {
         } catch (final JSonMapperException ignore) {
             /* This should never happen. */
             final String msg = "Invalid API response";
-            final long waitMillis = 60 * 1000l;
+            final long waitMillis = TimeUnit.MINUTES.toMillis(1);
             if (link != null) {
                 throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg, waitMillis, ignore);
             } else {
-                throw new AccountUnavailableException(ignore, msg, 60 * 1000);
+                throw new AccountUnavailableException(ignore, msg, TimeUnit.MINUTES.toMillis(1));
             }
         }
     }
@@ -940,16 +940,6 @@ public class FileFactory extends PluginForHost {
                 throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, error.toString(), TimeUnit.MINUTES.toMillis(5));
             }
         }
-    }
-
-    @Override
-    public boolean hasCaptcha(final DownloadLink link, final Account account) {
-        return false;
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        return false;
     }
 
     private String getFUID(final DownloadLink link) {

@@ -21,6 +21,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.storage.TypeRef;
+import org.appwork.utils.StringUtils;
+
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.URLConnectionAdapter;
@@ -33,11 +37,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.storage.TypeRef;
-import org.appwork.utils.StringUtils;
-
-@HostPlugin(revision = "$Revision: 52776 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54383 $", interfaceVersion = 3, names = {}, urls = {})
 public class BbuploadTo extends PluginForHost {
     public BbuploadTo(PluginWrapper wrapper) {
         super(wrapper);
@@ -58,8 +58,23 @@ public class BbuploadTo extends PluginForHost {
     private static List<String[]> getPluginDomains() {
         final List<String[]> ret = new ArrayList<String[]>();
         // each entry in List<String[]> will result in one PluginForHost, Plugin.getHost() will return String[0]->main domain
-        ret.add(new String[] { "bbupload.to", "bbupload.cc", "bbupload.com" });
+        ret.add(new String[] { "bbupload.org", "bbupload.to", "bbupload.cc", "bbupload.com" });
         return ret;
+    }
+
+    /** 2026-12-18: All domains except for the .org domain are dead. */
+    protected List<String> getDeadDomains() {
+        final List<String> deadDomains = new ArrayList<String>();
+        deadDomains.add("bbupload.to");
+        deadDomains.add("bbupload.cc");
+        deadDomains.add("bbupload.com");
+        return deadDomains;
+    }
+
+    @Override
+    public String rewriteHost(final String host) {
+        /* 2026-12-18: All domains are dead except for the new .org domain */
+        return this.rewriteHost(getPluginDomains(), host);
     }
 
     public static String[] getAnnotationNames() {
@@ -116,7 +131,8 @@ public class BbuploadTo extends PluginForHost {
         dllink = null;
         this.setBrowserExclusive();
         final String fid = this.getFID(link);
-        br.getPage("https://download.bbupload.to/ajax.php?action=getdownload&data=" + fid);
+        /* The API request always goes to the working main domain, no matter with which (dead) domain the link was added. */
+        br.getPage("https://download." + this.getHost() + "/ajax.php?action=getdownload&data=" + fid);
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }

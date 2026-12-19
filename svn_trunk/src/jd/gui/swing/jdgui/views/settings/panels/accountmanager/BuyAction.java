@@ -3,6 +3,7 @@ package jd.gui.swing.jdgui.views.settings.panels.accountmanager;
 import java.awt.Image;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.AbstractAction;
@@ -150,7 +151,13 @@ public class BuyAction extends AbstractAction {
                 if (solversOnly) {
                     filter.setFeatures(FEATURE.CAPTCHA_SOLVER);
                 }
-                final List<LazyHostPlugin> plugins = HostPluginController.getInstance().list(filter);
+                final List<LazyHostPlugin> plugins = new ArrayList<LazyHostPlugin>();
+                for (final LazyHostPlugin candidate : HostPluginController.getInstance().list(filter)) {
+                    /* Internal plugins (e.g. the offline plugin) are no real hosters and never offered. */
+                    if (!candidate.hasFeature(FEATURE.INTERNAL)) {
+                        plugins.add(candidate);
+                    }
+                }
                 final LazyHostPlugin[] options = plugins.toArray(new LazyHostPlugin[plugins.size()]);
                 final LazyHostPlugin defaultSelection = plg;
                 new EDTRunner() {

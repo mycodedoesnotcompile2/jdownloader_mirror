@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import jd.PluginWrapper;
 import jd.config.Property;
@@ -46,7 +47,7 @@ import org.appwork.utils.parser.UrlQuery;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
-@HostPlugin(revision = "$Revision: 51099 $", interfaceVersion = 3, names = { "icerbox.com" }, urls = { "https?://(?:www\\.)?icerbox\\.com/([A-Z0-9]{8})" })
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = { "icerbox.com" }, urls = { "https?://(?:www\\.)?icerbox\\.com/([A-Z0-9]{8})" })
 public class IcerBoxCom extends PluginForHost {
     private final String        baseURL                   = "https://icerbox.com";
     private final String        apiURL                    = "https://icerbox.com/api/v1";
@@ -378,7 +379,7 @@ public class IcerBoxCom extends PluginForHost {
             entries = (Map<String, Object>) parsedJson;
         } catch (final JSonMapperException ignore) {
             final String msg = "Invalid API response";
-            final long waitMillis = 1 * 60 * 1000;
+            final long waitMillis = TimeUnit.MINUTES.toMillis(1);
             if (link != null) {
                 throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg, waitMillis);
             } else {
@@ -426,10 +427,6 @@ public class IcerBoxCom extends PluginForHost {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
         return link.getAvailableStatus();
-    }
-
-    @Override
-    public void reset() {
     }
 
     @Override
@@ -497,10 +494,5 @@ public class IcerBoxCom extends PluginForHost {
         final String directlinkproperty = getDownloadModeDirectlinkProperty(account);
         final String dllink = link.getStringProperty(directlinkproperty);
         return dllink;
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        return false;
     }
 }

@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.TimeUnit;
 
 import jd.PluginWrapper;
 import jd.config.Property;
@@ -69,7 +70,7 @@ import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 import org.jdownloader.utils.HelpLinks;
 
-@HostPlugin(revision = "$Revision: 53997 $", interfaceVersion = 3, names = { "fshare.vn" }, urls = { "https?://(?:www\\.)?(?:mega\\.1280\\.com|fshare\\.vn)/file/([0-9A-Z]+)" })
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = { "fshare.vn" }, urls = { "https?://(?:www\\.)?(?:mega\\.1280\\.com|fshare\\.vn)/file/([0-9A-Z]+)" })
 public class FShareVn extends PluginForHost {
     private final String         SERVERERROR                            = "Tài nguyên bạn yêu cầu không tìm thấy";
     private final String         IPBLOCKED                              = "<li>Tài khoản của bạn thuộc GUEST nên chỉ tải xuống";
@@ -287,7 +288,7 @@ public class FShareVn extends PluginForHost {
                     account.setProperty(PROPERTY_ACCOUNT_API_HELP_DIALOG_SHOWN, true);
                     showAPICustomCredentialsRequiredInformation();
                 }
-                throw new AccountUnavailableException("Banned API credentials - read this: " + apiCredentialsHelpPage, 60 * 60 * 1000l);
+                throw new AccountUnavailableException("Banned API credentials - read this: " + apiCredentialsHelpPage, TimeUnit.HOURS.toMillis(1));
             }
         }
         final Map<String, Object> entries = restoreFromString(br.toString(), TypeRef.MAP);
@@ -315,7 +316,7 @@ public class FShareVn extends PluginForHost {
                     }
                 }
             }
-            throw new AccountUnavailableException("Session expired", 30 * 1000l);
+            throw new AccountUnavailableException("Session expired", TimeUnit.SECONDS.toMillis(30));
         } else if (br.getHttpConnection().getResponseCode() == 400) {
             logger.info("Seems like stored logintoken expired");
             if (account != null) {
@@ -326,7 +327,7 @@ public class FShareVn extends PluginForHost {
                     }
                 }
             }
-            throw new AccountUnavailableException("Login token invalid", 5 * 60 * 1000l);
+            throw new AccountUnavailableException("Login token invalid", TimeUnit.MINUTES.toMillis(5));
         } else if (br.getHttpConnection().getResponseCode() == 403) {
             /* 2021-07-09: E.g. {"code":403,"msg":"Application for vip accounts only"} */
             throw new AccountInvalidException(msg);
@@ -352,7 +353,7 @@ public class FShareVn extends PluginForHost {
                     message += "Please open the following URL if this didn't already happen automatically and follow the instructions to be able to continue using your fshare.vn premium account in JD.\r\n";
                     message += apiCredentialsHelpPage;
                     final ConfirmDialog dialog = new ConfirmDialog(UIOManager.LOGIC_COUNTDOWN, title, message);
-                    dialog.setTimeout(5 * 60 * 1000);
+                    dialog.setTimeout((int) TimeUnit.MINUTES.toMillis(5));
                     if (CrossSystem.isOpenBrowserSupported() && !Application.isHeadless()) {
                         CrossSystem.openURL(apiCredentialsHelpPage);
                     }
@@ -401,7 +402,7 @@ public class FShareVn extends PluginForHost {
         dllink = this.checkDirectLink(link, directlinkproperty);
         if (dllink == null) {
             if (br.containsHTML(IPBLOCKED)) {
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, 2 * 60 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.HOURS.toMillis(2));
             }
             /* 2021-08-03: Removed - not needed anymore?! */
             // simulateBrowser();
@@ -438,27 +439,27 @@ public class FShareVn extends PluginForHost {
                     break;
                 }
                 if (ajax.containsHTML("(?i)Too many download sessions") || ajax.containsHTML("(?i)Quá nhiều phiên tải")) {
-                    sleep(10 * 1001l, link);
+                    sleep(TimeUnit.SECONDS.toMillis(10), link);
                 }
             }
             if (ajax.containsHTML("(?i)Too many download sessions") || ajax.containsHTML("(?i)Quá nhiều phiên tải")) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Too many download sessions", 3 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Too many download sessions", TimeUnit.MINUTES.toMillis(3));
             } else if (ajax.getHttpConnection().getContentType().contains("application/json")) {
                 final Map<String, Object> data = JavaScriptEngineFactory.jsonToJavaMap(ajax.toString());
                 if (data.containsKey("errors")) {
-                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, ajax.toString(), 3 * 60 * 1000l);
+                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, ajax.toString(), TimeUnit.MINUTES.toMillis(3));
                 } else if (((Boolean) data.get("policydowload")) == Boolean.TRUE) {
                     throw new AccountRequiredException();
                 }
             }
             if (StringUtils.containsIgnoreCase(PluginJSonUtils.getJsonValue(ajax, "msg"), "Server error") && StringUtils.containsIgnoreCase(PluginJSonUtils.getJsonValue(ajax, "msg"), "please try again later")) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", 5 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", TimeUnit.MINUTES.toMillis(5));
             }
             dllink = PluginJSonUtils.getJsonValue(ajax, "url");
             if (dllink != null && br.containsHTML(IPBLOCKED) || ajax.containsHTML(IPBLOCKED)) {
                 final String nextDl = br.getRegex("LÆ°á»£t táº£i xuá»‘ng káº¿ tiáº¿p lÃ : ([^<>]+)<").getMatch(0);
                 logger.info("Next download: " + nextDl);
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, 2 * 60 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.HOURS.toMillis(2));
             }
             if (dllink == null) {
                 dllink = br.getRegex("window\\.location='(.*?)'").getMatch(0);
@@ -489,13 +490,13 @@ public class FShareVn extends PluginForHost {
             if (wait == null || dllink == null || !dllink.contains("fshare.vn")) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
-            sleep(Long.parseLong(wait) * 1001l, link);
+            sleep(TimeUnit.SECONDS.toMillis(Long.parseLong(wait)), link);
         }
         dl = jd.plugins.BrowserAdapter.openDownload(br, link, dllink, FREE_RESUME, FREE_MAXCHUNKS);
         if (!looksLikeDownloadableContent(dl.getConnection())) {
             br.followConnection(true);
             if (br.containsHTML(SERVERERROR)) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", 10 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", TimeUnit.MINUTES.toMillis(10));
             } else {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
@@ -511,7 +512,7 @@ public class FShareVn extends PluginForHost {
     /** Sets required headers and required language */
     public static Browser prepBrowserWebsite(final Browser br) throws IOException {
         /* Sometime the page is extremely slow! */
-        br.setReadTimeout(120 * 1000);
+        br.setReadTimeout((int) TimeUnit.MINUTES.toMillis(2));
         br.getHeaders().put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36");
         br.getHeaders().put("Accept-Language", "en-gb, en;q=0.9");
         br.getHeaders().put("Accept-Charset", "ISO-8859-1,utf-8;q=0.7,*;q=0.7");
@@ -532,7 +533,7 @@ public class FShareVn extends PluginForHost {
      */
     private Browser prepBrowserAPI(final Browser br) {
         /* Sometimes their API is extremely slow! */
-        br.setReadTimeout(120 * 1000);
+        br.setReadTimeout((int) TimeUnit.MINUTES.toMillis(2));
         br.setAllowedResponseCodes(new int[] { 201, 400, 405, 406, 410, 424, 500 });
         /* Important! According to their API docs, API key ("App Key") is bound to User-Agent! */
         br.setHeader("User-Agent", getApiUserAgent());
@@ -610,13 +611,13 @@ public class FShareVn extends PluginForHost {
                 if (!looksLikeDownloadableContent(dl.getConnection())) {
                     br.followConnection(true);
                     if (br.containsHTML(SERVERERROR)) {
-                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", 10 * 60 * 1000l);
+                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", TimeUnit.MINUTES.toMillis(10));
                     } else if (br.containsHTML("(?i)>\\s*Quý khách đã vượt quá số lượt tải trong ngày")) {
                         /*
                          * Reached daily downloadlimit: <p class="content">Quý khách đã vượt quá số lượt tải trong ngày. Vui lòng đăng ký
                          * hoặc đăng nhập để nhận thêm lượt tải và nhiều ưu đãi khác </p>
                          */
-                        throw new AccountUnavailableException("Daily downloadlimit reached", 5 * 60 * 1000l);
+                        throw new AccountUnavailableException("Daily downloadlimit reached", TimeUnit.MINUTES.toMillis(5));
                     } else if (br.containsHTML("(?i)>\\s*Đã có lỗi xảy ra")) {
                         /* 2021-07-05 */
                         throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown error occured");
@@ -672,7 +673,7 @@ public class FShareVn extends PluginForHost {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
             if (StringUtils.containsIgnoreCase(dllink, "Server error") && StringUtils.containsIgnoreCase(dllink, "please try again later")) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", 5 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error", TimeUnit.MINUTES.toMillis(5));
             } else if (dllink.contains("logout")) {
                 throw new PluginException(LinkStatus.ERROR_FATAL, "FATAL premium error");
             }
@@ -755,7 +756,7 @@ public class FShareVn extends PluginForHost {
                 logger.info("Failed to find direct-URL --> Either user has disabled direct downloads in account or we have an error");
                 br.followConnection();
                 if (br.containsHTML("Your account is being used from another device")) {
-                    throw new AccountUnavailableException("Your account is being used from another device", 5 * 60 * 1000l);
+                    throw new AccountUnavailableException("Your account is being used from another device", TimeUnit.MINUTES.toMillis(5));
                 } else if (br.containsHTML(">\\s*Fshare suspect this account has been stolen or is being used by other people\\.|Please press “confirm” to get a verification code, it’s sent to your email address\\.<")) {
                     throw new PluginException(LinkStatus.ERROR_PREMIUM, "Account determined as stolen or shared...", PluginException.VALUE_ID_PREMIUM_DISABLE);
                 }
@@ -783,20 +784,20 @@ public class FShareVn extends PluginForHost {
                         dlfast.put("fcode5", "");
                         ajax.submitForm(dlfast);
                         if (ajax.containsHTML("Too many download sessions") || ajax.containsHTML("Quá nhiều phiên tải")) {
-                            sleep(10 * 1001l, link);
+                            sleep(TimeUnit.SECONDS.toMillis(10), link);
                             continue;
                         }
                         dllink = PluginJSonUtils.getJsonValue(ajax, "url");
                     }
                     if (ajax.containsHTML("Too many download sessions") || ajax.containsHTML("Quá nhiều phiên tải")) {
-                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Too many download sessions", 3 * 60 * 1000l);
+                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Too many download sessions", TimeUnit.MINUTES.toMillis(3));
                     } else if (ajax.containsHTML("\"errors\":")) {
-                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown error occured", 3 * 60 * 1000l);
+                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Unknown error occured", TimeUnit.MINUTES.toMillis(3));
                     }
                     if (dllink == null) {
                         final String msg = PluginJSonUtils.getJsonValue(ajax, "msg");
                         if (StringUtils.containsIgnoreCase(msg, "try again")) {
-                            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg, 5 * 60 * 1000l);
+                            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, msg, TimeUnit.MINUTES.toMillis(5));
                         }
                     }
                 }
@@ -832,11 +833,6 @@ public class FShareVn extends PluginForHost {
         synchronized (account) {
             return account.getStringProperty(PROPERTY_ACCOUNT_TOKEN);
         }
-    }
-
-    @Override
-    public boolean hasAutoCaptcha() {
-        return false;
     }
 
     private String getAPIHost() {
@@ -913,7 +909,7 @@ public class FShareVn extends PluginForHost {
                 if (br.containsHTML("Tài khoản của quý khách hiện đang đăng nhập trên nhiều thiết")) {
                     // Tài khoản của quý khách hiện đang đăng nhập trên nhiều thiết bị và trình duyệt.Quý khách vui lòng đăng xuất trên các
                     // thiết bị hoặc trình duyệt trước đó và tiến hành đăng nhập lại.
-                    throw new AccountUnavailableException("Your account is currently logged on multiple devices and browsers. Please log out on the device or browser beforehand and proceed to log in again.", 5 * 60 * 1000l);
+                    throw new AccountUnavailableException("Your account is currently logged on multiple devices and browsers. Please log out on the device or browser beforehand and proceed to log in again.", TimeUnit.MINUTES.toMillis(5));
                 }
                 loginform = br.getFormbyProperty("id", "form-signup");
                 if (loginform != null && loginform.hasInputFieldByName("LoginForm%5BverifyCode%5D")) {
@@ -1041,7 +1037,7 @@ public class FShareVn extends PluginForHost {
                 final String sessionID = (String) entries.get("session_id");
                 if (StringUtils.isEmpty(token) || StringUtils.isEmpty(sessionID)) {
                     /* This should never happen as the above errorhandling should cover all errors already */
-                    throw new AccountUnavailableException("Unknown login failure", 5 * 60 * 1000l);
+                    throw new AccountUnavailableException("Unknown login failure", TimeUnit.MINUTES.toMillis(5));
                 }
                 /* Same cookie key as in browser (website-version) but not usable for website-sessions! */
                 br.setCookie(getAPIHost(), "session_id", sessionID);
@@ -1090,7 +1086,7 @@ public class FShareVn extends PluginForHost {
                     validuntil = TimeFormatter.getMilliSeconds(validUntil, "dd/MM/yyyy", Locale.ENGLISH);
                 }
                 // if (validuntil > 0) {
-                // validuntil += 24 * 60 * 60 * 1000l;
+                // validuntil += TimeUnit.HOURS.toMillis(24);
                 // }
                 ai.setValidUntil(validuntil, br, "EEE, dd MMM yyyy HH:mm:ss z");
             }
@@ -1112,7 +1108,7 @@ public class FShareVn extends PluginForHost {
                 validuntil = TimeFormatter.getMilliSeconds(validUntil, "dd/MM/yyyy", Locale.ENGLISH);
             }
             if (validuntil > 0) {
-                validuntil += 24 * 60 * 60 * 1000l;
+                validuntil += TimeUnit.HOURS.toMillis(24);
             }
             ai.setValidUntil(validuntil, br, "EEE, dd MMM yyyy HH:mm:ss z");
             account.setMaxSimultanDownloads(ACCOUNT_PREMIUM_MAXDOWNLOADS);
@@ -1153,7 +1149,7 @@ public class FShareVn extends PluginForHost {
             ai.setStatus(account_type);
             account.setType(AccountType.PREMIUM);
         } else {
-            final long validuntil = JavaScriptEngineFactory.toLong(expire_vip, 0) * 1000l;
+            final long validuntil = TimeUnit.SECONDS.toMillis(JavaScriptEngineFactory.toLong(expire_vip, 0));
             if (validuntil > System.currentTimeMillis()) {
                 ai.setValidUntil(validuntil, this.br);
                 account.setMaxSimultanDownloads(ACCOUNT_PREMIUM_MAXDOWNLOADS);
@@ -1174,10 +1170,6 @@ public class FShareVn extends PluginForHost {
             }
         }
         return ai;
-    }
-
-    @Override
-    public void reset() {
     }
 
     @Override

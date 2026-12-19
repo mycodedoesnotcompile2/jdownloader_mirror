@@ -1,10 +1,6 @@
 package org.jdownloader.gui.views.downloads.columns;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
-import java.util.EnumSet;
-import java.util.List;
 import java.util.Set;
 
 import javax.swing.Icon;
@@ -30,7 +26,7 @@ import net.miginfocom.swing.MigLayout;
 /**
  * Shows the captcha types which were requested for a download link (RAM only, see {@link CaptchaAttemptStats}). A link shows icon and name
  * of its type. A package shows icon and name if all its links used the same type, else only the icons (like the hoster column). "~" if no
- * captcha was requested. The tooltip lists all types, one per line. The types are always ordered alphabetically by their display name.
+ * captcha was requested. The tooltip lists all types, one per line. The order of the types is the declaration order of {@link CAPTCHA_TYPE}, which is alphabetical by display name (no sorting here).
  */
 public class CaptchaTypeColumn extends ExtColumn<AbstractNode> {
     private static final long                serialVersionUID = 1L;
@@ -38,12 +34,6 @@ public class CaptchaTypeColumn extends ExtColumn<AbstractNode> {
     private static final String              NONE             = "~";
     private static final int                 MAX_ICONS        = 10;
     private static final int                 ICON_WIDTH       = 19;
-    private static final Comparator<CAPTCHA_TYPE> BY_NAME     = new Comparator<CAPTCHA_TYPE>() {
-                                                                  @Override
-                                                                  public int compare(final CAPTCHA_TYPE o1, final CAPTCHA_TYPE o2) {
-                                                                      return o1.getDisplayName().compareToIgnoreCase(o2.getDisplayName());
-                                                                  }
-                                                              };
     private final MigPanel                   panel;
     private final RenderLabel[]              labels;
     private final Icon                       moreIcon;
@@ -86,14 +76,6 @@ public class CaptchaTypeColumn extends ExtColumn<AbstractNode> {
         resetRenderer();
     }
 
-    /** The captcha types of the node ordered by name: the types of the link, of all links of the package, empty for anything else. */
-    private List<CAPTCHA_TYPE> getTypes(final AbstractNode value) {
-        final Set<CAPTCHA_TYPE> types = collectTypes(value);
-        final List<CAPTCHA_TYPE> ret = new ArrayList<CAPTCHA_TYPE>(types);
-        Collections.sort(ret, BY_NAME);
-        return ret;
-    }
-
     /** The captcha types of the node, empty if there are none. Subclasses can show other types, e.g. the expected ones. */
     protected Set<CAPTCHA_TYPE> collectTypes(final AbstractNode value) {
         if (value instanceof DownloadLink) {
@@ -101,19 +83,19 @@ public class CaptchaTypeColumn extends ExtColumn<AbstractNode> {
         } else if (value instanceof FilePackage) {
             return CaptchaAttemptStats.getCaptchaTypes((FilePackage) value);
         } else {
-            return EnumSet.noneOf(CAPTCHA_TYPE.class);
+            return Collections.emptySet();
         }
     }
 
     /** Name of the first type, empty if there is none. */
     private String getSortValue(final AbstractNode value) {
-        final List<CAPTCHA_TYPE> types = getTypes(value);
-        return types.isEmpty() ? "" : types.get(0).getDisplayName();
+        final Set<CAPTCHA_TYPE> types = collectTypes(value);
+        return types.isEmpty() ? "" : types.iterator().next().getDisplayName();
     }
 
     @Override
     public void configureRendererComponent(final AbstractNode value, final boolean isSelected, final boolean hasFocus, final int row, final int column) {
-        final List<CAPTCHA_TYPE> types = getTypes(value);
+        final Set<CAPTCHA_TYPE> types = collectTypes(value);
         if (types.isEmpty()) {
             labels[0].setVisible(true);
             labels[0].setIcon(null);
@@ -121,8 +103,9 @@ public class CaptchaTypeColumn extends ExtColumn<AbstractNode> {
         } else if (types.size() == 1) {
             /* One type for the link or for all links of the package: icon and name. */
             labels[0].setVisible(true);
-            labels[0].setIcon(types.get(0).getIcon());
-            labels[0].setText(types.get(0).getDisplayName());
+            final CAPTCHA_TYPE type = types.iterator().next();
+            labels[0].setIcon(type.getIcon());
+            labels[0].setText(type.getDisplayName());
         } else {
             /* Several types: only the icons, a "more" icon if they do not fit. */
             final int count = (getTableColumn().getWidth() - 6) / ICON_WIDTH;
@@ -143,16 +126,18 @@ public class CaptchaTypeColumn extends ExtColumn<AbstractNode> {
     /** All captcha types, one per line. */
     @Override
     protected String getTooltipText(final AbstractNode value) {
-        final List<CAPTCHA_TYPE> types = getTypes(value);
+        final Set<CAPTCHA_TYPE> types = collectTypes(value);
         if (types.isEmpty()) {
             return null;
         }
         final StringBuilder sb = new StringBuilder("<html>");
-        for (int i = 0; i < types.size(); i++) {
-            if (i > 0) {
+        boolean first = true;
+        for (final CAPTCHA_TYPE type : types) {
+            if (!first) {
                 sb.append("<br>");
             }
-            sb.append(types.get(i).getDisplayName().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"));
+            first = false;
+            sb.append(type.getDisplayName().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"));
         }
         sb.append("</html>");
         return sb.toString();

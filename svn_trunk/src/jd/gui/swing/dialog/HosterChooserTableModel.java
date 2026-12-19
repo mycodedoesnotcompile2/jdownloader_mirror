@@ -37,8 +37,22 @@ public class HosterChooserTableModel extends ExtTableModel<LazyHostPlugin> {
     private String               text;
 
     public HosterChooserTableModel(List<LazyHostPlugin> plugins) {
-        super("HosterChooserTableModel");
-        this.allPlugins = plugins;
+        this("HosterChooserTableModel", plugins);
+    }
+
+    /**
+     * @param tableID
+     *            unique table ID, column visibility, order and widths are persisted under it. Subclasses with other columns need an own ID.
+     */
+    protected HosterChooserTableModel(final String tableID, List<LazyHostPlugin> plugins) {
+        super(tableID);
+        /* Internal plugins (e.g. the offline plugin) are no real hosters and never offered. */
+        this.allPlugins = new ArrayList<LazyHostPlugin>(plugins.size());
+        for (final LazyHostPlugin plugin : plugins) {
+            if (!plugin.hasFeature(LazyPlugin.FEATURE.INTERNAL)) {
+                allPlugins.add(plugin);
+            }
+        }
     }
 
     @Override
@@ -119,6 +133,11 @@ public class HosterChooserTableModel extends ExtTableModel<LazyHostPlugin> {
         }
     }
 
+    /** @return the cleaned text the list is filtered by, empty if it is not filtered */
+    protected String getFilterText() {
+        return text == null ? "" : text;
+    }
+
     protected String toRegex(String text) {
         return clean(text).replaceAll("\\W", ".*");
     }
@@ -192,6 +211,11 @@ public class HosterChooserTableModel extends ExtTableModel<LazyHostPlugin> {
                 return value.getDisplayName();
             }
         });
+        addLastColumn();
+    }
+
+    /** Adds the last column, by default the features of the plugin. Subclasses can show something else. */
+    protected void addLastColumn() {
         addColumn(new ExtTextColumn<LazyHostPlugin>(_GUI.T.HosterChooserTableModel_column_features()) {
             @Override
             public boolean isHidable() {

@@ -18,6 +18,7 @@ import org.jdownloader.gui.IconKey;
 import org.jdownloader.gui.settings.AbstractConfigPanel;
 import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.images.AbstractIcon;
+import org.jdownloader.images.NewTheme;
 import org.jdownloader.settings.GraphicalUserInterfaceSettings;
 import org.jdownloader.settings.staticreferences.CFG_CAPTCHA;
 
@@ -69,18 +70,18 @@ public class CaptchaConfigPanel extends AbstractConfigPanel {
         solversScrollPane.getVerticalScrollBar().setUnitIncrement(20);
         /* No frame around the whole tab: the tables inside have their own, a second one would be a double border (like in the rules tab). */
         solversScrollPane.setBorder(null);
-        tabs.addTab(_GUI.T.CaptchaConfigPanel_solverOverviewAndSettings(), solversScrollPane);
+        tabs.addTab(_GUI.T.CaptchaConfigPanel_solverOverviewAndSettings(), NewTheme.I().getIcon(IconKey.ICON_OCR, 18), solversScrollPane);
         this.rulesContainer = new CaptchaRulesContainer();
-        tabs.addTab("Captcha Rules", rulesContainer);
+        tabs.addTab("Captcha Rules", NewTheme.I().getIcon(IconKey.ICON_FILTER, 18), rulesContainer);
         this.solverComparisonContainer = new SolverComparisonContainer();
-        tabs.addTab(_GUI.T.CaptchaSolverComparison_tab_title(), solverComparisonContainer);
+        tabs.addTab(_GUI.T.CaptchaSolverComparison_tab_title(), NewTheme.I().getIcon(IconKey.ICON_LIST, 18), solverComparisonContainer);
         /* Always shown in the IDE; in the stable only via the (advanced settings only) setting "ShowCaptchaDebugPanel". */
         if (isDebugPanelAvailable()) {
             /* The panel is not Scrollable, so without an explicit unit increment one wheel step only scrolls a few pixels. */
             final CaptchaTestPanel testPanel = this.testPanel = new CaptchaTestPanel();
             final JScrollPane testScrollPane = this.testScrollPane = new JScrollPane(testPanel);
             testScrollPane.getVerticalScrollBar().setUnitIncrement(20);
-            tabs.addTab("Test & Debug", testScrollPane);
+            tabs.addTab("Test & Debug", NewTheme.I().getIcon(IconKey.ICON_BUG, 18), testScrollPane);
             debugTabShown = true;
         }
         add(tabs);

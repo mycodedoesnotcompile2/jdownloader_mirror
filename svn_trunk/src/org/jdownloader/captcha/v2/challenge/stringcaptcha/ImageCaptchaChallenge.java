@@ -89,9 +89,8 @@ public abstract class ImageCaptchaChallenge<T> extends Challenge<T> {
     }
 
     /**
-     * @return true if the min. and max. length is the same, which means that the answer must have exactly this number of characters.<br>
-     *         TODO: The captcha dialog could close itself automatically as soon as the entered text has this exact length. This was not
-     *         added yet because users may want to check their input before sending it.
+     * @return true if the min. and max. length is the same, which means that the answer must have exactly this number of characters.
+     *         The captcha dialog confirms itself as soon as the user entered a text of this length (auto confirm).
      */
     public boolean hasFixedLength() {
         return getMaxLength() > 0 && getMinLength() == getMaxLength();

@@ -53,7 +53,7 @@ import org.jdownloader.captcha.v2.challenge.hcaptcha.AbstractHCaptcha;
 import org.jdownloader.captcha.v2.challenge.hcaptcha.CaptchaHelperHostPluginHCaptcha;
 import org.jdownloader.captcha.v2.challenge.recaptcha.v2.CaptchaHelperHostPluginRecaptchaV2;
 
-@HostPlugin(revision = "$Revision: 54312 $", interfaceVersion = 2, names = { "mountfile.net" }, urls = { "https?://(?:www\\.)?mountfile\\.net/(?!d/)[A-Za-z0-9]+" })
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 2, names = { "mountfile.net" }, urls = { "https?://(?:www\\.)?mountfile\\.net/(?!d/)[A-Za-z0-9]+" })
 public class MountFileNet extends PluginForHost {
     /* For reconnect special handling */
     private static Object            CTRLLOCK                      = new Object();
@@ -71,10 +71,6 @@ public class MountFileNet extends PluginForHost {
     @Override
     public String getAGBLink() {
         return "https://" + getHost() + "/terms/";
-    }
-
-    public boolean hasAutoCaptcha() {
-        return false;
     }
 
     public boolean hasCaptcha(DownloadLink link, jd.plugins.Account acc) {
@@ -134,7 +130,7 @@ public class MountFileNet extends PluginForHost {
             reconnectWait = br.getRegex("(?i)Please wait (\\d+) minutes before downloading next file or").getMatch(0);
         }
         if (reconnectWait != null) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, Integer.parseInt(reconnectWait) * 60 * 1001l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, TimeUnit.MINUTES.toMillis(Integer.parseInt(reconnectWait)));
         }
     }
 
@@ -384,13 +380,5 @@ public class MountFileNet extends PluginForHost {
 
     private void setConfigElements() {
         this.getConfig().addEntry(new ConfigEntry(ConfigContainer.TYPE_CHECKBOX, this.getPluginConfig(), this.EXPERIMENTALHANDLING, JDL.L("plugins.hoster.mountfilenet.useExperimentalWaittimeHandling", "Activate experimental waittime handling to prevent additional captchas?")).setDefaultValue(false));
-    }
-
-    @Override
-    public void reset() {
-    }
-
-    @Override
-    public void resetDownloadlink(final DownloadLink link) {
     }
 }

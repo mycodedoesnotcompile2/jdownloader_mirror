@@ -20,7 +20,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -62,6 +61,7 @@ import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.images.NewTheme;
 import org.jdownloader.logging.LogController;
 import org.jdownloader.plugins.components.captchasolver.PluginForCaptchaSolverSolverService;
+import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.plugins.controller.host.HostPluginController;
 import org.jdownloader.plugins.controller.host.LazyHostPlugin;
 import org.jdownloader.plugins.controller.host.LazyHostPluginFilter;
@@ -160,6 +160,7 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
     private JProgressBar        progressBar;
     private JButton             backButton;
     /* The result of the last time step 3 was entered, used to open the comparison table. */
+    private final CaptchaWizardExpectedTypes expectedTypes = new CaptchaWizardExpectedTypes();
     private Set<CAPTCHA_TYPE>   requiredTypes = new LinkedHashSet<CAPTCHA_TYPE>();
     private boolean             anySolverSolvesAll = false;
     /* The solvers the table of the last step showed, they are highlighted in the comparison table. */
@@ -402,10 +403,26 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         if (e.getSource() == getOkButton() && step < STEPS - 1) {
             if (step == STEP_PRECHECK) {
                 applyPrecheck();
+            } else if (step == STEP_DOMAINS) {
+                /* Entries without captcha type are irrelevant for the next steps. */
+                domainTable.removeEntriesWithoutType();
             }
             step++;
             updateStepState();
-            if (step == STEP_TYPES) {
+            if (step == STEP_DOMAINS) {
+                /*
+                 * The add domain dialog needs the captcha types of all hosters: Load them in the background. This starts a moment later, so
+                 * the step is completely shown first and does not hang. Collecting the hosters is done by then as well.
+                 */
+                final javax.swing.Timer preloadTimer = new javax.swing.Timer(300, new ActionListener() {
+                    @Override
+                    public void actionPerformed(final ActionEvent event) {
+                        expectedTypes.preload(getAddableDomains());
+                    }
+                });
+                preloadTimer.setRepeats(false);
+                preloadTimer.start();
+            } else if (step == STEP_TYPES) {
                 onTypesStepEntered();
             } else if (step == STEP_SOLVERS) {
                 onSolverStepEntered();
@@ -1013,7 +1030,7 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         panel.add(infoPanel, "wmin 0");
         /* What happens on Finish, both enabled by default. */
         panel.add(new JSeparator(), "gaptop 10");
-        panel.add(createHeader(_GUI.T.CaptchaWizard_finish_header(), IconKey.ICON_OK));
+        panel.add(createHeader(_GUI.T.CaptchaWizard_finish_header()));
         sortOrderCheckBox = new JCheckBox(_GUI.T.CaptchaWizard_finish_sortOrder(), true);
         openComparisonCheckBox = new JCheckBox(_GUI.T.CaptchaWizard_finish_openComparison(), true);
         /* Only offered if it makes sense, see updateDisableManualOption(). Never ticked by default. It comes before sorting. */
@@ -1040,7 +1057,7 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         return new JLabel("<html>" + text + "</html>", NewTheme.I().getIcon(IconKey.ICON_INFO, 18), JLabel.LEADING);
     }
 
-    /** The sort order checkbox tells which kind of solver comes first. Nothing is added if the user does not care (both methods). */
+    /** The sort order checkbox names the choice the user made in step 1. */
     private void updateSortOrderLabel() {
         switch (getMethod()) {
         case MANUAL:
@@ -1103,7 +1120,15 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         }
         final boolean anyDomain = !domainTable.getEnabledEntries().isEmpty();
         /* An empty list asks to add an entry, a list without any ticked entry asks to select one. */
-        domainHintLabel.setText(domainTable.getAllEntries().isEmpty() ? _GUI.T.CaptchaWizard_step2_nothingAdded() : _GUI.T.CaptchaWizard_step2_nothingSelected());
+        final String hint;
+        if (domainTable.getAllEntries().isEmpty()) {
+            hint = _GUI.T.CaptchaWizard_step2_nothingAdded();
+        } else if (domainTable.hasEnabledEntriesWithoutType()) {
+            hint = _GUI.T.CaptchaWizard_step2_chooseType();
+        } else {
+            hint = _GUI.T.CaptchaWizard_step2_nothingSelected();
+        }
+        domainHintLabel.setText(hint);
         domainHintLabel.setVisible(!anyDomain);
         switch (step) {
         case STEP_DOMAINS:
@@ -1138,8 +1163,7 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         if (stored != null) {
             for (final String domain : stored) {
                 if (StringUtils.isNotEmpty(domain) && knownDomains.add(domain.toLowerCase(Locale.ENGLISH))) {
-                    /* TODO: Placeholder captcha type, see getAddableDomains(). */
-                    ret.add(new CaptchaWizardEntry(domain, getRandomCaptchaType(), null, true));
+                    ret.addAll(createEntries(domain));
                 }
             }
         }
@@ -1157,10 +1181,8 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
 
     /**
      * All hoster plugins the user can add, except multihosters and captcha solver plugins (neither of them has captchas of its own). The
-     * list is collected only once, domains which are already in the table are offered as well.<br>
-     * TODO: Plugins do not know yet which captcha types they can request. As soon as they do (see the planned
-     * {@code getExpectedCaptchaTypes()} of the plugins), only domains with at least one expected captcha type must be offered here, and
-     * the captcha types of the added domain must be the expected ones instead of {@link #getRandomCaptchaType()}.
+     * list is collected only once, domains which are already in the table are offered as well. The captcha types of an added domain are
+     * the ones its plugin expects, see {@link #createEntries(String)}.
      */
     private List<LazyHostPlugin> getAddableDomains() {
         if (addableHosters != null) {
@@ -1178,6 +1200,10 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
             if (plugin.isFallbackPlugin() || StringUtils.isEmpty(plugin.getHost())) {
                 continue;
             }
+            if (plugin.hasFeature(LazyPlugin.FEATURE.INTERNAL)) {
+                /* Internal plugins (e.g. the offline plugin) are no real hosters. */
+                continue;
+            }
             if (!excluded.contains(plugin.getHost().toLowerCase(Locale.ENGLISH))) {
                 ret.add(plugin);
             }
@@ -1187,16 +1213,28 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
     }
 
     /**
-     * TODO: Placeholder until plugins know their expected captcha types (see {@link #getAddableDomains()}): A random captcha type is
-     * chosen for the added domain.
+     * Creates one entry per captcha type the domain is expected to request, see {@link CaptchaWizardExpectedTypes} (session, plugin,
+     * history). If none is known, one entry without captcha type is created, the user chooses the type in the table.
      */
-    private CAPTCHA_TYPE getRandomCaptchaType() {
-        final List<CAPTCHA_TYPE> types = new ArrayList<CAPTCHA_TYPE>(CaptchaType.getProcessableCaptchaTypes());
-        return types.get(new Random().nextInt(types.size()));
+    private List<CaptchaWizardEntry> createEntries(final String domain) {
+        final List<CaptchaWizardEntry> ret = new ArrayList<CaptchaWizardEntry>();
+        hosterLoop: for (final LazyHostPlugin lazy : getAddableDomains()) {
+            if (lazy.getHost().equalsIgnoreCase(domain)) {
+                for (final CAPTCHA_TYPE type : expectedTypes.get(lazy)) {
+                    ret.add(new CaptchaWizardEntry(domain, type, null, true));
+                }
+                break hosterLoop;
+            }
+        }
+        if (ret.isEmpty()) {
+            /* Nothing expected: no captcha type, the user chooses it in the table. */
+            ret.add(new CaptchaWizardEntry(domain, null, null, true));
+        }
+        return ret;
     }
 
     private void onAddDomain() {
-        final String domain = CaptchaWizardAddDomainDialog.showDialog(getAddableDomains());
+        final String domain = CaptchaWizardAddDomainDialog.showDialog(getAddableDomains(), expectedTypes);
         if (domain == null) {
             return;
         }
@@ -1212,7 +1250,7 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
             return;
         }
         /* Added entries are sorted in by their captcha type and selected. */
-        domainTable.addEntries(Collections.singletonList(new CaptchaWizardEntry(domain, getRandomCaptchaType(), null, true)));
+        domainTable.addEntries(createEntries(domain));
     }
 
     /** Step 3: Collects the captcha types of the selected entries and shows them. */

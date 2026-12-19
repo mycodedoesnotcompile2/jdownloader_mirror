@@ -26,6 +26,7 @@ import java.awt.event.WindowFocusListener;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.AbstractDocument;
@@ -51,6 +52,8 @@ public class CaptchaDialog extends AbstractImageCaptchaDialog<String> implements
     private ExtTextField textField;
     private ExtTextField lengthField;
     private String       suggest;
+    /* Set as soon as the dialog confirmed itself, so it happens only once. */
+    private boolean      autoConfirmed = false;
 
     public CaptchaDialog(BasicCaptchaChallenge captchaChallenge, final int flag, DialogType type, final DomainInfo DomainInfo, final Image image, final String explain) {
         this(captchaChallenge, flag, type, DomainInfo, new Image[] { image }, explain);
@@ -154,6 +157,7 @@ public class CaptchaDialog extends AbstractImageCaptchaDialog<String> implements
             @Override
             public void insertUpdate(DocumentEvent e) {
                 updateOkButtonEnabled();
+                autoConfirmIfComplete();
             }
 
             @Override
@@ -203,6 +207,33 @@ public class CaptchaDialog extends AbstractImageCaptchaDialog<String> implements
         final BasicCaptchaChallenge basicChallenge = (BasicCaptchaChallenge) challenge;
         okButton.setEnabled(basicChallenge.isValidLength(textField.getText()));
         updateLengthInfo();
+    }
+
+    /**
+     * Auto confirm: If the challenge requires an exact length (min. = max. length), the dialog is confirmed as soon as the user entered a
+     * text of this length. A prefilled suggestion is no user input and never confirms the dialog. Typing more characters is not possible
+     * anyway (see the document filter), so the user cannot be interrupted in the middle of the input.
+     */
+    private void autoConfirmIfComplete() {
+        final ExtTextField textField = this.textField;
+        final JButton okButton = this.okButton;
+        if (autoConfirmed || textField == null || okButton == null || !(challenge instanceof BasicCaptchaChallenge)) {
+            return;
+        }
+        final BasicCaptchaChallenge basicChallenge = (BasicCaptchaChallenge) challenge;
+        if (!basicChallenge.hasFixedLength() || !hasUserInput() || !basicChallenge.isValidLength(textField.getText())) {
+            return;
+        }
+        autoConfirmed = true;
+        /* Not inside the document change: closing the dialog there would modify the document while it is notifying its listeners. */
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                if (okButton.isEnabled()) {
+                    okButton.doClick();
+                }
+            }
+        });
     }
 
     /** Shows the number of entered characters and how many are required. */

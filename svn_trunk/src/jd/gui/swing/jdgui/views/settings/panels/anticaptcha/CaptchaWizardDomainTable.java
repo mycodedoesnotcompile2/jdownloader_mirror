@@ -1,5 +1,7 @@
 package jd.gui.swing.jdgui.views.settings.panels.anticaptcha;
 
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -9,9 +11,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import javax.swing.DefaultComboBoxModel;
+import javax.swing.SwingUtilities;
+
 import java.awt.Component;
 
 import javax.swing.Icon;
+import javax.swing.JComponent;
+import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import javax.swing.JTable;
 import javax.swing.table.JTableHeader;
@@ -20,14 +27,18 @@ import org.appwork.swing.exttable.ExtColumn;
 import org.appwork.swing.exttable.ExtTableHeaderRenderer;
 import org.appwork.swing.exttable.ExtTableModel;
 import org.appwork.swing.exttable.columns.ExtCheckColumn;
+import org.appwork.swing.exttable.columns.ExtComboColumn;
 import org.appwork.swing.exttable.columns.ExtTextColumn;
 import org.jdownloader.DomainInfo;
+import org.jdownloader.actions.AppAction;
 import org.jdownloader.gui.IconKey;
 import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.images.NewTheme;
 
 import jd.gui.swing.jdgui.BasicJDTable;
 import jd.gui.swing.jdgui.views.settings.components.ToggleEnabledSelectionAction;
+import jd.plugins.CaptchaType;
+import jd.plugins.CaptchaType.CAPTCHA_TYPE;
 
 /**
  * Domain table of the {@link CaptchaWizardDialog}: one row per (domain, captcha type) with a check box to select it. The rows are sorted by
@@ -63,6 +74,19 @@ public class CaptchaWizardDomainTable extends BasicJDTable<CaptchaWizardEntry> {
                 scrollRectToVisible(getCellRect(row, 0, true));
             }
         }
+        /* An added entry without captcha type opens its dropdown right away, the user has to choose a type. */
+        entryLoop: for (final CaptchaWizardEntry entry : added) {
+            if (!entry.hasCaptchaType()) {
+                final CaptchaWizardEntry typeless = entry;
+                SwingUtilities.invokeLater(new Runnable() {
+                    @Override
+                    public void run() {
+                        getWizardModel().openTypeDropdown(typeless);
+                    }
+                });
+                break entryLoop;
+            }
+        }
     }
 
     /** Enables the given rows (which are already in the table), selects them and scrolls to the first one. */
@@ -87,15 +111,30 @@ public class CaptchaWizardDomainTable extends BasicJDTable<CaptchaWizardEntry> {
         return new ArrayList<CaptchaWizardEntry>(getModel().getTableData());
     }
 
-    /** The entries whose check box is ticked. */
+    /** The entries with a captcha type whose check box is ticked. Entries without captcha type are never returned. */
     public List<CaptchaWizardEntry> getEnabledEntries() {
         final List<CaptchaWizardEntry> ret = new ArrayList<CaptchaWizardEntry>();
         for (final CaptchaWizardEntry entry : getModel().getTableData()) {
-            if (entry.isEnabled()) {
+            if (entry.isEnabled() && entry.hasCaptchaType()) {
                 ret.add(entry);
             }
         }
         return ret;
+    }
+
+    /** True if a ticked entry has no captcha type yet. */
+    public boolean hasEnabledEntriesWithoutType() {
+        for (final CaptchaWizardEntry entry : getModel().getTableData()) {
+            if (entry.isEnabled() && !entry.hasCaptchaType()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Removes all entries without captcha type, they are not relevant for the next steps. */
+    public void removeEntriesWithoutType() {
+        getWizardModel().removeEntriesWithoutType();
     }
 
     @Override
@@ -122,13 +161,41 @@ public class CaptchaWizardDomainTable extends BasicJDTable<CaptchaWizardEntry> {
                 CaptchaWizardDomainTable.this.repaint();
             }
         });
-        /* On purpose no "Remove" and no Delete shortcut: The entries can only be disabled, not removed. */
+        popup.add(new JMenuItem(new RemoveAction(selection)));
         return popup;
+    }
+
+    /* Delete removes the selected entries right away, there is no confirmation (also not without Shift): they are easily added again. */
+    @Override
+    protected boolean onShortcutDelete(final List<CaptchaWizardEntry> selectedObjects, final KeyEvent evt, final boolean direct) {
+        new RemoveAction(selectedObjects).actionPerformed(null);
+        return true;
+    }
+
+    /** Removes entries from the table (context menu and Delete key). */
+    private class RemoveAction extends AppAction {
+        private static final long                serialVersionUID = 1L;
+        private final List<CaptchaWizardEntry> entries;
+
+        private RemoveAction(final List<CaptchaWizardEntry> entries) {
+            this.entries = new ArrayList<CaptchaWizardEntry>(entries);
+            setName(_GUI.T.literally_remove());
+            setIconKey(IconKey.ICON_REMOVE);
+        }
+
+        @Override
+        public void actionPerformed(final ActionEvent e) {
+            if (entries.isEmpty()) {
+                return;
+            }
+            getWizardModel().removeEntries(entries);
+        }
     }
 
     private static class Model extends ExtTableModel<CaptchaWizardEntry> {
         private static final long serialVersionUID = 1L;
         private final Runnable    onChange;
+        private TypeColumn        typeColumn;
 
         private Model(final Runnable onChange) {
             super("CaptchaWizardDomainTable");
@@ -141,13 +208,13 @@ public class CaptchaWizardDomainTable extends BasicJDTable<CaptchaWizardEntry> {
             }
         }
 
-        /** Sorted by captcha type, then by domain. */
+        /** Sorted by captcha type (entries without captcha type are grouped at the end), then by domain. */
         private static List<CaptchaWizardEntry> sorted(final Collection<CaptchaWizardEntry> entries) {
             final List<CaptchaWizardEntry> ret = new ArrayList<CaptchaWizardEntry>(entries);
             Collections.sort(ret, new Comparator<CaptchaWizardEntry>() {
                 @Override
                 public int compare(final CaptchaWizardEntry a, final CaptchaWizardEntry b) {
-                    final int diff = a.getCaptchaType().ordinal() - b.getCaptchaType().ordinal();
+                    final int diff = getGroup(a) - getGroup(b);
                     if (diff != 0) {
                         return diff;
                     }
@@ -155,6 +222,50 @@ public class CaptchaWizardDomainTable extends BasicJDTable<CaptchaWizardEntry> {
                 }
             });
             return ret;
+        }
+
+        private static int getGroup(final CaptchaWizardEntry entry) {
+            return entry.hasCaptchaType() ? entry.getCaptchaType().ordinal() : Integer.MAX_VALUE;
+        }
+
+        /** Opens the captcha type dropdown of the row of the entry (after the row is scrolled into view). */
+        private void openTypeDropdown(final CaptchaWizardEntry entry) {
+            final int row = getRowforObject(entry);
+            if (row >= 0 && typeColumn != null && getTable() != null) {
+                typeColumn.open(entry, row);
+            }
+        }
+
+        /** Replaces an entry without captcha type by one with the captcha type the user chose (a duplicate is not added twice). */
+        private void replaceEntry(final CaptchaWizardEntry old, final CaptchaWizardEntry replacement) {
+            final Set<CaptchaWizardEntry> all = new LinkedHashSet<CaptchaWizardEntry>();
+            for (final CaptchaWizardEntry entry : getTableData()) {
+                if (entry != old) {
+                    all.add(entry);
+                }
+            }
+            all.add(replacement);
+            _fireTableStructureChanged(sorted(all), true);
+            fireChanged();
+            setSelectedObjects(Collections.singletonList(replacement));
+        }
+
+        private void removeEntries(final Collection<CaptchaWizardEntry> remove) {
+            final List<CaptchaWizardEntry> keep = new ArrayList<CaptchaWizardEntry>(getTableData());
+            keep.removeAll(remove);
+            _fireTableStructureChanged(sorted(keep), true);
+            fireChanged();
+        }
+
+        private void removeEntriesWithoutType() {
+            final List<CaptchaWizardEntry> keep = new ArrayList<CaptchaWizardEntry>();
+            for (final CaptchaWizardEntry entry : getTableData()) {
+                if (entry.hasCaptchaType()) {
+                    keep.add(entry);
+                }
+            }
+            _fireTableStructureChanged(sorted(keep), true);
+            fireChanged();
         }
 
         private void setEntries(final Collection<CaptchaWizardEntry> entries) {
@@ -240,24 +351,9 @@ public class CaptchaWizardDomainTable extends BasicJDTable<CaptchaWizardEntry> {
                     return DomainInfo.getInstance(value.getDomain()).getFavIcon();
                 }
             });
-            addColumn(new ExtTextColumn<CaptchaWizardEntry>(_GUI.T.CaptchaWizard_column_captchaType()) {
-                private static final long serialVersionUID = 1L;
-
-                @Override
-                public boolean isEnabled(final CaptchaWizardEntry obj) {
-                    return obj.isEnabled();
-                }
-
-                @Override
-                public String getStringValue(final CaptchaWizardEntry value) {
-                    return value.getCaptchaType().getDisplayName();
-                }
-
-                @Override
-                protected Icon getIcon(final CaptchaWizardEntry value) {
-                    return value.getCaptchaType().getIcon();
-                }
-            });
+            /* Entries without captcha type show a dropdown, the user chooses the captcha type there. */
+            typeColumn = new TypeColumn();
+            addColumn(typeColumn);
             /* Information only, hidden by default. */
             addColumn(new ExtTextColumn<CaptchaWizardEntry>(_GUI.T.CaptchaWizard_column_requestType()) {
                 private static final long serialVersionUID = 1L;
@@ -277,6 +373,63 @@ public class CaptchaWizardDomainTable extends BasicJDTable<CaptchaWizardEntry> {
                     return false;
                 }
             });
+        }
+
+        private class TypeColumn extends ExtComboColumn<CaptchaWizardEntry, CAPTCHA_TYPE> {
+                private static final long serialVersionUID = 1L;
+
+                private TypeColumn() {
+                    super(_GUI.T.CaptchaWizard_column_captchaType(), new DefaultComboBoxModel<CAPTCHA_TYPE>(CaptchaType.getProcessableCaptchaTypes().toArray(new CAPTCHA_TYPE[0])));
+                }
+
+                /** Opens the dropdown popup of the row. */
+                private void open(final CaptchaWizardEntry entry, final int row) {
+                    startEdit(entry, row);
+                }
+
+                /* The popup entries show the icon of their captcha type. */
+                @Override
+                protected JComponent getPopupElement(final CAPTCHA_TYPE type, final boolean selected, final CaptchaWizardEntry value) {
+                    return new JMenuItem(type.getDisplayName(), type.getIcon());
+                }
+
+                @Override
+                public boolean isEnabled(final CaptchaWizardEntry obj) {
+                    return obj.isEnabled();
+                }
+
+                @Override
+                public boolean isEditable(final CaptchaWizardEntry obj) {
+                    return !obj.hasCaptchaType();
+                }
+
+                @Override
+                protected CAPTCHA_TYPE getSelectedItem(final CaptchaWizardEntry object) {
+                    return object.getCaptchaType();
+                }
+
+                @Override
+                protected void setSelectedItem(final CaptchaWizardEntry object, final CAPTCHA_TYPE value) {
+                    if (value == null || object.hasCaptchaType()) {
+                        return;
+                    }
+                    SwingUtilities.invokeLater(new Runnable() {
+                        @Override
+                        public void run() {
+                            replaceEntry(object, new CaptchaWizardEntry(object.getDomain(), value, object.getRequestType(), object.isEnabled()));
+                        }
+                    });
+                }
+
+                @Override
+                protected Icon modelItemToIcon(final CAPTCHA_TYPE selected, final CaptchaWizardEntry value) {
+                    return selected == null ? null : selected.getIcon();
+                }
+
+                @Override
+                protected String modelItemToString(final CAPTCHA_TYPE selected, final CaptchaWizardEntry value) {
+                    return selected == null ? _GUI.T.CaptchaWizard_column_captchaType_choose() : selected.getDisplayName();
+                }
         }
     }
 }

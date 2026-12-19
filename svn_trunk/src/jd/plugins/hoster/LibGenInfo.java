@@ -19,6 +19,7 @@ import java.net.MalformedURLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import jd.PluginWrapper;
@@ -42,7 +43,7 @@ import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.parser.UrlQuery;
 
-@HostPlugin(revision = "$Revision: 52828 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 2, names = {}, urls = {})
 @PluginDependencies(dependencies = { LibGenCrawler.class })
 public class LibGenInfo extends PluginForHost {
     public LibGenInfo(PluginWrapper wrapper) {
@@ -364,13 +365,13 @@ public class LibGenInfo extends PluginForHost {
         if (!this.looksLikeDownloadableContent(dl.getConnection())) {
             br.followConnection(true);
             if (br.containsHTML(">\\s*Sorry, huge and large files are available to download in local network only, try later")) {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, 30 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, TimeUnit.MINUTES.toMillis(30));
             } else if (br.containsHTML("too many or too often downloads\\.")) {
                 final String wait = br.getRegex("wait for (\\d+)hrs automatic amnesty").getMatch(0);
                 if (wait != null) {
-                    throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Too many downloads", Integer.parseInt(wait) * 60 * 60 * 1001l);
+                    throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Too many downloads", TimeUnit.HOURS.toMillis(Integer.parseInt(wait)));
                 } else {
-                    throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Too many downloads", 1 * 60 * 60 * 1001l);
+                    throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Too many downloads", TimeUnit.HOURS.toMillis(1));
                 }
             } else {
                 throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Final downloadurl did not lead to a file");
@@ -401,23 +402,7 @@ public class LibGenInfo extends PluginForHost {
     }
 
     @Override
-    public void reset() {
-    }
-
-    @Override
     public int getMaxSimultanFreeDownloadNum() {
         return FREE_MAXDOWNLOADS;
-    }
-
-    @Override
-    public void resetDownloadlink(DownloadLink link) {
-    }
-
-    public boolean hasAutoCaptcha() {
-        return false;
-    }
-
-    public boolean hasCaptcha(DownloadLink link, jd.plugins.Account acc) {
-        return false;
     }
 }

@@ -18,6 +18,7 @@ package jd.plugins.hoster;
 import java.io.IOException;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
+import java.util.concurrent.TimeUnit;
 
 import org.appwork.utils.formatter.SizeFormatter;
 import org.appwork.utils.parser.UrlQuery;
@@ -41,7 +42,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-@HostPlugin(revision = "$Revision: 51437 $", interfaceVersion = 2, names = { "grabitshare.com" }, urls = { "https?://(?:www\\.)?grabitshare\\.com/((\\?d|download\\.php\\?id)=[A-Z0-9]+|([a-z]{2}/)?file/[0-9]+/)" })
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 2, names = { "grabitshare.com" }, urls = { "https?://(?:www\\.)?grabitshare\\.com/((\\?d|download\\.php\\?id)=[A-Z0-9]+|([a-z]{2}/)?file/[0-9]+/)" })
 public class GrabItShareCom extends PluginForHost {
     private static final String CHEAPCAPTCHATEXT = "captcha\\.php";
     /* 2024-02-12: They do not support https lol */
@@ -242,7 +243,7 @@ public class GrabItShareCom extends PluginForHost {
         if (br.containsHTML(">\\s*Pristup ovom sadržaju imaju samo")) {
             throw new AccountRequiredException();
         } else if (br.containsHTML("(You have got max allowed bandwidth size per hour|You have got max allowed download sessions from the same IP|\">Dostigli ste download limit\\. Pričekajte 1h za nastavak)")) {
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, null, 10 * 60 * 1001l);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, null, TimeUnit.MINUTES.toMillis(10));
         }
     }
 
@@ -401,14 +402,6 @@ public class GrabItShareCom extends PluginForHost {
     @Override
     public boolean hasAutoCaptcha() {
         return true;
-    }
-
-    @Override
-    public void reset() {
-    }
-
-    @Override
-    public void resetDownloadlink(DownloadLink link) {
     }
 
     @Override

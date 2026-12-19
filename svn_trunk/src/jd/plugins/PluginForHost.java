@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -48,52 +49,6 @@ import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.SwingConstants;
-
-import jd.PluginWrapper;
-import jd.captcha.JACMethod;
-import jd.config.SubConfiguration;
-import jd.controlling.accountchecker.AccountCheckerThread;
-import jd.controlling.captcha.CaptchaSettings;
-import jd.controlling.captcha.SkipException;
-import jd.controlling.downloadcontroller.AccountCache.ACCOUNTTYPE;
-import jd.controlling.downloadcontroller.DiskSpaceManager.DISKSPACERESERVATIONRESULT;
-import jd.controlling.downloadcontroller.DiskSpaceReservation;
-import jd.controlling.downloadcontroller.DownloadSession;
-import jd.controlling.downloadcontroller.DownloadWatchDog;
-import jd.controlling.downloadcontroller.DownloadWatchDog.DownloadLinkJob;
-import jd.controlling.downloadcontroller.ExceptionRunnable;
-import jd.controlling.downloadcontroller.SingleDownloadController;
-import jd.controlling.downloadcontroller.SingleDownloadController.WaitingQueueItem;
-import jd.controlling.linkchecker.LinkChecker;
-import jd.controlling.linkcollector.LinkCollector;
-import jd.controlling.linkcrawler.CheckableLink;
-import jd.controlling.linkcrawler.CrawledLink;
-import jd.controlling.linkcrawler.LinkCrawler;
-import jd.controlling.linkcrawler.LinkCrawlerThread;
-import jd.controlling.packagecontroller.AbstractNode;
-import jd.controlling.proxy.AbstractProxySelectorImpl;
-import jd.controlling.reconnect.ipcheck.BalancedWebIPCheck;
-import jd.controlling.reconnect.ipcheck.IPCheckException;
-import jd.controlling.reconnect.ipcheck.OfflineException;
-import jd.gui.swing.jdgui.views.settings.panels.pluginsettings.PluginConfigPanel;
-import jd.http.Browser;
-import jd.http.Browser.BrowserException;
-import jd.http.NoGateWayException;
-import jd.http.ProxySelectorInterface;
-import jd.http.Request;
-import jd.http.StaticProxySelector;
-import jd.http.URLConnectionAdapter;
-import jd.nutils.Formatter;
-import jd.nutils.JDHash;
-import jd.plugins.Account.AccountError;
-import jd.plugins.CaptchaException.CaptchaRefreshException;
-import jd.plugins.CaptchaType.CAPTCHA_TYPE;
-import jd.plugins.DownloadLink.AvailableStatus;
-import jd.plugins.MultiHostHost.MultihosterHostStatus;
-import jd.plugins.download.DownloadInterface;
-import jd.plugins.download.DownloadInterfaceFactory;
-import jd.plugins.download.DownloadLinkDownloadable;
-import jd.plugins.download.Downloadable;
 
 import org.appwork.exceptions.WTFException;
 import org.appwork.net.protocol.http.HTTPConstants;
@@ -202,6 +157,52 @@ import org.jdownloader.updatev2.UpdateController;
 import org.jdownloader.updatev2.UpdateHandler;
 import org.jdownloader.utils.HelpLinks;
 
+import jd.PluginWrapper;
+import jd.captcha.JACMethod;
+import jd.config.SubConfiguration;
+import jd.controlling.accountchecker.AccountCheckerThread;
+import jd.controlling.captcha.CaptchaSettings;
+import jd.controlling.captcha.SkipException;
+import jd.controlling.downloadcontroller.AccountCache.ACCOUNTTYPE;
+import jd.controlling.downloadcontroller.DiskSpaceManager.DISKSPACERESERVATIONRESULT;
+import jd.controlling.downloadcontroller.DiskSpaceReservation;
+import jd.controlling.downloadcontroller.DownloadSession;
+import jd.controlling.downloadcontroller.DownloadWatchDog;
+import jd.controlling.downloadcontroller.DownloadWatchDog.DownloadLinkJob;
+import jd.controlling.downloadcontroller.ExceptionRunnable;
+import jd.controlling.downloadcontroller.SingleDownloadController;
+import jd.controlling.downloadcontroller.SingleDownloadController.WaitingQueueItem;
+import jd.controlling.linkchecker.LinkChecker;
+import jd.controlling.linkcollector.LinkCollector;
+import jd.controlling.linkcrawler.CheckableLink;
+import jd.controlling.linkcrawler.CrawledLink;
+import jd.controlling.linkcrawler.LinkCrawler;
+import jd.controlling.linkcrawler.LinkCrawlerThread;
+import jd.controlling.packagecontroller.AbstractNode;
+import jd.controlling.proxy.AbstractProxySelectorImpl;
+import jd.controlling.reconnect.ipcheck.BalancedWebIPCheck;
+import jd.controlling.reconnect.ipcheck.IPCheckException;
+import jd.controlling.reconnect.ipcheck.OfflineException;
+import jd.gui.swing.jdgui.views.settings.panels.pluginsettings.PluginConfigPanel;
+import jd.http.Browser;
+import jd.http.Browser.BrowserException;
+import jd.http.NoGateWayException;
+import jd.http.ProxySelectorInterface;
+import jd.http.Request;
+import jd.http.StaticProxySelector;
+import jd.http.URLConnectionAdapter;
+import jd.nutils.Formatter;
+import jd.nutils.JDHash;
+import jd.plugins.Account.AccountError;
+import jd.plugins.CaptchaException.CaptchaRefreshException;
+import jd.plugins.CaptchaType.CAPTCHA_TYPE;
+import jd.plugins.DownloadLink.AvailableStatus;
+import jd.plugins.MultiHostHost.MultihosterHostStatus;
+import jd.plugins.download.DownloadInterface;
+import jd.plugins.download.DownloadInterfaceFactory;
+import jd.plugins.download.DownloadLinkDownloadable;
+import jd.plugins.download.Downloadable;
+
 /**
  * Dies ist die Oberklasse fuer alle Plugins, die von einem Anbieter Dateien herunterladen koennen
  *
@@ -210,11 +211,10 @@ import org.jdownloader.utils.HelpLinks;
 public abstract class PluginForHost extends Plugin {
     private static final String    COPY_MOVE_FILE = "CopyMoveFile";
     private static final Pattern[] PATTERNS       = new Pattern[] {
-        /**
-         * these patterns should split filename and fileextension (extension must include the
-         * point)
-         */
-        // multipart rar archives
+            /**
+             * these patterns should split filename and fileextension (extension must include the point)
+             */
+            // multipart rar archives
             Pattern.compile("(.*)(\\.pa?r?t?\\.?[0-9]+.*?\\.rar$)", Pattern.CASE_INSENSITIVE),
             // normal files with extension
             Pattern.compile("(.*)(\\..*?$)", Pattern.CASE_INSENSITIVE) };
@@ -701,9 +701,9 @@ public abstract class PluginForHost extends Plugin {
              * Neither a download (SingleDownloadController) nor a crawler plugin (PluginForDecrypt in the LinkCrawlerThread) is waiting for
              * this challenge. This can only happen if a plugin asks for a captcha in a place where it should not, e.g. inside
              * requestFileInformation during the linkcheck (LinkCheckerThread). Plugins must avoid captchas during the linkcheck, such a
-             * case is logged at the start of this method. <br>
-             * Consequence for the refresh button of the captcha dialog: The button is not disabled here (the veto does not know the thread),
-             * but there is no retry which could create a new challenge. A SkipRequest.REFRESH ends up as a normal CaptchaException.
+             * case is logged at the start of this method. <br> Consequence for the refresh button of the captcha dialog: The button is not
+             * disabled here (the veto does not know the thread), but there is no retry which could create a new challenge. A
+             * SkipRequest.REFRESH ends up as a normal CaptchaException.
              */
             throw new CaptchaException(e);
         } finally {
@@ -1223,8 +1223,8 @@ public abstract class PluginForHost extends Plugin {
             }
             /**
              * In some cases, individual hosts can have different traffic calculation values than 100%. <br>
-             * This calculation applies for the global account-traffic and not for the individual host. </br> Example: File size is 1GB,
-             * individual host traffic calculation factor is 400% <br>
+             * This calculation applies for the global account-traffic and not for the individual host. </br>
+             * Example: File size is 1GB, individual host traffic calculation factor is 400% <br>
              * Account traffic needed: 4GB <br>
              * Individual host traffic needed: 1GB
              */
@@ -1996,7 +1996,7 @@ public abstract class PluginForHost extends Plugin {
      * really requested before, see {@link #setExpectedCaptchaTypes(DownloadLink, Account, Set)}), if it has no entry the result of
      * {@link #getExpectedCaptchaTypes(DownloadLink, Account)}.
      *
-     * @return A new Set, empty if no captcha is expected. Never null.
+     * @return A shared Set which must not be modified, empty if no captcha is expected. Never null.
      */
     public Set<CAPTCHA_TYPE> expectCaptchaTypes(DownloadLink link, Account acc) {
         synchronized (AUTOCAPTCHAMAP) {
@@ -2004,11 +2004,39 @@ public abstract class PluginForHost extends Plugin {
             if (cached != null) {
                 return cached;
             }
-            return copyCaptchaTypes(getExpectedCaptchaTypes(link, acc));
+            final Set<CAPTCHA_TYPE> expected = getExpectedCaptchaTypes(link, acc);
+            if (expected == null || expected.isEmpty()) {
+                return Collections.emptySet();
+            }
+            return expected;
         }
     }
 
-    /** Returns a copy of the auto cache entry, null if there is none. */
+    /**
+     * Returns the captcha types the auto handling learned in this session for the hoster with the given host, over all accounts and link
+     * hosts (see {@link #setExpectedCaptchaTypes(DownloadLink, Account, Set)}).
+     *
+     * @return null if nothing was learned for the host, else a new Set (empty if no captcha was requested)
+     */
+    public static Set<CAPTCHA_TYPE> getLearnedCaptchaTypes(final String host) {
+        final String prefix = host + "_";
+        Set<CAPTCHA_TYPE> ret = null;
+        synchronized (AUTOCAPTCHAMAP) {
+            for (final HashMap<String, Set<CAPTCHA_TYPE>> map : AUTOCAPTCHAMAP.values()) {
+                for (final Map.Entry<String, Set<CAPTCHA_TYPE>> entry : map.entrySet()) {
+                    if (entry.getKey().startsWith(prefix)) {
+                        if (ret == null) {
+                            ret = EnumSet.noneOf(CAPTCHA_TYPE.class);
+                        }
+                        ret.addAll(entry.getValue());
+                    }
+                }
+            }
+        }
+        return ret;
+    }
+
+    /** Returns the (unmodifiable) auto cache entry, null if there is none. */
     private Set<CAPTCHA_TYPE> getCachedCaptchaTypes(DownloadLink link, Account acc) {
         synchronized (AUTOCAPTCHAMAP) {
             final HashMap<String, Set<CAPTCHA_TYPE>> map = AUTOCAPTCHAMAP.get(acc);
@@ -2016,19 +2044,11 @@ public abstract class PluginForHost extends Plugin {
                 final String ID = getHost() + "_" + (acc != null ? acc.getType() : "") + "_" + link.getHost();
                 final Set<CAPTCHA_TYPE> cached = map.get(ID);
                 if (cached != null) {
-                    return copyCaptchaTypes(cached);
+                    return cached;
                 }
             }
             return null;
         }
-    }
-
-    private static Set<CAPTCHA_TYPE> copyCaptchaTypes(final Set<CAPTCHA_TYPE> types) {
-        final Set<CAPTCHA_TYPE> ret = EnumSet.noneOf(CAPTCHA_TYPE.class);
-        if (types != null) {
-            ret.addAll(types);
-        }
-        return ret;
     }
 
     /**
@@ -2056,8 +2076,9 @@ public abstract class PluginForHost extends Plugin {
         synchronized (AUTOCAPTCHAMAP) {
             if (types != null && !types.isEmpty()) {
                 final Set<CAPTCHA_TYPE> expected = getExpectedCaptchaTypes(link, acc);
+                final boolean hasExpectedTypes = expected != null && !expected.isEmpty();
                 /* Plugins which only override hasCaptcha (no types yet) are outdated only if that says no captcha. */
-                final boolean outdated = expected != null && !expected.isEmpty() ? !expected.containsAll(types) : !hasCaptcha(link, acc);
+                final boolean outdated = hasExpectedTypes ? !expected.containsAll(types) : !hasCaptcha(link, acc);
                 if (outdated) {
                     final SingleDownloadController controller = link.getDownloadLinkController();
                     final LogInterface logger;
@@ -2066,7 +2087,14 @@ public abstract class PluginForHost extends Plugin {
                     } else {
                         logger = getLogger();
                     }
-                    logger.info("Outdated expected captcha types detected:" + getHost() + " expected:" + expected + " requested:" + types);
+                    if (hasExpectedTypes) {
+                        /* The plugin already lists captcha types but the auto handling found another one. */
+                        final Set<CAPTCHA_TYPE> unexpected = EnumSet.copyOf(types);
+                        unexpected.removeAll(expected);
+                        logger.info("Unexpected captcha type, dev: add it to getExpectedCaptchaTypes of the plugin! host:" + getHost() + " unexpected:" + unexpected + " expected:" + expected + " requested:" + types);
+                    } else {
+                        logger.info("Outdated expected captcha types detected:" + getHost() + " expected:" + expected + " requested:" + types);
+                    }
                 }
             }
             HashMap<String, Set<CAPTCHA_TYPE>> map = AUTOCAPTCHAMAP.get(acc);
@@ -2081,19 +2109,29 @@ public abstract class PluginForHost extends Plugin {
                         AUTOCAPTCHAMAP.remove(acc);
                     }
                 } else if (types.isEmpty()) {
-                    map.put(ID, EnumSet.noneOf(CAPTCHA_TYPE.class));
+                    map.put(ID, Collections.<CAPTCHA_TYPE> emptySet());
                 } else {
                     final Set<CAPTCHA_TYPE> known = map.get(ID);
-                    final Set<CAPTCHA_TYPE> merged = copyCaptchaTypes(known);
+                    /* Cache entries are never modified, a changed entry is a new Set. */
+                    final Set<CAPTCHA_TYPE> merged = EnumSet.noneOf(CAPTCHA_TYPE.class);
+                    if (known != null) {
+                        merged.addAll(known);
+                    }
                     merged.addAll(types);
-                    map.put(ID, merged);
+                    map.put(ID, Collections.unmodifiableSet(merged));
                 }
             }
         }
     }
 
-    /* Do we have anticaptcha available for this host? */
-    /* ONLY override if you have customized this */
+    /**
+     * Do we have anticaptcha available for this host? <br>
+     * This was mainly used for plugins whose captchas were locally solved via built in old JACSolver and even for these, base function
+     * should already work just fine.
+     *
+     * @deprecated JAntiCaptcha is of minor importance. Do not override this method anymore, plugins have no say in it.
+     */
+    @Deprecated
     public boolean hasAutoCaptcha() {
         return JACMethod.hasMethod(getHost());
     }
@@ -2846,8 +2884,9 @@ public abstract class PluginForHost extends Plugin {
 
     /**
      * Decides without touching the filesystem whether there is a file on disk that was downloaded for the given link and therefore belongs
-     * to it. </br> Normally this is the case as soon as bytes were loaded. Empty files are the exception: Nothing is ever "loaded" for
-     * them, but the file exists once the download finished successfully and the file size is known to be 0.
+     * to it. </br>
+     * Normally this is the case as soon as bytes were loaded. Empty files are the exception: Nothing is ever "loaded" for them, but the
+     * file exists once the download finished successfully and the file size is known to be 0.
      */
     public static boolean hasOwnFileOnDisk(final DownloadLink link) {
         if (link.getView().getBytesLoaded() > 0) {

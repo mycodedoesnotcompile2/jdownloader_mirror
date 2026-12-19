@@ -44,15 +44,16 @@ import java.util.Map;
 import java.util.Random;
 import java.util.EnumSet;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.imageio.ImageIO;
 import javax.xml.parsers.DocumentBuilderFactory;
 
-import org.appwork.storage.JSonStorage;
 import org.appwork.utils.Hash;
 import org.appwork.utils.StringUtils;
+import org.appwork.utils.Time;
 import org.appwork.utils.encoding.Base64;
 import org.jdownloader.captcha.v2.challenge.multiclickcaptcha.MultiClickCaptchaChallenge;
 import org.jdownloader.captcha.v2.challenge.multiclickcaptcha.MultiClickedPoint;
@@ -83,7 +84,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.components.PluginJSonUtils;
 
-@DecrypterPlugin(revision = "$Revision: 54378 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54379 $", interfaceVersion = 3, names = {}, urls = {})
 public class KinosTo extends PluginForDecrypt {
     public KinosTo(PluginWrapper wrapper) {
         super(wrapper);
@@ -93,6 +94,12 @@ public class KinosTo extends PluginForDecrypt {
     public Browser createNewBrowserInstance() {
         final Browser br = super.createNewBrowserInstance();
         br.setFollowRedirects(true);
+        /*
+         * The captcha script sends a hash of the browser's user agent to the server, which compares it with the User-Agent header of the
+         * request. Both must be the same, so we always send the user agent whose hash we use.
+         */
+        br.getHeaders().put("User-Agent", CAPTCHA_USER_AGENT);
+        br.getHeaders().put("Accept-Language", "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7");
         return br;
     }
 
@@ -129,10 +136,53 @@ public class KinosTo extends PluginForDecrypt {
 
     private String addr_id;
 
+    /**
+     * Cloudflare rate limit of the website (HTTP 429, "Error 1015: You are being rate limited"). While it is active the website only
+     * shows a static "not available" image (default.divx.na.png) instead of the mirrors.
+     */
+    private boolean isRateLimited(final Browser br) {
+        return br.getHttpConnection().getResponseCode() == 429 || br.containsHTML("\"error_code\"\\s*:\\s*1015|Error 1015|You are being rate.limited");
+    }
+
+    /** Returns the time in seconds the website wants us to wait: Header "Retry-After", else the JSON field "retry_after", else 30. */
+    private int getRateLimitWaitSeconds(final Browser br) {
+        String wait = br.getHttpConnection().getHeaderField("Retry-After");
+        if (wait == null || !new Regex(wait, "^\\d+$").patternFind()) {
+            wait = new Regex(br.getRequest().getHtmlCode(), "\"retry_after\"\\s*:\\s*(\\d+)").getMatch(0);
+        }
+        return wait != null ? Integer.parseInt(wait.trim()) : 30;
+    }
+
+    private void throwIfRateLimited(final Browser br) throws DecrypterRetryException {
+        if (isRateLimited(br)) {
+            final int waitSeconds = getRateLimitWaitSeconds(br);
+            logger.warning("Rate limited by Cloudflare (HTTP " + br.getHttpConnection().getResponseCode() + ") | Retry after: " + waitSeconds + " seconds | URL: " + br.getURL());
+            throw new DecrypterRetryException(RetryReason.IP, "Rate limited by " + br.getHost() + ": Retry in " + waitSeconds + " seconds or more");
+        }
+    }
+
+    /** Loads a page. If we are rate limited, it waits the requested time and tries again (max 2 retries, max 60 seconds each). */
+    private void getPageHandlingRateLimit(final Browser br, final String url, final CryptedLink param) throws Exception {
+        int retry = 0;
+        while (true) {
+            br.getPage(url);
+            if (!isRateLimited(br)) {
+                return;
+            }
+            final int waitSeconds = getRateLimitWaitSeconds(br);
+            if (retry >= 2 || waitSeconds > 60) {
+                throwIfRateLimited(br);
+            }
+            retry++;
+            logger.info("Rate limited by Cloudflare | Waiting " + waitSeconds + " seconds before retry " + retry + "/2 | " + url);
+            sleep((waitSeconds + 1) * 1000l, param);
+        }
+    }
+
     public ArrayList<DownloadLink> decryptIt(final CryptedLink param, ProgressController progress) throws Exception {
         final ArrayList<DownloadLink> ret = new ArrayList<DownloadLink>();
         final String contenturl = param.getCryptedUrl();
-        br.getPage(contenturl);
+        getPageHandlingRateLimit(br, contenturl, param);
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -175,7 +225,7 @@ public class KinosTo extends PluginForDecrypt {
                     /* Crawl Season --> Find episodes */
                     br2 = br.cloneBrowser();
                     br2.getHeaders().put("X-Requested-With", "XMLHttpRequest");
-                    br2.getPage("/aGET/MirrorByEpisode/?Addr=" + addr_id + "&SeriesID=" + series_id + "&Season=" + season_number + "&Episode=" + episode);
+                    getPageHandlingRateLimit(br2, "/aGET/MirrorByEpisode/?Addr=" + addr_id + "&SeriesID=" + series_id + "&Season=" + season_number + "&Episode=" + episode, param);
                     /* Crawl Episode --> Find mirrors */
                     crawlMirrors(param, ret, br2, title, season_number, episode);
                 }
@@ -247,10 +297,10 @@ public class KinosTo extends PluginForDecrypt {
             final Browser br3 = br.cloneBrowser();
             br3.getHeaders().put("X-Requested-With", "XMLHttpRequest");
             try {
-                br3.getPage(geturl);
+                getPageHandlingRateLimit(br3, geturl, param);
             } catch (IOException e) {
                 sleep(2000, param);
-                br3.getPage(geturl);
+                getPageHandlingRateLimit(br3, geturl, param);
             }
             String finallink = PluginJSonUtils.getJson(br3, "Stream");
             if (finallink == null) {
@@ -346,11 +396,36 @@ public class KinosTo extends PluginForDecrypt {
     }
 
     private static final int    CAPTCHA_MAX_STEPS   = 10;
+    /* Shared state to detect a shadow ban: Rejected answers in a row and how often the total number of steps changed meanwhile */
+    private static AtomicInteger CAPTCHA_FAILED_IN_A_ROW   = new AtomicInteger(0);
+    private static AtomicInteger CAPTCHA_STEPS_TOTAL       = new AtomicInteger(-1);
+    private static AtomicInteger CAPTCHA_STEPS_TOTAL_CHANGES = new AtomicInteger(0);
+
+    private void trackCaptchaStepsTotal(final int stepsTotal) {
+        final int previous = CAPTCHA_STEPS_TOTAL.getAndSet(stepsTotal);
+        if (previous != -1 && previous != stepsTotal) {
+            CAPTCHA_STEPS_TOTAL_CHANGES.incrementAndGet();
+            logger.info("Number of captcha steps changed: " + previous + " -> " + stepsTotal);
+        }
+    }
+
+    private void trackCaptchaRejected() {
+        final int failed = CAPTCHA_FAILED_IN_A_ROW.incrementAndGet();
+        final int changes = CAPTCHA_STEPS_TOTAL_CHANGES.get();
+        if (failed >= 2 && changes >= 2) {
+            logger.warning("Many failed captcha attempts (" + failed + " in a row) and number of challenges has changed " + changes + " times -> IP Shadow banned?");
+        }
+    }
+
+    private void trackCaptchaAccepted() {
+        CAPTCHA_FAILED_IN_A_ROW.set(0);
+        CAPTCHA_STEPS_TOTAL_CHANGES.set(0);
+    }
     private static final int    CAPTCHA_TILE_SIZE   = 160;
     private static final int    CAPTCHA_TILE_GAP    = 10;
-    /* Static values which the website only collects for bot detection. Taken from a real browser session. */
-    private static final String CAPTCHA_FINGERPRINT = "0e09d9e8d330f8915667c447d3532a78282cc6f1cf48c3e02b86c9f56b6a01af";
-    private static final String CAPTCHA_ENVIRONMENT = "{\"wd\":0,\"pl\":5,\"hl\":4,\"hb\":0}";
+    /* Static browser values which the website only collects for bot detection (hashed into a fingerprint). */
+    private static final String CAPTCHA_USER_AGENT         = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
+    private static final String CAPTCHA_FINGERPRINT_SOURCE = "1920x1080|24|-60|8|de-DE|1|Win32|0|GCxFTkSuQmCCAAAAAElFTkSuQmCC1ZpGsAAAA|ANGLE (NVIDIA, NVIDIA GeForce GTX 1060 Direct3D11 vs_5_0 ps_5_0, D3D11)";
 
     /**
      * Solves the multi step image click captcha of a kinox "/redirect/..." page. Each step shows a few small SVG icons and asks the user to
@@ -359,7 +434,12 @@ public class KinosTo extends PluginForDecrypt {
     private String solveRedirectCaptcha(final CryptedLink param, final Browser sourceBrowser, final String redirectUrl) throws Exception {
         final Browser brc = sourceBrowser.cloneBrowser();
         brc.setFollowRedirects(false);
+        /* A real browser opens the redirect page as a normal navigation (no XHR) coming from the stream page. */
+        brc.getHeaders().remove("X-Requested-With");
+        brc.getHeaders().put("Referer", br.getURL());
+        brc.getHeaders().put("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8");
         brc.getPage(redirectUrl);
+        throwIfRateLimited(brc);
         /* Step number shown on the page ("Schritt 2 von 3") of the first captcha page, -1 = unknown */
         int startPageStep = -1;
         int interstitialReloads = 0;
@@ -372,12 +452,17 @@ public class KinosTo extends PluginForDecrypt {
                 if (answerPending) {
                     /* Redirect to the host after the last answer -> All answers were correct. */
                     logger.info("Captcha solved | Marking last challenge response as valid");
+                    trackCaptchaAccepted();
                     validateLastChallengeResponse();
                 }
                 return Request.getLocation(location, brc.getRequest());
             }
             final String html = brc.getRequest().getHtmlCode();
-            final String instruction = new Regex(html, "<h3>(.*?)</h3>").getMatch(0);
+            /* Time the page was received: The captcha script measures all its timestamps relative to it. */
+            final long pageLoadTime = Time.systemIndependentCurrentJVMTimeMillis();
+            /* The text is scrambled: Its letters are in random order and are put into the right order by CSS only. */
+            final String instructionHtml = new Regex(html, "<h3>(.*?)</h3>").getMatch(0);
+            final String instruction = instructionHtml != null ? decodeScrambledText(instructionHtml) : null;
             if (instruction == null) {
                 if (StringUtils.containsIgnoreCase(html, "IP Blocked")) {
                     /* The server answers with a plain text page "IP Blocked." (HTTP 200, Cloudflare) */
@@ -393,13 +478,14 @@ public class KinosTo extends PluginForDecrypt {
                     logger.info("Interstitial page -> Reloading (" + interstitialReloads + "/5) | " + brc.getURL());
                     sleep(500, param);
                     brc.getPage(brc.getURL());
+                    throwIfRateLimited(brc);
                     /* Not a captcha step */
                     step--;
                     continue;
                 }
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Unknown redirect page");
             }
-            final String explain = Encoding.htmlDecode(instruction).trim();
+            final String explain = instruction;
             /*
              * Parse "Schritt X von Y": If the page goes back to a lower step than the one we started with, our last answer was wrong and
              * the server restarted the captcha -> Abort instead of asking the user again and again.
@@ -409,6 +495,11 @@ public class KinosTo extends PluginForDecrypt {
                 final int pageStep = Integer.parseInt(pageStepRegex.getMatch(0));
                 final int pageStepsTotal = Integer.parseInt(pageStepRegex.getMatch(1));
                 logger.info("Captcha page step: " + pageStep + "/" + pageStepsTotal + " | Start step: " + startPageStep);
+                trackCaptchaStepsTotal(pageStepsTotal);
+                if (answerPending && pageStep <= lastAnsweredPageStep) {
+                    /* Server did not advance -> Our answer was rejected */
+                    trackCaptchaRejected();
+                }
                 if (startPageStep == -1) {
                     startPageStep = pageStep;
                 } else if (pageStep < startPageStep) {
@@ -419,6 +510,7 @@ public class KinosTo extends PluginForDecrypt {
                 if (answerPending && pageStep > lastAnsweredPageStep) {
                     /* Server advanced to the next step -> Our previous answer was accepted. */
                     logger.info("Step " + lastAnsweredPageStep + " -> " + pageStep + " | Marking last challenge response as valid");
+                    trackCaptchaAccepted();
                     validateLastChallengeResponse();
                 }
                 lastAnsweredPageStep = pageStep;
@@ -427,22 +519,46 @@ public class KinosTo extends PluginForDecrypt {
                 lastAnsweredPageStep = -1;
             }
             answerPending = false;
-            /* Collect icons grouped by row: Each row is one <div class="sr_..."> element. */
-            final String[] rowsHtml = html.split("class=\"sr_[^\"]*\"");
+            /*
+             * Collect icons grouped by row. All class names are random on every page load. Honeypot icons are hidden by CSS (opacity:0,
+             * display:none, ...): Real users never see or click them, so they must neither be drawn nor selected.
+             */
+            final Set<String> hiddenClasses = new LinkedHashSet<String>();
+            final String[][] cssRules = new Regex(html, "\\.([\\w-]+)\\{([^}]*)\\}").getMatches();
+            for (final String[] cssRule : cssRules) {
+                if (new Regex(cssRule[1], "(?<![-\\w])opacity:\\s*0(?![.\\d])|display:\\s*none|visibility:\\s*hidden").patternFind()) {
+                    hiddenClasses.add(cssRule[0]);
+                }
+            }
             final List<List<String[]>> rows = new ArrayList<List<String[]>>();
             int tileCount = 0;
-            for (int i = 1; i < rowsHtml.length; i++) {
-                final String[][] icons = new Regex(rowsHtml[i], "data-id=\"([^\"]+)\"[^>]*><img src=\"data:image/svg\\+xml;base64,([^\"]+)\"").getMatches();
-                if (icons.length == 0) {
-                    continue;
+            int hiddenTiles = 0;
+            final Matcher tileMatcher = Pattern.compile("<div class=\"([^\"]*)\" data-id=\"([^\"]+)\"><img src=\"data:image/(svg\\+xml|gif);base64,([^\"]+)\"").matcher(html);
+            int lastTileEnd = -1;
+            List<String[]> currentRow = null;
+            tileLoop: while (tileMatcher.find()) {
+                boolean hidden = false;
+                for (final String cssClass : tileMatcher.group(1).split("\\s+")) {
+                    if (hiddenClasses.contains(cssClass)) {
+                        hidden = true;
+                        break;
+                    }
                 }
-                final List<String[]> row = new ArrayList<String[]>();
-                for (final String[] icon : icons) {
-                    row.add(icon);
-                    tileCount++;
+                if (hidden) {
+                    hiddenTiles++;
+                    logger.info("Ignoring hidden honeypot tile: " + tileMatcher.group(2));
+                    continue tileLoop;
                 }
-                rows.add(row);
+                /* A row ends with "</div></div>" (tile + row) between two tiles. */
+                if (currentRow == null || html.substring(lastTileEnd, tileMatcher.start()).contains("</div></div>")) {
+                    currentRow = new ArrayList<String[]>();
+                    rows.add(currentRow);
+                }
+                currentRow.add(new String[] { tileMatcher.group(2), tileMatcher.group(4), tileMatcher.group(3) });
+                tileCount++;
+                lastTileEnd = tileMatcher.end();
             }
+            logger.info("Found " + tileCount + " visible tiles in " + rows.size() + " rows | Hidden tiles ignored: " + hiddenTiles);
             if (tileCount == 0) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find captcha images");
             }
@@ -494,65 +610,267 @@ public class KinosTo extends PluginForDecrypt {
             if (form == null) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Captcha form not found");
             }
-            fillCaptchaForm(form, html, selected, clicks.getX().length);
+            fillCaptchaForm(form, html, selected, clicks.getX().length, pageLoadTime);
             brc.submitForm(form);
+            throwIfRateLimited(brc);
             answerPending = true;
         }
         throw new PluginException(LinkStatus.ERROR_CAPTCHA);
     }
 
-    private InputField findCaptchaField(final Form form, final String prefix) {
-        final List<InputField> fields = form.getInputFields("^" + prefix + ".+", null);
-        return fields.isEmpty() ? null : fields.get(0);
+    /** Decodes a text whose letters are scrambled with CSS: Hidden letters (display:none) are dropped, the others sorted by "order". */
+    private String decodeScrambledText(final String html) {
+        final Map<String, String> css = new LinkedHashMap<String, String>();
+        for (final String[] rule : new Regex(html, "\\.(\\w+)\\{([^}]*)\\}").getMatches()) {
+            css.put(rule[0], rule[1]);
+        }
+        final String withoutStyle = html.replaceAll("(?s)<style.*?</style>", "");
+        final List<String> words = new ArrayList<String>();
+        final String[] wordHtmls = new Regex(withoutStyle, "<span class=\"\\w+\">((?:<span class=\"\\w+\">[^<]*</span>)+)</span>").getColumn(0);
+        for (final String wordHtml : wordHtmls) {
+            final List<Object[]> letters = new ArrayList<Object[]>();
+            for (final String[] letter : new Regex(wordHtml, "<span class=\"(\\w+)\">([^<]*)</span>").getMatches()) {
+                final String rule = css.get(letter[0]);
+                int order = 0;
+                if (rule != null) {
+                    if (rule.contains("display:none")) {
+                        continue;
+                    }
+                    final String orderStr = new Regex(rule, "(?<![-\\w])order:\\s*(-?\\d+)").getMatch(0);
+                    if (orderStr != null) {
+                        order = Integer.parseInt(orderStr);
+                    }
+                }
+                letters.add(new Object[] { order, letter[1] });
+            }
+            /* List.sort is stable: Letters with the same order stay in DOM order. */
+            java.util.Collections.sort(letters, new java.util.Comparator<Object[]>() {
+                @Override
+                public int compare(final Object[] o1, final Object[] o2) {
+                    return ((Integer) o1[0]).compareTo((Integer) o2[0]);
+                }
+            });
+            final StringBuilder word = new StringBuilder();
+            for (final Object[] letter : letters) {
+                word.append((String) letter[1]);
+            }
+            words.add(word.toString());
+        }
+        final StringBuilder sb = new StringBuilder();
+        for (final String word : words) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(word);
+        }
+        return Encoding.htmlDecode(sb.toString()).trim();
+    }
+
+    /** Decrypted captcha script of the page: Its function body (obfuscated JavaScript) and its string table. */
+    private static class CaptchaScript {
+        String       body;
+        List<String> data;
+        String       tableName;
     }
 
     /**
-     * The website hides its scripts: Each one is stored as var key="...",hex="..." and XOR-decrypted in the browser with the repeating key.
-     * Returns all decrypted scripts as one text.
+     * The page hides its scripts: Each one consists of two base64 strings (code and string table) which are decrypted with a simple
+     * stream cipher (seed = (seed * mul + add + plainByte) % 65521, key byte = seed >> 5 & 255) before they are executed.
      */
-    private String decodeObfuscatedScripts(final String html) {
-        final StringBuilder sb = new StringBuilder();
-        final String[][] scripts = new Regex(html, "var \\w+=\"([^\"]+)\",\\w+=\"([0-9a-f]+)\"").getMatches();
-        for (final String[] script : scripts) {
-            final String key = script[0];
-            final String hex = script[1];
-            for (int i = 0; i + 1 < hex.length(); i += 2) {
-                sb.append((char) (Integer.parseInt(hex.substring(i, i + 2), 16) ^ key.charAt((i / 2) % key.length())));
+    private CaptchaScript findCaptchaScript(final String html) {
+        final String[] scripts = new Regex(html, "<script>(.*?)</script>").getColumn(0);
+        for (final String script : scripts) {
+            final Regex call = new Regex(script, "Function\\(\"([^\"]*)\",\"([^\"]*)\",\\w+\\((\\w+),(\\d+)\\^(\\d+)\\)\\)\\)\\(\\w+,JSON\\.parse\\(\\w+\\((\\w+),(\\d+)\\^(\\d+)\\)\\)\\)");
+            final Regex cipher = new Regex(script, "\\*(\\d+)\\+(\\d+)\\+\\w+\\)%65521");
+            if (!call.patternFind() || !cipher.patternFind()) {
+                continue;
             }
-            sb.append('\n');
+            final int mul = Integer.parseInt(cipher.getMatch(0));
+            final int add = Integer.parseInt(cipher.getMatch(1));
+            final String bodyB64 = new Regex(script, "\\b" + call.getMatch(2) + "=\"([A-Za-z0-9+/=]+)\"").getMatch(0);
+            final String dataB64 = new Regex(script, "\\b" + call.getMatch(5) + "=\"([A-Za-z0-9+/=]+)\"").getMatch(0);
+            if (bodyB64 == null || dataB64 == null) {
+                continue;
+            }
+            final CaptchaScript ret = new CaptchaScript();
+            ret.body = decryptScriptString(bodyB64, Integer.parseInt(call.getMatch(3)) ^ Integer.parseInt(call.getMatch(4)), mul, add);
+            final String dataJson = decryptScriptString(dataB64, Integer.parseInt(call.getMatch(6)) ^ Integer.parseInt(call.getMatch(7)), mul, add);
+            ret.data = new ArrayList<String>();
+            for (final String entry : new Regex(dataJson, "\"([^\"]*)\"").getColumn(0)) {
+                ret.data.add(entry);
+            }
+            ret.tableName = call.getMatch(1);
+            /* The script with the captcha logic contains the proof of work, the other one is anti debugging. */
+            if (ret.body.contains("65521") || ret.body.contains("aqQW") || new Regex(ret.body, Pattern.quote(ret.tableName) + "\\[\\d+\\],\\w+=\\(\\d+\\^\\d+\\),\\w+=\\(\\d+\\^\\d+\\)").patternFind()) {
+                return ret;
+            }
+        }
+        return null;
+    }
+
+    private String decryptScriptString(final String base64, final int seedStart, final int mul, final int add) {
+        final byte[] in = Base64.decode(base64);
+        final StringBuilder sb = new StringBuilder();
+        int seed = seedStart;
+        for (final byte b : in) {
+            final int x = (b & 0xff) ^ ((seed >> 5) & 255);
+            sb.append((char) x);
+            seed = (seed * mul + add + x) % 65521;
         }
         return sb.toString();
     }
 
-    /** Fills the dynamically named hidden fields (proof of work, fake interaction data, fingerprint, selected icons). */
-    private void fillCaptchaForm(final Form form, final String html, final Set<String> selected, final int clickCount) throws Exception {
-        final InputField pc = findCaptchaField(form, "pc_");
-        final InputField pn = findCaptchaField(form, "pn_");
-        final InputField ix = findCaptchaField(form, "ix_");
-        final InputField ev = findCaptchaField(form, "ev_");
-        final InputField fp = findCaptchaField(form, "fp_");
-        final InputField ch = findCaptchaField(form, "ch_");
-        if (pc == null || pn == null || ix == null || ev == null || fp == null || ch == null) {
-            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Captcha form fields missing");
+    private double cssLength(final String value, final double base) {
+        final String v = value.trim();
+        final Regex calc = new Regex(v, "calc\\(\\s*([\\d.]+)%\\s*\\+\\s*([\\d.]+)px\\s*\\)");
+        if (calc.patternFind()) {
+            return Double.parseDouble(calc.getMatch(0)) * base / 100d + Double.parseDouble(calc.getMatch(1));
         }
-        /* Proof of work: Find nonce so that sha256(challenge + nonce) starts with <difficulty> zeros. */
-        /* The proof of work settings are only visible inside the XOR encrypted scripts of the page. */
-        final String scripts = decodeObfuscatedScripts(html);
-        final String difficultyStr = new Regex(scripts, "_df=(\\d+)").getMatch(0);
-        if (difficultyStr == null) {
-            logger.warning("Failed to find proof of work difficulty -> Assuming 0");
+        final String pct = new Regex(v, "^([\\d.]+)%").getMatch(0);
+        if (pct != null) {
+            return Double.parseDouble(pct) * base / 100d;
         }
-        final int difficulty = difficultyStr != null ? Integer.parseInt(difficultyStr) : 0;
-        final String nibbleLimitStr = new Regex(scripts, "_nl=(\\d+)").getMatch(0);
-        logger.info("Proof of work | difficulty: " + difficulty + " | nibble limit: " + nibbleLimitStr);
-        final int nibbleLimit = nibbleLimitStr != null ? Integer.parseInt(nibbleLimitStr) : 0;
+        final String px = new Regex(v, "^([\\d.]+)px").getMatch(0);
+        if (px != null) {
+            return Double.parseDouble(px);
+        }
+        throw new IllegalArgumentException("Unsupported CSS length: " + value);
+    }
+
+    private String cssProp(final String html, final String selector, final String property) {
+        final String rule = new Regex(html, Pattern.quote(selector) + "\\{([^}]*)\\}").getMatch(0);
+        if (rule == null) {
+            return null;
+        }
+        return new Regex(rule, "(?<![-\\w])" + Pattern.quote(property) + ":\\s*([^;]+)").getMatch(0);
+    }
+
+    /**
+     * The proof of work includes the layout of an invisible element (offsetWidth/offsetLeft/offsetTop of a few boxes divided by 8, as the
+     * browser would measure it). Since we have no browser, the (very simple) CSS box layout is calculated here: A block with calc width, a
+     * flex row with ordered flex items and two blocks below each other with collapsing vertical margins.
+     */
+    private String calculateLayoutString(final String html) {
+        final Regex structure = new Regex(html, "<div id=\"(\\w+)\"><div class=\"(\\w+)\"></div><div class=\"(\\w+)\"><div class=\"(\\w+)\"></div><div class=\"(\\w+)\"></div><div class=\"(\\w+)\"></div><div class=\"(\\w+)\"></div></div><div class=\"(\\w+)\"><div class=\"(\\w+)\"></div><div class=\"(\\w+)\"></div></div></div>");
+        if (!structure.patternFind()) {
+            logger.warning("Failed to find layout measurement element");
+            return null;
+        }
+        final double rootWidth = cssLength(cssProp(html, "#" + structure.getMatch(0), "width"), 0);
+        final double firstWidth = cssLength(cssProp(html, "." + structure.getMatch(1), "width"), rootWidth);
+        final double flexWidth = cssLength(cssProp(html, "." + structure.getMatch(2), "width"), rootWidth);
+        /* Flex items: grow factor, basis and order */
+        final double[] grow = new double[4];
+        final double[] basis = new double[4];
+        final int[] order = new int[4];
+        double basisSum = 0;
+        double growSum = 0;
+        for (int i = 0; i < 4; i++) {
+            final String flex = cssProp(html, "." + structure.getMatch(3 + i), "flex");
+            final Regex flexRegex = new Regex(flex, "([\\d.]+)\\s+([\\d.]+)\\s+([\\d.]+)(?:px)?");
+            if (!flexRegex.patternFind()) {
+                throw new IllegalArgumentException("Unsupported flex value: " + flex);
+            }
+            grow[i] = Double.parseDouble(flexRegex.getMatch(0));
+            basis[i] = Double.parseDouble(flexRegex.getMatch(2));
+            final String orderStr = cssProp(html, "." + structure.getMatch(3 + i), "order");
+            order[i] = orderStr != null ? Integer.parseInt(orderStr.trim()) : 0;
+            basisSum += basis[i];
+            growSum += grow[i];
+        }
+        final double[] width = new double[4];
+        for (int i = 0; i < 4; i++) {
+            width[i] = basis[i] + (flexWidth - basisSum) * grow[i] / growSum;
+        }
+        double left = 0;
+        for (int i = 0; i < 4; i++) {
+            if (order[i] < order[2] || (order[i] == order[2] && i < 2)) {
+                left += width[i];
+            }
+        }
+        /* Block 1 (height + bottom margin) followed by block 2 (top margin): Adjacent vertical margins collapse to the bigger one. */
+        final double height1 = cssLength(cssProp(html, "." + structure.getMatch(8), "height"), 0);
+        final String[] margin1 = cssProp(html, "." + structure.getMatch(8), "margin").trim().split("\\s+");
+        final String[] margin2 = cssProp(html, "." + structure.getMatch(9), "margin").trim().split("\\s+");
+        final double marginBottom1 = cssLength(margin1.length >= 3 ? margin1[2] : margin1[0], 0);
+        final double marginTop2 = cssLength(margin2[0], 0);
+        final double top = height1 + Math.max(marginBottom1, marginTop2);
+        final String layout = "|" + Math.round(Math.round(firstWidth) / 8d) + "." + Math.round(Math.round(width[2]) / 8d) + "." + Math.round(Math.round(left) / 8d) + "." + Math.round(Math.round(top) / 8d) + "|";
+        logger.info("Calculated layout: " + layout);
+        return layout;
+    }
+
+    private String json(final String value) {
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
+    /** Adds the click record of the page script: [id, x offset*10, y offset*10, click latency, trusted, pointer type, moves, straight line]. */
+    private String clickRecord(final Random random, final String id, final int moves) {
+        return "[" + json(id) + "," + (random.nextInt(600) - 300) + "," + (random.nextInt(600) - 300) + "," + (50 + random.nextInt(90)) + ",1,0," + moves + ",0]";
+    }
+
+    /**
+     * Fills the form like the page script does: Proof of work (nonce), then all collected data (selected icons, fake interaction data,
+     * fingerprint) is put into one JSON which is XOR encrypted with a key stream into the one hidden field the script knows by id. The
+     * names of all fields are random on every page load and are read from the decrypted script.
+     */
+    private void fillCaptchaForm(final Form form, final String html, final Set<String> selected, final int clickCount, final long pageLoadTime) throws Exception {
+        final CaptchaScript script = findCaptchaScript(html);
+        if (script == null) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find captcha script");
+        }
+        final String table = Pattern.quote(script.tableName);
+        final Regex settings = new Regex(script.body, "\\w+=" + table + "\\[(\\d+)\\],\\w+=\\((\\d+)\\^(\\d+)\\),\\w+=\\((\\d+)\\^(\\d+)\\),\\w+=" + table + "\\[(\\d+)\\],\\w+=\\w+;");
+        if (!settings.patternFind()) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find proof of work settings");
+        }
+        final String challenge = script.data.get(Integer.parseInt(settings.getMatch(0)));
+        final int difficulty = Integer.parseInt(settings.getMatch(1)) ^ Integer.parseInt(settings.getMatch(2));
+        final int nibbleLimit = Integer.parseInt(settings.getMatch(3)) ^ Integer.parseInt(settings.getMatch(4));
+        final String key = script.data.get(Integer.parseInt(settings.getMatch(5)));
+        logger.info("Proof of work | challenge: " + challenge + " | difficulty: " + difficulty + " | nibble limit: " + nibbleLimit);
+        /* Names of the JSON properties */
+        final StringBuilder outerPattern = new StringBuilder("\\(\\{(\\w+):\\{");
+        for (int i = 0; i < 8; i++) {
+            outerPattern.append(i > 0 ? "," : "").append("(\\w+):[^,}]+");
+        }
+        outerPattern.append("\\},(\\w+):(\\w+),(\\w+):[^,}]+,(\\w+):[^,}]+,(\\w+):[^,}]+\\}\\)");
+        final Regex outer = new Regex(script.body, outerPattern.toString());
+        if (!outer.patternFind()) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find payload structure");
+        }
+        final StringBuilder envPattern = new StringBuilder(Pattern.quote(outer.getMatch(10)) + "=\\{");
+        for (int i = 0; i < 7; i++) {
+            envPattern.append(i > 0 ? "," : "").append("(\\w+):[^,}]+");
+        }
+        envPattern.append("\\}");
+        final Regex env = new Regex(script.body, envPattern.toString());
+        if (!env.patternFind()) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find environment structure");
+        }
+        /* The field which receives the payload is the only hidden field whose id is used by the script. */
+        String payloadField = null;
+        for (final String[] hidden : new Regex(html, "<input type=\"hidden\" name=\"([^\"]+)\" id=\"([^\"]+)\"").getMatches()) {
+            if (script.data.contains(hidden[1])) {
+                payloadField = hidden[0];
+                break;
+            }
+        }
+        if (payloadField == null) {
+            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find payload field");
+        }
+        /* Proof of work: sha256(challenge + layout + nonce) must start with <difficulty> zeros followed by a nibble <= limit. */
+        String layout = calculateLayoutString(html);
+        if (layout == null) {
+            layout = "";
+        }
         final StringBuilder zeros = new StringBuilder();
         for (int i = 0; i < difficulty; i++) {
             zeros.append('0');
         }
         long nonce = 0;
         while (true) {
-            final String hash = Hash.getSHA256(pc.getValue() + nonce);
+            final String hash = Hash.getSHA256(challenge + layout + nonce);
             if (hash.startsWith(zeros.toString())) {
                 if (nibbleLimit <= 0 || Integer.parseInt(hash.substring(difficulty, difficulty + 1), 16) <= nibbleLimit) {
                     break;
@@ -563,37 +881,73 @@ public class KinosTo extends PluginForDecrypt {
                 throw new InterruptedException();
             }
         }
-        pn.setValue(Long.toString(nonce));
-        /* Fake mouse/touch activity data */
+        logger.info("Proof of work solved | nonce: " + nonce);
+        /* Fake mouse/touch activity data, timestamps are milliseconds since the page was loaded. */
         final Random random = new Random();
-        final long now = System.currentTimeMillis();
-        final List<Long> timestamps = new ArrayList<Long>();
-        long ts = now - 1000 - random.nextInt(1500);
-        for (int i = 0; i < 20; i++) {
-            ts += 8 + random.nextInt(60);
-            timestamps.add(ts);
+        final long elapsed = Math.max(3000, Time.systemIndependentCurrentJVMTimeMillis() - pageLoadTime);
+        final long[] timestamps = new long[20];
+        long ts = elapsed - random.nextInt(5);
+        for (int i = timestamps.length - 1; i >= 0; i--) {
+            timestamps[i] = ts;
+            ts -= 8 + random.nextInt(60);
         }
-        final Map<String, Object> interaction = new LinkedHashMap<String, Object>();
-        interaction.put("m", 150 + random.nextInt(150));
-        interaction.put("c", Math.max(1, clickCount));
-        interaction.put("t", timestamps);
-        interaction.put("d", 500 + random.nextInt(1000));
-        interaction.put("f", 20 + random.nextInt(800));
-        ix.setValue(JSonStorage.serializeToJson(interaction));
-        ev.setValue(CAPTCHA_ENVIRONMENT);
-        fp.setValue(CAPTCHA_FINGERPRINT);
-        final StringBuilder sb = new StringBuilder();
+        final StringBuilder timestampJson = new StringBuilder("[");
+        for (int i = 0; i < timestamps.length; i++) {
+            timestampJson.append(i > 0 ? "," : "").append(timestamps[i]);
+        }
+        timestampJson.append("]");
+        final StringBuilder selectedIds = new StringBuilder();
+        final StringBuilder clickRecords = new StringBuilder("[");
         for (final String id : selected) {
-            if (sb.length() > 0) {
-                sb.append(",");
+            if (selectedIds.length() > 0) {
+                selectedIds.append(",");
+                clickRecords.append(",");
             }
-            sb.append(id);
+            selectedIds.append(id);
+            clickRecords.append(clickRecord(random, id, selectedIds.length() == id.length() ? 20 + random.nextInt(30) : 5 + random.nextInt(15)));
         }
-        ch.setValue(sb.toString());
-        /* The submit button (disabled in HTML until the proof of work is done) is part of the request a browser sends. */
-        final InputField submit = findCaptchaField(form, "s_");
-        if (submit != null) {
-            form.setPreferredSubmit(submit);
+        clickRecords.append("]");
+        final StringBuilder json = new StringBuilder();
+        json.append("{").append(json(outer.getMatch(0))).append(":{");
+        json.append(json(outer.getMatch(1))).append(":").append(100 + random.nextInt(200)).append(",");
+        json.append(json(outer.getMatch(2))).append(":").append(Math.max(1, clickCount) + 1).append(",");
+        json.append(json(outer.getMatch(3))).append(":").append(timestampJson).append(",");
+        json.append(json(outer.getMatch(4))).append(":").append(800 + random.nextInt(1500)).append(",");
+        json.append(json(outer.getMatch(5))).append(":").append(300 + random.nextInt(1500)).append(",");
+        json.append(json(outer.getMatch(6))).append(":").append(clickRecords).append(",");
+        json.append(json(outer.getMatch(7))).append(":").append(clickRecord(random, "", 5 + random.nextInt(15))).append(",");
+        json.append(json(outer.getMatch(8))).append(":0},");
+        json.append(json(outer.getMatch(9))).append(":{");
+        json.append(json(env.getMatch(0))).append(":0,");
+        json.append(json(env.getMatch(1))).append(":5,");
+        json.append(json(env.getMatch(2))).append(":4,");
+        json.append(json(env.getMatch(3))).append(":0,");
+        json.append(json(env.getMatch(4))).append(":0,");
+        json.append(json(env.getMatch(5))).append(":0,");
+        json.append(json(env.getMatch(6))).append(":").append(json(Hash.getSHA256(CAPTCHA_USER_AGENT))).append("},");
+        json.append(json(outer.getMatch(11))).append(":").append(json(selectedIds.toString())).append(",");
+        json.append(json(outer.getMatch(12))).append(":").append(json(Hash.getSHA256(CAPTCHA_FINGERPRINT_SOURCE))).append(",");
+        json.append(json(outer.getMatch(13))).append(":").append(json(Long.toString(nonce))).append("}");
+        /* Encrypt: 16 hex chars of a checksum followed by the JSON xor'ed with sha256(key + blockIndex) as key stream. */
+        final StringBuilder payload = new StringBuilder(Hash.getSHA256(key + "|" + challenge + "|" + json).substring(0, 16));
+        String keyStream = "";
+        for (int i = 0; i < json.length(); i++) {
+            if (i % 32 == 0) {
+                keyStream = Hash.getSHA256(key + (i / 32));
+            }
+            final int value = json.charAt(i) ^ Integer.parseInt(keyStream.substring(i % 32 * 2, i % 32 * 2 + 2), 16);
+            payload.append(value < 16 ? "0" : "").append(Integer.toHexString(value));
+        }
+        final InputField payloadInput = form.getInputFieldByName(payloadField);
+        if (payloadInput != null) {
+            payloadInput.setValue(payload.toString());
+        } else {
+            form.put(payloadField, payload.toString());
+        }
+        /* The submit button is part of the request a browser sends. */
+        final String buttonName = new Regex(html, "<button type=\"submit\" name=\"([^\"]+)\"").getMatch(0);
+        if (buttonName != null && form.getInputFieldByName(buttonName) == null) {
+            form.put(buttonName, "");
         }
     }
 
@@ -622,7 +976,11 @@ public class KinosTo extends PluginForDecrypt {
                     try {
                         tileGraphics.translate(x, y);
                         tileGraphics.scale(CAPTCHA_TILE_SIZE / 80d, CAPTCHA_TILE_SIZE / 80d);
-                        drawSvg(tileGraphics, Base64.decode(row.get(c)[1]));
+                        if ("gif".equals(row.get(c)[2])) {
+                            drawMotionGif(tileGraphics, Base64.decode(row.get(c)[1]));
+                        } else {
+                            drawSvg(tileGraphics, Base64.decode(row.get(c)[1]));
+                        }
                     } finally {
                         tileGraphics.dispose();
                     }
@@ -635,6 +993,127 @@ public class KinosTo extends PluginForDecrypt {
         final File output = this.getLocalCaptchaFile(".png");
         ImageIO.write(image, "png", output);
         return output;
+    }
+
+    /**
+     * "The shapes can only be recognized by their movement": Each tile is an animated GIF of black/white noise. The noise of the
+     * background moves by a few pixels per frame in one direction and the noise inside the shape moves in the opposite direction. For
+     * every pixel we count over all frames which of the two movements explains it better and draw the shape (smoothed) in black.
+     */
+    private void drawMotionGif(final Graphics2D g, final byte[] gif) throws Exception {
+        final javax.imageio.ImageReader reader = ImageIO.getImageReadersByFormatName("gif").next();
+        reader.setInput(ImageIO.createImageInputStream(new ByteArrayInputStream(gif)));
+        final int frames = reader.getNumImages(true);
+        final int w = reader.getWidth(0);
+        final int h = reader.getHeight(0);
+        final boolean[][][] f = new boolean[frames][h][w];
+        int min = 255;
+        int max = 0;
+        final int[][][] lum = new int[frames][h][w];
+        for (int i = 0; i < frames; i++) {
+            final BufferedImage b = reader.read(i);
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    final int rgb = b.getRGB(x, y);
+                    final int l = (((rgb >> 16) & 0xff) + ((rgb >> 8) & 0xff) + (rgb & 0xff)) / 3;
+                    lum[i][y][x] = l;
+                    min = Math.min(min, l);
+                    max = Math.max(max, l);
+                }
+            }
+        }
+        final int threshold = (min + max) / 2;
+        for (int i = 0; i < frames; i++) {
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    f[i][y][x] = lum[i][y][x] > threshold;
+                }
+            }
+        }
+        /* The movement of the background is the one shift (frame i-1 -> frame i) which matches best over the whole image. */
+        final int range = 4;
+        int bestDx = 0;
+        int bestDy = 0;
+        double bestRatio = -1;
+        for (int dy = -range; dy <= range; dy++) {
+            for (int dx = -range; dx <= range; dx++) {
+                if (dx == 0 && dy == 0) {
+                    continue;
+                }
+                int match = 0;
+                int total = 0;
+                for (int i = 1; i < frames; i++) {
+                    for (int y = range; y < h - range; y++) {
+                        for (int x = range; x < w - range; x++) {
+                            total++;
+                            if (f[i][y][x] == f[i - 1][y + dy][x + dx]) {
+                                match++;
+                            }
+                        }
+                    }
+                }
+                final double ratio = (double) match / total;
+                if (ratio > bestRatio) {
+                    bestRatio = ratio;
+                    bestDx = dx;
+                    bestDy = dy;
+                }
+            }
+        }
+        /* The shape moves in the opposite direction. */
+        final int shapeDx = -bestDx;
+        final int shapeDy = -bestDy;
+        logger.info("Motion gif | frames: " + frames + " | background shift: " + bestDx + "," + bestDy + " (" + (int) (bestRatio * 100) + "%)");
+        final int[][] score = new int[h][w];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int sc = 0;
+                for (int i = 1; i < frames; i++) {
+                    final int ya = y + bestDy;
+                    final int xa = x + bestDx;
+                    final int yb = y + shapeDy;
+                    final int xb = x + shapeDx;
+                    if (ya >= 0 && ya < h && xa >= 0 && xa < w && yb >= 0 && yb < h && xb >= 0 && xb < w) {
+                        sc += (f[i][y][x] == f[i - 1][yb][xb] ? 1 : 0) - (f[i][y][x] == f[i - 1][ya][xa] ? 1 : 0);
+                    }
+                }
+                score[y][x] = sc;
+            }
+        }
+        /* Smooth with a box filter to remove the noise. */
+        final int radius = 2;
+        final boolean[][] positive = new boolean[h][w];
+        int positiveCount = 0;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int sum = 0;
+                for (int yy = Math.max(0, y - radius); yy <= Math.min(h - 1, y + radius); yy++) {
+                    for (int xx = Math.max(0, x - radius); xx <= Math.min(w - 1, x + radius); xx++) {
+                        sum += score[yy][xx];
+                    }
+                }
+                positive[y][x] = sum > 0;
+                if (positive[y][x]) {
+                    positiveCount++;
+                }
+            }
+        }
+        /*
+         * If the shape covers more than half of the image, the "best matching shift" found above is the movement of the shape and not of
+         * the background. The shape is always the smaller area -> Invert in that case.
+         */
+        final boolean invert = positiveCount > (w * h) / 2;
+        final double cell = 80d / Math.max(w, h);
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, 80, 80);
+        g.setColor(Color.BLACK);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (positive[y][x] != invert) {
+                    g.fill(new java.awt.geom.Rectangle2D.Double(x * cell, y * cell, Math.ceil(cell), Math.ceil(cell)));
+                }
+            }
+        }
     }
 
     /**

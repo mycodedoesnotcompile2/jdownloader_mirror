@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.TypeRef;
@@ -61,7 +62,7 @@ import jd.plugins.decrypter.MediafireComFolder;
 import jd.plugins.download.HashInfo;
 import jd.utils.locale.JDL;
 
-@HostPlugin(revision = "$Revision: 53182 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 3, names = {}, urls = {})
 @PluginDependencies(dependencies = { MediafireComFolder.class })
 public class MediafireCom extends PluginForHost {
     /** Settings stuff */
@@ -488,9 +489,9 @@ public class MediafireCom extends PluginForHost {
 
     private void handleServerErrors() throws PluginException {
         if (dl.getConnection().getResponseCode() == 403) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403, ", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403, ", TimeUnit.MINUTES.toMillis(30));
         } else if (dl.getConnection().getResponseCode() == 404) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404, ", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 404, ", TimeUnit.MINUTES.toMillis(30));
         }
     }
 
@@ -498,10 +499,10 @@ public class MediafireCom extends PluginForHost {
         if (this.getPluginConfig().getBooleanProperty(FREE_TRIGGER_RECONNECT_ON_CAPTCHA, default_FREE_TRIGGER_RECONNECT_ON_CAPTCHA)) {
             if (account != null) {
                 logger.info("Captcha reconnect setting active & free account used --> TEMPORARILY_UNAVAILABLE");
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Waiting some time to avoid captcha in free account mode", 30 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Waiting some time to avoid captcha in free account mode", TimeUnit.MINUTES.toMillis(30));
             } else {
                 logger.info("Captcha reconnect setting active & NO account used --> IP_BLOCKED");
-                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Reconnecting or waiting some time to avoid captcha in free mode", 30 * 60 * 1000l);
+                throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Reconnecting or waiting some time to avoid captcha in free mode", TimeUnit.MINUTES.toMillis(30));
             }
         }
     }
@@ -923,9 +924,9 @@ public class MediafireCom extends PluginForHost {
              * https://www.mediafire.com/download_repair.php?flag=9&dkey=REDACTED&qkey=REDACTED&ip=REDACTED&ref=https%3A%2F%2Fwww%
              * 2Emediafire%2Ecom%2F
              */
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "We are generating a new download key for this file.", 5 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "We are generating a new download key for this file.", TimeUnit.MINUTES.toMillis(5));
         } else if (br.containsHTML("class=\"error\\-title\">\\s*Temporarily Unavailable\\s*</p>")) {
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "This file is temporarily unavailable!", 30 * 60 * 1000l);
+            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "This file is temporarily unavailable!", TimeUnit.MINUTES.toMillis(30));
         } else if (br.containsHTML("class=\"error-title\"[^>]*>\\s*This download is currently unavailable\\s*<")) {
             final String time = br.getRegex("we will retry your download again in (\\d+) seconds\\.?\\s*<").getMatch(0);
             long t = ((time != null ? Long.parseLong(time) : 60) * 1000l) + 2;
@@ -937,7 +938,7 @@ public class MediafireCom extends PluginForHost {
              * E.g.
              * <h2 class="MFUltraDialog-heading">Download Threshold Exceeded<span id="count_down"></span></h2>
              */
-            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Downloadlimit reached", Long.parseLong(ipLimitReachedWaitSecondsStr) * 1000);
+            throw new PluginException(LinkStatus.ERROR_IP_BLOCKED, "Downloadlimit reached", TimeUnit.SECONDS.toMillis(Long.parseLong(ipLimitReachedWaitSecondsStr)));
         }
     }
 
