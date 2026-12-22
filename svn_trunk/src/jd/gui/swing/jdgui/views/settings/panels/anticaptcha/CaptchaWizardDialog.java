@@ -54,6 +54,8 @@ import org.appwork.utils.swing.dialog.locator.RememberAbsoluteDialogLocator;
 import org.jdownloader.captcha.v2.CaptchaHistoryEntry;
 import org.jdownloader.captcha.v2.CaptchaHistoryManager;
 import org.jdownloader.captcha.v2.ChallengeResponseController;
+import org.jdownloader.api.captcha.CaptchaAPIManualRemoteSolverService;
+import org.jdownloader.api.myjdownloader.MyJDownloaderController;
 import org.jdownloader.captcha.v2.SolverService;
 import org.jdownloader.captcha.v2.solver.jac.JacSolverService;
 import org.jdownloader.gui.IconKey;
@@ -109,6 +111,7 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
     private JCheckBox           enableManualCheckBox;
     private JCheckBox           enableJacCheckBox;
     private JCheckBox           enableAccountsCheckBox;
+    private JCheckBox           connectMyjdCheckBox;
     private JCheckBox           disableSilentCheckBox;
     private JCheckBox           resetModeCheckBox;
     private JCheckBox           fixOrderCheckBox;
@@ -161,6 +164,10 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
     private JButton             backButton;
     /* The result of the last time step 3 was entered, used to open the comparison table. */
     private final CaptchaWizardExpectedTypes expectedTypes = new CaptchaWizardExpectedTypes();
+    private final CaptchaWizardPreparation   preparation   = new CaptchaWizardPreparation();
+    /* Number of hosters (domains) the table started with: from the captcha history, and only from the last wizard run. */
+    private int                              historyDomainCount;
+    private int                              storedDomainCount;
     private Set<CAPTCHA_TYPE>   requiredTypes = new LinkedHashSet<CAPTCHA_TYPE>();
     private boolean             anySolverSolvesAll = false;
     /* The solvers the table of the last step showed, they are highlighted in the comparison table. */
@@ -366,7 +373,60 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         panel.add(cardPanel, "grow, push");
         panel.add(progressBar, "gaptop 10");
         updateStepState();
+        /*
+         * The expensive calculations (captcha types of all hosters, suggested hosters, premium accounts) run in the background, started a
+         * moment after the first step is shown, so the user does not notice them.
+         */
+        final javax.swing.Timer preparationTimer = new javax.swing.Timer(300, new ActionListener() {
+            @Override
+            public void actionPerformed(final ActionEvent event) {
+                preparation.start(getAddableDomains(), expectedTypes, new Runnable() {
+                    @Override
+                    public void run() {
+                        applySuggestions();
+                    }
+                });
+            }
+        });
+        preparationTimer.setRepeats(false);
+        preparationTimer.start();
         return panel;
+    }
+
+    /**
+     * Adds the hosters of the download list and the linkgrabber which expect captcha types to the domain table (ticked, like the entries of
+     * the captcha history). Only as long as the user did not leave the domain step, entries which are already in the table are kept.
+     */
+    private void applySuggestions() {
+        if (step > STEP_DOMAINS) {
+            return;
+        }
+        /* The hosters which are already in the table (history, last wizard run) are not new. */
+        final Set<String> knownDomains = new LinkedHashSet<String>();
+        for (final CaptchaWizardEntry entry : domainTable.getAllEntries()) {
+            knownDomains.add(entry.getDomain().toLowerCase(Locale.ENGLISH));
+        }
+        final List<LazyHostPlugin> downloadList = preparation.getDownloadListHosters();
+        final List<LazyHostPlugin> linkgrabber = preparation.getLinkgrabberHosters();
+        final List<CaptchaWizardEntry> entries = new ArrayList<CaptchaWizardEntry>();
+        final StringBuilder added = new StringBuilder();
+        for (final LazyHostPlugin lazy : preparation.getSuggestions()) {
+            final String domain = lazy.getHost().toLowerCase(Locale.ENGLISH);
+            if (knownDomains.add(domain)) {
+                entries.addAll(createEntries(domain));
+                if (added.length() > 0) {
+                    added.append(", ");
+                }
+                added.append(domain).append(downloadList.contains(lazy) ? (linkgrabber.contains(lazy) ? " (Downloadlist, Linkgrabber)" : " (Downloadlist)") : " (Linkgrabber)");
+            }
+        }
+        LogController.CL().info("Captcha wizard: Hosters per source - From CaptchaHistory: " + historyDomainCount + " | Last wizard run: " + storedDomainCount + " | Linkgrabber: " + linkgrabber.size() + " | Downloadlist: " + downloadList.size());
+        LogController.CL().info("Captcha wizard: Newly added hosters from the download list and the linkgrabber: " + (added.length() == 0 ? "none" : added.toString()));
+        domainTable.addSuggestions(entries);
+        /* The info about the mixed sources also applies if the table was empty before and now contains suggestions. */
+        if (!entries.isEmpty() && mixedInfoLabel != null) {
+            mixedInfoLabel.setVisible(true);
+        }
     }
 
     @Override
@@ -409,20 +469,7 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
             }
             step++;
             updateStepState();
-            if (step == STEP_DOMAINS) {
-                /*
-                 * The add domain dialog needs the captcha types of all hosters: Load them in the background. This starts a moment later, so
-                 * the step is completely shown first and does not hang. Collecting the hosters is done by then as well.
-                 */
-                final javax.swing.Timer preloadTimer = new javax.swing.Timer(300, new ActionListener() {
-                    @Override
-                    public void actionPerformed(final ActionEvent event) {
-                        expectedTypes.preload(getAddableDomains());
-                    }
-                });
-                preloadTimer.setRepeats(false);
-                preloadTimer.start();
-            } else if (step == STEP_TYPES) {
+            if (step == STEP_TYPES) {
                 onTypesStepEntered();
             } else if (step == STEP_SOLVERS) {
                 onSolverStepEntered();
@@ -548,6 +595,38 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
             warnings.add(createFinding(false, _GUI.T.CaptchaWizard_precheck_orderWrong(), null));
         }
         fixOrderCheckBox = orderOk ? null : new JCheckBox(_GUI.T.CaptchaWizard_precheck_fixOrder(), true);
+        /*
+         * MyJDownloader is an enabled solver and an account is configured, but it is not connected (or in an error state): Captchas
+         * would never reach the user's phone or browser. The fix connects it, the enabled state of the solver is not touched here.
+         */
+        CaptchaAPIManualRemoteSolverService myjdService = null;
+        for (final SolverService service : ChallengeResponseController.getInstance().getOrderedServices()) {
+            if (service instanceof CaptchaAPIManualRemoteSolverService) {
+                myjdService = (CaptchaAPIManualRemoteSolverService) service;
+                break;
+            }
+        }
+        boolean myjdOk = true;
+        if (myjdService != null && myjdService.getConfigV3().isEnabled()) {
+            /* Not configured or disabled is no problem and is not mentioned at all. */
+            switch (MyJDownloaderController.getInstance().getAccountState()) {
+            case CONNECTED:
+                okFindings.add(createFinding(true, _GUI.T.CaptchaWizard_precheck_myjdConnected(), null));
+                break;
+            case NOT_CONNECTED:
+                myjdOk = false;
+                warnings.add(createFinding(false, _GUI.T.CaptchaWizard_precheck_myjdNotConnected(), null));
+                break;
+            case ERROR:
+                myjdOk = false;
+                warnings.add(createFinding(false, _GUI.T.CaptchaWizard_precheck_myjdError(), null));
+                break;
+            case NOT_CONFIGURED:
+            default:
+                break;
+            }
+        }
+        connectMyjdCheckBox = myjdOk ? null : new JCheckBox(_GUI.T.CaptchaWizard_precheck_connectMyjd(), true);
         /* wmin 0: the texts wrap when the dialog gets narrower. */
         for (final JLabel label : warnings) {
             precheckPanel.add(label, "wmin 0");
@@ -590,6 +669,9 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
             if (enableAccountsCheckBox != null) {
                 precheckPanel.add(enableAccountsCheckBox);
             }
+            if (connectMyjdCheckBox != null) {
+                precheckPanel.add(connectMyjdCheckBox);
+            }
             if (fixOrderCheckBox != null) {
                 precheckPanel.add(fixOrderCheckBox);
             }
@@ -622,7 +704,7 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
 
     /** All fix checkboxes of the pre-check, a checkbox is null if there is nothing to fix. */
     private JCheckBox[] getFixCheckBoxes() {
-        return new JCheckBox[] { resetModeCheckBox, disableSilentCheckBox, enablePremiumCheckBox, enableGlobalCheckBox, enableExternalCheckBox, enableManualCheckBox, enableJacCheckBox, enableAccountsCheckBox, fixOrderCheckBox };
+        return new JCheckBox[] { resetModeCheckBox, disableSilentCheckBox, enablePremiumCheckBox, enableGlobalCheckBox, enableExternalCheckBox, enableManualCheckBox, enableJacCheckBox, enableAccountsCheckBox, connectMyjdCheckBox, fixOrderCheckBox };
     }
 
     private boolean hasAnyFix() {
@@ -692,6 +774,11 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
             for (final Account account : disabledAccounts) {
                 account.setEnabled(true);
             }
+            precheckChanged = true;
+        }
+        if (connectMyjdCheckBox != null && connectMyjdCheckBox.isSelected()) {
+            /* Same as the connect button of the MyJDownloader settings: Connects only with a valid login, runs outside of the EDT. */
+            MyJDownloaderController.getInstance().connectIfLoginValid();
             precheckChanged = true;
         }
         /* Last: Enabling solvers above can change which solvers are usable, and the order rules are about the usable ones. */
@@ -1146,6 +1233,7 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
 
     /** The entries the table starts with: the local captcha history merged with the entries stored by the last run of the wizard. */
     private List<CaptchaWizardEntry> loadInitialEntries() {
+        /* Only entries with a captcha type are returned: See the rule for the stored domains below. */
         final Set<CaptchaWizardEntry> ret = new LinkedHashSet<CaptchaWizardEntry>();
         final Set<CAPTCHA_TYPE> processable = CaptchaType.getProcessableCaptchaTypes();
         for (final CaptchaHistoryEntry history : CaptchaHistoryManager.getInstance().getAllEntries()) {
@@ -1159,13 +1247,38 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         for (final CaptchaWizardEntry entry : ret) {
             knownDomains.add(entry.getDomain().toLowerCase(Locale.ENGLISH));
         }
+        historyDomainCount = knownDomains.size();
+        storedDomainCount = 0;
+        final Set<String> discardedStored = new LinkedHashSet<String>();
         final Set<String> stored = JsonConfig.create(CaptchaSettings.class).getCaptchaWizardEntries();
         if (stored != null) {
             for (final String domain : stored) {
                 if (StringUtils.isNotEmpty(domain) && knownDomains.add(domain.toLowerCase(Locale.ENGLISH))) {
-                    ret.addAll(createEntries(domain));
+                    /*
+                     * RULE: Every entry which lands in the list automatically (history, stored domains, suggestions) MUST have at least
+                     * one captcha type. Stored domains are only domains, their types are resolved again now: A domain which once had
+                     * captchas but expects none anymore, or which the user added although it needs no captcha (according to the session
+                     * cache, the plugin and the history), would otherwise show up without a type. Such a domain is skipped here and is
+                     * not stored again when the wizard is finished unless the user adds it manually (typeless entries are only allowed
+                     * for manually added domains, the user chooses the type then).
+                     */
+                    boolean added = false;
+                    for (final CaptchaWizardEntry entry : createEntries(domain)) {
+                        if (entry.getCaptchaType() != null) {
+                            ret.add(entry);
+                            added = true;
+                        }
+                    }
+                    if (added) {
+                        storedDomainCount++;
+                    } else {
+                        discardedStored.add(domain);
+                    }
                 }
             }
+        }
+        if (!discardedStored.isEmpty()) {
+            LogController.CL().info("Captcha wizard: Discarded " + discardedStored.size() + " stored domains of the last wizard run because they expect no captcha type: " + discardedStored);
         }
         return new ArrayList<CaptchaWizardEntry>(ret);
     }
@@ -1215,6 +1328,9 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
     /**
      * Creates one entry per captcha type the domain is expected to request, see {@link CaptchaWizardExpectedTypes} (session, plugin,
      * history). If none is known, one entry without captcha type is created, the user chooses the type in the table.
+     *
+     * Typeless entries are only meant for domains the user adds manually. Callers which add entries automatically must drop them, see
+     * {@link #loadInitialEntries()}.
      */
     private List<CaptchaWizardEntry> createEntries(final String domain) {
         final List<CaptchaWizardEntry> ret = new ArrayList<CaptchaWizardEntry>();
@@ -1233,9 +1349,44 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         return ret;
     }
 
+    /**
+     * Warns the user who adds a hoster he has a premium or lifetime account for: He should not get captchas there (except possibly login
+     * captchas).
+     *
+     * The text says which kind of account the user has: one of the hoster itself, a multihoster account, or both.
+     *
+     * @return true if the user has no such account or wants to add the hoster anyway
+     */
+    private boolean confirmPremiumDomain(final String domain) {
+        final CaptchaWizardPreparation.PremiumInfo premium = preparation.getPremiumInfo(domain);
+        if (premium == null) {
+            return true;
+        }
+        final StringBuilder message = new StringBuilder();
+        if (premium.getOwnType() != null) {
+            message.append(_GUI.T.CaptchaWizard_premiumWarning_own(domain, premium.getOwnType()));
+        }
+        if (!premium.getMultiHosters().isEmpty()) {
+            if (message.length() > 0) {
+                message.append("<br>");
+            }
+            message.append(_GUI.T.CaptchaWizard_premiumWarning_multi(domain, StringUtils.join(premium.getMultiHosters(), ", ")));
+        }
+        message.append("<br>").append(_GUI.T.CaptchaWizard_premiumWarning_tail(HelpLinks.CAPTCHA_IN_PREMIUM_MODE));
+        try {
+            Dialog.getInstance().showConfirmDialog(Dialog.STYLE_HTML, _GUI.T.CaptchaWizard_premiumWarning_title(), message.toString(), NewTheme.I().getIcon(IconKey.ICON_WARNING, 32), _GUI.T.lit_yes(), _GUI.T.lit_no());
+            return true;
+        } catch (final DialogNoAnswerException e) {
+            return false;
+        }
+    }
+
     private void onAddDomain() {
         final String domain = CaptchaWizardAddDomainDialog.showDialog(getAddableDomains(), expectedTypes);
         if (domain == null) {
+            return;
+        }
+        if (!confirmPremiumDomain(domain)) {
             return;
         }
         /* A domain which is already in the table (also a disabled one) is enabled and selected instead of being added again. */

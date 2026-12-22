@@ -15,13 +15,34 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 package jd.plugins.hoster;
 
+import java.awt.Color;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
+
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.storage.TypeRef;
+import org.appwork.swing.MigPanel;
+import org.appwork.swing.components.ExtPasswordField;
+import org.appwork.swing.components.ExtTextField;
+import org.appwork.uio.ConfirmDialogInterface;
+import org.appwork.uio.UIOManager;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.formatter.SizeFormatter;
+import org.appwork.utils.swing.dialog.ConfirmDialog;
+import org.jdownloader.gui.InputChangedCallbackInterface;
+import org.jdownloader.plugins.accounts.AccountBuilderInterface;
+import org.jdownloader.plugins.components.config.DanbooruDonmaiUsConfig;
+import org.jdownloader.plugins.config.PluginJsonConfig;
 
 import jd.PluginWrapper;
 import jd.config.Property;
 import jd.controlling.AccountController;
+import jd.gui.swing.components.linkbutton.JLink;
 import jd.http.Browser;
 import jd.http.URLConnectionAdapter;
 import jd.nutils.encoding.Encoding;
@@ -39,18 +60,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.storage.JSonStorage;
-import org.appwork.storage.TypeRef;
-import org.appwork.uio.ConfirmDialogInterface;
-import org.appwork.uio.UIOManager;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.formatter.SizeFormatter;
-import org.appwork.utils.swing.dialog.ConfirmDialog;
-import org.jdownloader.plugins.components.config.DanbooruDonmaiUsConfig;
-import org.jdownloader.plugins.config.PluginJsonConfig;
-
-@HostPlugin(revision = "$Revision: 48194 $", interfaceVersion = 3, names = { "danbooru.donmai.us" }, urls = { "https?://(?:www\\.)?danbooru\\.donmai\\.us/posts/(\\d+)" })
+@HostPlugin(revision = "$Revision: 54393 $", interfaceVersion = 3, names = { "danbooru.donmai.us" }, urls = { "https?://(?:www\\.)?danbooru\\.donmai\\.us/posts/(\\d+)" })
 public class DanbooruDonmaiUs extends PluginForHost {
     public DanbooruDonmaiUs(PluginWrapper wrapper) {
         super(wrapper);
@@ -117,6 +127,7 @@ public class DanbooruDonmaiUs extends PluginForHost {
         }
     }
 
+    /** API docs: https://danbooru.donmai.us/wiki_pages/help:api and https://danbooru.donmai.us/wiki_pages/api%3Aposts */
     private AvailableStatus requestFileInformationAPI(final DownloadLink link, final Account account, final boolean isDownload) throws Exception {
         if (account == null) {
             /* Developer mistake */
@@ -232,6 +243,7 @@ public class DanbooruDonmaiUs extends PluginForHost {
         return AvailableStatus.TRUE;
     }
 
+    /** Post fields: https://danbooru.donmai.us/wiki_pages/api%3Aposts */
     public static void parseFileInformationAPI(final DownloadLink dl, final Map<String, Object> entries) {
         final long filesize = ((Number) entries.get("file_size")).longValue();
         /* This md5 is also contained in their final download-URLs! */
@@ -332,8 +344,8 @@ public class DanbooruDonmaiUs extends PluginForHost {
     }
 
     /**
-     * Using API: https://danbooru.donmai.us/wiki_pages/help:api </br> Account types and associated API limits:
-     * https://danbooru.donmai.us/wiki_pages/help%3Ausers
+     * Using API: https://danbooru.donmai.us/wiki_pages/help:api </br>
+     * Account types and associated API limits: https://danbooru.donmai.us/wiki_pages/help%3Ausers
      */
     public boolean loginAPI(final Account account, final boolean force) throws Exception {
         synchronized (account) {
@@ -371,17 +383,17 @@ public class DanbooruDonmaiUs extends PluginForHost {
                     final String title = "Danbooru - Login";
                     String message = "Hello dear Danbooru user";
                     message += "\r\nIn order to use an account of this service in JDownloader, you need to follow these instructions:";
-                    message += "\r\n1. Open the following page in your browser and login if you haven't already: danbooru.donmai.us/profile";
-                    message += "\r\n2. See 'API Key' -> Click on 'View' --> Click on 'Add' (top right corner) to add a new API key if you haven't created one already.";
+                    message += "\r\n1. Open the following page in your browser and login if you haven't already: danbooru.donmai.us/api_keys";
+                    message += "\r\n2. Click on '+ Add' (top right corner) to add a new API key if you haven't created one already.";
                     message += "\r\nEnter an API key name of your choice and leave the 'IP Addresses' field blank unless you know what you're doing.";
                     message += "\r\nIf you care about account security, select only the following lines under 'Permissions': 'posts:index', 'posts:show', 'users:profile'.";
                     message += "\r\n3. Close this message and try add your account to JD again: This time put your Danbooru username into the username field and apikey into the password field.";
                     final ConfirmDialog dialog = new ConfirmDialog(UIOManager.LOGIC_COUNTDOWN, title, message);
                     dialog.setTimeout(5 * 60 * 1000);
                     /* 2021-04-19: I've decided not to auto-open this URL! */
-                    // final String profileURL = "https://danbooru.donmai.us/profile";
+                    // final String apiKeysURL = "https://danbooru.donmai.us/api_keys";
                     // if (CrossSystem.isOpenBrowserSupported() && !Application.isHeadless()) {
-                    // CrossSystem.openURL(profileURL);
+                    // CrossSystem.openURL(apiKeysURL);
                     // }
                     final ConfirmDialogInterface ret = UIOManager.I().show(ConfirmDialogInterface.class, dialog);
                     ret.throwCloseExceptions();
@@ -446,6 +458,103 @@ public class DanbooruDonmaiUs extends PluginForHost {
     // private boolean isLoggedinWebsite() {
     // return br.containsHTML("/logout\"");
     // }
+    /* Format: "dbru_" followed by at least 20 alphanumeric characters (also "_" and "-") */
+    private static final Pattern PATTERN_API_KEY = Pattern.compile("dbru_[A-Za-z0-9_\\-]{20,}");
+
+    @Override
+    protected boolean looksLikeValidAPIKey(final String apikey) {
+        return isValidAPIKeyFormat(apikey);
+    }
+
+    /** Static variant of {@link #looksLikeValidAPIKey(String)} for the login mask. */
+    private static boolean isValidAPIKeyFormat(final String apikey) {
+        return apikey != null && PATTERN_API_KEY.matcher(apikey.trim()).matches();
+    }
+
+    @Override
+    public AccountBuilderInterface getAccountFactory(final InputChangedCallbackInterface callback) {
+        return new DanbooruDonmaiUsAccountPanel(callback);
+    }
+
+    /** Login mask: Username + API key (stored in the password field of the account) together with instructions how to get the API key. */
+    public static class DanbooruDonmaiUsAccountPanel extends MigPanel implements AccountBuilderInterface {
+        private static final long      serialVersionUID = 1L;
+        private final ExtTextField     name;
+        private final ExtPasswordField pass;
+        private final JLabel           apikeyLabel;
+
+        public DanbooruDonmaiUsAccountPanel(final InputChangedCallbackInterface callback) {
+            super("ins 0, wrap 2", "[][grow,fill]", "");
+            add(new JLabel("<html>1. Open the link below and login.<br>" + "2. Click '+ Add' (top right), enter any name, leave 'IP Addresses' blank.<br>" + "    Recommended permissions: 'posts:index', 'posts:show', 'users:profile'.<br>" + "3. Enter your username and the API key below.</html>"), "span 2");
+            add(new JLink("<html><u>" + API_BASE + "/api_keys</u></html>", API_BASE + "/api_keys"), "span 2");
+            add(new JLabel("Username"));
+            add(this.name = new ExtTextField() {
+                private static final long serialVersionUID = 1L;
+
+                @Override
+                public void onChanged() {
+                    callback.onChangedInput(name);
+                }
+            });
+            name.setHelpText("Your Danbooru username");
+            add(this.apikeyLabel = new JLabel("API key"));
+            add(this.pass = new ExtPasswordField() {
+                private static final long serialVersionUID = 1L;
+
+                @Override
+                public void onChanged() {
+                    callback.onChangedInput(pass);
+                }
+            }, "");
+            pass.setHelpText("API key from danbooru.donmai.us/api_keys");
+        }
+
+        @Override
+        public boolean validateInputs() {
+            /* Mark the API key label red if the API key looks invalid, same as DefaultEditAccountPanelAPIKeyLogin. */
+            final boolean apikeyValid = isValidAPIKeyFormat(new String(pass.getPassword()));
+            apikeyLabel.setForeground(apikeyValid ? Color.BLACK : Color.RED);
+            return !StringUtils.isEmpty(name.getText().trim()) && apikeyValid;
+        }
+
+        @Override
+        public Account getAccount() {
+            return new Account(name.getText().trim(), new String(pass.getPassword()).trim());
+        }
+
+        @Override
+        public void setAccount(final Account defaultAccount) {
+            if (defaultAccount != null) {
+                name.setText(defaultAccount.getUser());
+                pass.setText(defaultAccount.getPass());
+            }
+        }
+
+        @Override
+        public boolean updateAccount(final Account input, final Account output) {
+            boolean changed = false;
+            if (!StringUtils.equals(input.getUser(), output.getUser())) {
+                output.setUser(input.getUser());
+                changed = true;
+            }
+            if (!StringUtils.equals(input.getPass(), output.getPass())) {
+                output.setPass(input.getPass());
+                changed = true;
+            }
+            return changed;
+        }
+
+        @Override
+        public boolean handleClipboardAutoFill() {
+            return false;
+        }
+
+        @Override
+        public JComponent getComponent() {
+            return this;
+        }
+    }
+
     @Override
     public AccountInfo fetchAccountInfo(final Account account) throws Exception {
         final AccountInfo ai = new AccountInfo();
@@ -469,8 +578,8 @@ public class DanbooruDonmaiUs extends PluginForHost {
     @Override
     public void handlePremium(final DownloadLink link, final Account account) throws Exception {
         /**
-         * 2021-04-19: Account benefits are only used in crawler and not required for downloading single items! </br> Also, website is used
-         * for downloading and API is only used for crawling.
+         * 2021-04-19: Account benefits are only used in crawler and not required for downloading single items! </br>
+         * Also, website is used for downloading and API is only used for crawling.
          */
         if (!attemptStoredDownloadurlDownload(link, PROPERTY_DIRECTURL, resume, maxchunks)) {
             requestFileInformationAPI(link, account, true);

@@ -8108,6 +8108,18 @@ public interface GuiTranslation extends TranslateInterface {
     @Default(lngs = { "en" }, values = { "Enable %s1 deactivated captcha solver accounts" })
     String CaptchaWizard_precheck_enableAccounts(int count);
 
+    @Default(lngs = { "en" }, values = { "MyJDownloader is enabled as captcha solver and you have an account, but it is not connected" })
+    String CaptchaWizard_precheck_myjdNotConnected();
+
+    @Default(lngs = { "en" }, values = { "MyJDownloader is enabled as captcha solver and you have an account, but it is in an error state (e.g. wrong login or no connection)" })
+    String CaptchaWizard_precheck_myjdError();
+
+    @Default(lngs = { "en" }, values = { "MyJDownloader is enabled as captcha solver and connected" })
+    String CaptchaWizard_precheck_myjdConnected();
+
+    @Default(lngs = { "en" }, values = { "Connect MyJDownloader" })
+    String CaptchaWizard_precheck_connectMyjd();
+
     @Default(lngs = { "en" }, values = { "Enable global external solver usage" })
     String CaptchaWizard_precheck_enableGlobal();
 
@@ -8156,7 +8168,7 @@ public interface GuiTranslation extends TranslateInterface {
     @Default(lngs = { "en" }, values = { "Add further services that you plan on using in JDownloader." })
     String CaptchaWizard_step2_addHint();
 
-    @Default(lngs = { "en" }, values = { "The presented entries are a mix of services you've used with this JDownloader installation in the past and the entries you added when you last used this wizard." })
+    @Default(lngs = { "en" }, values = { "The presented entries are a mix of services you've used with this JDownloader installation in the past, hosters of the links in your download list and linkgrabber, and the entries you added when you last used this wizard." })
     String CaptchaWizard_step2_mixedInfo();
 
     @Default(lngs = { "en" }, values = { "Add at least one entry." })
@@ -8176,6 +8188,18 @@ public interface GuiTranslation extends TranslateInterface {
 
     @Default(lngs = { "en" }, values = { "None or unknown" })
     String CaptchaWizard_expectedTypes_noneOrUnknown();
+
+    @Default(lngs = { "en" }, values = { "You already have a premium account" })
+    String CaptchaWizard_premiumWarning_title();
+
+    @Default(lngs = { "en" }, values = { "You already have a %s2 account for %s1." })
+    String CaptchaWizard_premiumWarning_own(String domain, String accountType);
+
+    @Default(lngs = { "en" }, values = { "Your premium account at the multihoster %s2 supports %s1." })
+    String CaptchaWizard_premiumWarning_multi(String domain, String multiHosters);
+
+    @Default(lngs = { "en" }, values = { "With a premium account you should not get any captchas from this provider, except possibly login captchas (<a href=\"%s1\">more information</a>).<br><br>Do you want to add it anyway?" })
+    String CaptchaWizard_premiumWarning_tail(String helpUrl);
 
     @Default(lngs = { "en" }, values = { "Enabled" })
     String CaptchaWizard_column_enabled();

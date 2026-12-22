@@ -44,7 +44,7 @@ import jd.plugins.hoster.MyPikpakCom;
 /**
  * Crawler for shared files/folders of PikPak. Supports password protected shares and (nested) folders.
  */
-@DecrypterPlugin(revision = "$Revision: 54373 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54390 $", interfaceVersion = 3, names = {}, urls = {})
 public class MyPikpakComCrawler extends PluginForDecrypt {
     public MyPikpakComCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -413,6 +413,8 @@ public class MyPikpakComCrawler extends PluginForDecrypt {
         file.setFinalFileName((String) item.get("name"));
         final long filesize = Long.parseLong((String) item.get("size"));
         file.setProperty(MyPikpakCom.PROPERTY_ORIGINAL_FILESIZE, filesize);
+        /* Used by the hoster plugin to only check videos for previews. */
+        file.setProperty(MyPikpakCom.PROPERTY_MIME_TYPE, item.get("mime_type"));
         file.setVerifiedFileSize(filesize);
         file.setAvailable(true);
         if (ctx.passCode != null) {

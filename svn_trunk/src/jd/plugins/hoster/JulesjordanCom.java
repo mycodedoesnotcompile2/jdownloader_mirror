@@ -58,7 +58,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.decrypter.JulesjordanComDecrypter;
 
-@HostPlugin(revision = "$Revision: 52641 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54395 $", interfaceVersion = 3, names = {}, urls = {})
 @PluginDependencies(dependencies = { JulesjordanComDecrypter.class })
 public class JulesjordanCom extends PluginForHost {
     public JulesjordanCom(PluginWrapper wrapper) {
@@ -382,9 +382,12 @@ public class JulesjordanCom extends PluginForHost {
         if (br.getURL().matches("(?i).*/expired/?$")) {
             /* Login is valid but account is not premium anymore. */
             throw new AccountInvalidException("Account is expired");
-        } else if (br.getURL().matches("(?i).*/trial_pg/?$")) {
-            throw new AccountUnavailableException("Age verification required", 2 * 60 * 60 * 1000);
-        } else if (br.containsHTML(">\\s*Please note that you are accessing [^<]* from a location that requires us to to verify your age")) {
+        }
+        /* 2026-12-21: Detection method down below is outdated. */
+        // if (br.getURL().matches("(?i).*/trial_pg/?$")) {
+        // throw new AccountUnavailableException("Age verification required", 2 * 60 * 60 * 1000);
+        // }
+        if (br.containsHTML(">\\s*Please note that you are accessing [^<]* from a location that requires us to to verify your age")) {
             /* 2025-10-13: auntjudysxxx.com + USA Ashburn VA VPN, example not blocked: USA Washington */
             throw new AccountUnavailableException("Age verification required", 2 * 60 * 60 * 1000);
         } else if (br.containsHTML("id=\"avVerifyBtn\"")) {

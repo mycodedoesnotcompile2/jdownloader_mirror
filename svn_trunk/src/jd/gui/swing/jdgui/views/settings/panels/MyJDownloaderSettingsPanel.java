@@ -189,17 +189,7 @@ public class MyJDownloaderSettingsPanel extends AbstractConfigPanel implements G
 
             @Override
             public void actionPerformed(ActionEvent e) {
-                TaskQueue.getQueue().add(new QueueAction<Void, RuntimeException>() {
-                    @Override
-                    protected Void run() throws RuntimeException {
-                        if (MyJDownloaderController.getInstance().isLoginValid(false)) {
-                            MyJDownloaderController.getInstance().connect();
-                        } else {
-                            MyJDownloaderController.getInstance().onError(MyJDownloaderError.BAD_LOGINS);
-                        }
-                        return null;
-                    }
-                });
+                MyJDownloaderController.getInstance().connectIfLoginValid();
             }
         };
         disconnectAction = new AppAction() {

@@ -1,5 +1,6 @@
 package org.jdownloader.api.myjdownloader;
 
+import jd.controlling.TaskQueue;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
@@ -35,6 +36,7 @@ import org.appwork.utils.Exceptions;
 import org.appwork.utils.NullsafeAtomicReference;
 import org.appwork.utils.Regex;
 import org.appwork.utils.StringUtils;
+import org.appwork.utils.event.queue.QueueAction;
 import org.appwork.utils.logging2.LogSource;
 import org.appwork.utils.net.ChunkedOutputStream;
 import org.appwork.utils.net.HTTPHeader;
@@ -92,6 +94,66 @@ public class MyJDownloaderController extends AbstractServerBasics implements Shu
     public boolean isConnected() {
         final MyJDownloaderConnectThread lThread = getConnectThread();
         return lThread != null && lThread.isAlive() && lThread.isConnected();
+    }
+
+    /**
+     * @return true if an email and a password are stored, whatever the connection status is (also true if it is disconnected, in an
+     *         error state or if the stored login is wrong, nothing is verified here)
+     */
+    public boolean isConfigured() {
+        return StringUtils.isNotEmpty(CFG_MYJD.CFG.getEmail()) && StringUtils.isNotEmpty(CFG_MYJD.CFG.getPassword());
+    }
+
+    /** The state of the MyJDownloader account, see {@link MyJDownloaderController#getAccountState()}. */
+    public enum AccountState {
+        /** No email or password is stored. */
+        NOT_CONFIGURED,
+        /** The connection is up. */
+        CONNECTED,
+        /** Email and password are stored, but there is no connection and no error is known (e.g. disconnected or still connecting). */
+        NOT_CONNECTED,
+        /** Email and password are stored, no connection, and the last connection attempt ended with an error, see {@link #getLatestError()}. */
+        ERROR
+    }
+
+    /** @return the error of the last connection attempt, {@link MyJDownloaderError#NONE} if there is none, never null */
+    public MyJDownloaderError getLatestError() {
+        final MyJDownloaderError latestError = CFG_MYJD.CFG.getLatestError();
+        return latestError == null ? MyJDownloaderError.NONE : latestError;
+    }
+
+    /** @return the state of the account: not configured, connected, not connected, or in an error state. Nothing is verified online. */
+    public AccountState getAccountState() {
+        if (isActive()) {
+            return AccountState.CONNECTED;
+        }
+        if (!isConfigured()) {
+            return AccountState.NOT_CONFIGURED;
+        }
+        switch (getLatestError()) {
+        case NONE:
+            return AccountState.NOT_CONNECTED;
+        default:
+            return AccountState.ERROR;
+        }
+    }
+
+    /**
+     * Connects with the stored logins, but only if they are valid, else {@link MyJDownloaderError#BAD_LOGINS} is reported. Runs in the
+     * {@link TaskQueue} (checking and stopping an old connection can block), so it is safe to call from the EDT.
+     */
+    public void connectIfLoginValid() {
+        TaskQueue.getQueue().add(new QueueAction<Void, RuntimeException>() {
+            @Override
+            protected Void run() throws RuntimeException {
+                if (isLoginValid(false)) {
+                    connect();
+                } else {
+                    onError(MyJDownloaderError.BAD_LOGINS);
+                }
+                return null;
+            }
+        });
     }
 
     public boolean isActive() {

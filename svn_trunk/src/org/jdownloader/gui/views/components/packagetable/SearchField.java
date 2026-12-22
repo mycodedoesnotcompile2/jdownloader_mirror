@@ -393,6 +393,11 @@ public class SearchField<SearchCat extends SearchCatInterface, PackageType exten
                     if (category != selectedCat) {
                         setSelectedCategory(category);
                         focusLost(null);
+                        if (StringUtils.isNotEmpty(getText())) {
+                            /* Select the existing text so the user can simply type a new search term over it */
+                            requestFocusInWindow();
+                            selectAll();
+                        }
                     }
                 }
             });

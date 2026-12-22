@@ -10,7 +10,7 @@ import org.jdownloader.plugins.config.Type;
 
 @PluginHost(host = "danbooru.donmai.us", type = Type.HOSTER)
 public interface DanbooruDonmaiUsConfig extends PluginConfigInterface {
-    final String                    text_UserAgent = "Enter User-Agent which will be used for all Google website http requests";
+    final String                    text_UserAgent = "Enter User-Agent which will be used for all website http requests";
     public static final TRANSLATION TRANSLATION    = new TRANSLATION();
 
     public static class TRANSLATION {

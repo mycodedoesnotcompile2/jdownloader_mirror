@@ -1,19 +1,14 @@
 package jd.gui.swing.jdgui.views.settings.panels.anticaptcha;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.appwork.utils.StringUtils;
-import org.appwork.utils.Time;
 import org.jdownloader.captcha.v2.CaptchaHistoryEntry;
 import org.jdownloader.captcha.v2.CaptchaHistoryManager;
 import org.jdownloader.logging.LogController;
@@ -39,7 +34,6 @@ public class CaptchaWizardExpectedTypes {
     private final Map<String, Set<CAPTCHA_TYPE>> history = new HashMap<String, Set<CAPTCHA_TYPE>>();
     /* Filled by the EDT and by the preload thread. */
     private final Map<String, Set<CAPTCHA_TYPE>> cache   = new ConcurrentHashMap<String, Set<CAPTCHA_TYPE>>();
-    private final AtomicBoolean                  preloading = new AtomicBoolean(false);
 
     public CaptchaWizardExpectedTypes() {
         final Set<CAPTCHA_TYPE> processable = CaptchaType.getProcessableCaptchaTypes();
@@ -55,30 +49,6 @@ public class CaptchaWizardExpectedTypes {
                 types.add(type);
             }
         }
-    }
-
-    /**
-     * Resolves the captcha types of all given hosters in a background thread, so {@link #get(LazyHostPlugin)} finds them in the cache later.
-     * Loading the plugins of all hosters takes a while. Only the first call starts the thread. A hoster which is requested before the
-     * thread reaches it is simply resolved by the caller.
-     */
-    public void preload(final Collection<LazyHostPlugin> plugins) {
-        if (!preloading.compareAndSet(false, true)) {
-            return;
-        }
-        final List<LazyHostPlugin> copy = new ArrayList<LazyHostPlugin>(plugins);
-        final Thread thread = new Thread("CaptchaWizardExpectedTypes:preload") {
-            @Override
-            public void run() {
-                final long start = Time.systemIndependentCurrentJVMTimeMillis();
-                for (final LazyHostPlugin lazy : copy) {
-                    get(lazy);
-                }
-                LogController.CL().info("Captcha wizard: Loaded the expected captcha types of " + copy.size() + " hosters in " + (Time.systemIndependentCurrentJVMTimeMillis() - start) + "ms");
-            }
-        };
-        thread.setDaemon(true);
-        thread.start();
     }
 
     /**

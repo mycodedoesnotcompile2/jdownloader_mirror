@@ -34,7 +34,7 @@ import jd.plugins.PluginForHost;
 import org.appwork.utils.StringUtils;
 import org.appwork.utils.formatter.SizeFormatter;
 
-@HostPlugin(revision = "$Revision: 52859 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54392 $", interfaceVersion = 3, names = {}, urls = {})
 public class CloudfamIo extends PluginForHost {
     public CloudfamIo(PluginWrapper wrapper) {
         super(wrapper);
@@ -71,7 +71,7 @@ public class CloudfamIo extends PluginForHost {
     public static String[] getAnnotationUrls() {
         final List<String> ret = new ArrayList<String>();
         for (final String[] domains : getPluginDomains()) {
-            ret.add("https?://(?:www\\.)?" + buildHostsPatternPart(domains) + "/([a-z0-9]{8,})");
+            ret.add("https?://(?:www\\.)?" + buildHostsPatternPart(domains) + "/(?:preload\\.php\\?slug=)?([a-z0-9]{8,})");
         }
         return ret.toArray(new String[0]);
     }
@@ -107,7 +107,8 @@ public class CloudfamIo extends PluginForHost {
     @Override
     public AvailableStatus requestFileInformation(final DownloadLink link) throws IOException, PluginException {
         this.setBrowserExclusive();
-        br.getPage(link.getPluginPatternMatcher());
+        /* Always use the canonical URL so that "preload.php?slug=..." links work too. */
+        br.getPage("https://" + this.getHost() + "/" + this.getFID(link));
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         } else if (br.containsHTML(">\\s*The file you are looking for does not exist")) {
@@ -145,6 +146,14 @@ public class CloudfamIo extends PluginForHost {
                 redirectURL = Encoding.htmlOnlyDecode(redirectURL);
                 br.getPage(redirectURL);
             }
+            /* 2026-12-21: New intermediate step "premium_upsell.php" which contains the link to the final step. It can be skipped via GET. */
+            String upsellURL = br.getRegex("(?:\"|')(/premium_upsell\\.php\\?slug=[^\"']+)").getMatch(0);
+            if (upsellURL != null) {
+                upsellURL = Encoding.htmlOnlyDecode(upsellURL);
+                br.getPage(upsellURL);
+            } else {
+                logger.warning("Failed to find upsell step");
+            }
             String redirect3 = br.getRegex("\"(/" + fid + "\\?step=2[^\"]*)").getMatch(0);
             if (redirect3 != null) {
                 redirect3 = Encoding.htmlOnlyDecode(redirect3);
@@ -168,6 +177,10 @@ public class CloudfamIo extends PluginForHost {
             /* 2026-04-16 */
             filesize = br.getRegex("data-lucide=\"hard-drive\"[^>]*></i>([^<]+)</span>").getMatch(0);
         }
+        if (filesize == null) {
+            /* 2026-12-21: Preload and redirection pages: <span class="font-bold text-ink">114.06 MB</span> */
+            filesize = br.getRegex("<span class=\"[^\"]*text-ink[^\"]*\">\\s*(\\d[\\d\\.,]*\\s*(?:[KMGT]i?)?B)\\s*</span>").getMatch(0);
+        }
         if (filename != null) {
             filename = Encoding.htmlDecode(filename).trim();
             link.setName(filename);
@@ -175,7 +188,7 @@ public class CloudfamIo extends PluginForHost {
             logger.warning("Failed to find filename");
         }
         if (filesize != null) {
-            link.setDownloadSize(SizeFormatter.getSize(filesize));
+            link.setDownloadSize(SizeFormatter.getSize(filesize.trim()));
         } else if (logIfMissing) {
             logger.warning("Failed to find filesize");
         }

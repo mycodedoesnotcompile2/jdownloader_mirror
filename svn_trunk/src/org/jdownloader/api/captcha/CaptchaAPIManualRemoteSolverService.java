@@ -8,9 +8,8 @@ import java.util.List;
 import javax.swing.Icon;
 
 import org.appwork.storage.config.JsonConfig;
-import org.appwork.utils.StringUtils;
 import org.jdownloader.api.myjdownloader.MyJDownloaderController;
-import org.jdownloader.api.myjdownloader.MyJDownloaderSettings.MyJDownloaderError;
+import org.jdownloader.api.myjdownloader.MyJDownloaderController.AccountState;
 import org.jdownloader.captcha.v2.ChallengeSolver.SolverType;
 import org.jdownloader.captcha.v2.solver.service.AbstractSolverService;
 import org.jdownloader.gui.IconKey;
@@ -18,7 +17,6 @@ import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.settings.staticreferences.CFG_API;
 import org.jdownloader.images.AbstractIcon;
 import org.jdownloader.settings.advanced.AdvancedConfigManager;
-import org.jdownloader.settings.staticreferences.CFG_MYJD;
 
 import jd.gui.swing.jdgui.JDGui;
 import jd.gui.swing.jdgui.views.myjd.MyJDownloaderView;
@@ -54,18 +52,6 @@ public class CaptchaAPIManualRemoteSolverService extends AbstractSolverService {
     }
 
     /**
-     * The states the Status column can be in for this solver: connected (ready, see {@link #isRemoteSolvingAvailable()}), no MyJDownloader account configured yet (routine
-     * "Configure" case), account configured but currently not connected, or account configured but in an error state (see
-     * {@link MyJDownloaderError}). The last two need the user's attention and are shown with a warning icon.
-     */
-    private enum Status {
-        CONNECTED,
-        NOT_CONFIGURED,
-        NOT_CONNECTED,
-        ERROR
-    }
-
-    /**
      * True if captchas can be sent to a remote client: MyJDownloader is active or the deprecated API (local HTTP API) is enabled. This is
      * the one place which defines that, the status of this service and the solver ({@link CaptchaAPISolver}) both use it.
      */
@@ -73,29 +59,22 @@ public class CaptchaAPIManualRemoteSolverService extends AbstractSolverService {
         return MyJDownloaderController.getInstance().isActive() || CFG_API.DEPRECATED_API_ENABLED.isEnabled();
     }
 
-    private Status getResolvedStatus() {
+    /**
+     * The states the Status column can be in for this solver: the state of the MyJDownloader account, but "connected" also if the
+     * deprecated API makes remote solving available, see {@link #isRemoteSolvingAvailable()}. Not configured is the routine "Configure"
+     * case, not connected and error need the user's attention and are shown with a warning icon.
+     */
+    private AccountState getResolvedStatus() {
         if (isRemoteSolvingAvailable()) {
-            return Status.CONNECTED;
+            return AccountState.CONNECTED;
         }
-        if (StringUtils.isEmpty(CFG_MYJD.CFG.getEmail()) || StringUtils.isEmpty(CFG_MYJD.CFG.getPassword())) {
-            return Status.NOT_CONFIGURED;
-        }
-        final MyJDownloaderError latestError = CFG_MYJD.CFG.getLatestError();
-        if (latestError == null) {
-            return Status.NOT_CONNECTED;
-        }
-        switch (latestError) {
-        case NONE:
-            return Status.NOT_CONNECTED;
-        default:
-            return Status.ERROR;
-        }
+        return MyJDownloaderController.getInstance().getAccountState();
     }
 
     /** Only the problems of the connected solver count (e.g. all captcha types disabled), the others are shown by the action button. */
     @Override
     protected String getBlockingStatusIssue() {
-        return getResolvedStatus() == Status.CONNECTED ? super.getBlockingStatusIssue() : null;
+        return getResolvedStatus() == AccountState.CONNECTED ? super.getBlockingStatusIssue() : null;
     }
 
     @Override

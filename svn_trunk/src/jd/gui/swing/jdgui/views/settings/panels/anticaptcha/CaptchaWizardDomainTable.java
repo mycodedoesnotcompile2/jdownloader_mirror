@@ -89,6 +89,13 @@ public class CaptchaWizardDomainTable extends BasicJDTable<CaptchaWizardEntry> {
         }
     }
 
+    /** Adds rows (already existing ones are ignored) and sorts them in. The selection and the scroll position stay as they are. */
+    public void addSuggestions(final Collection<CaptchaWizardEntry> entries) {
+        if (!entries.isEmpty()) {
+            getWizardModel().addEntries(entries);
+        }
+    }
+
     /** Enables the given rows (which are already in the table), selects them and scrolls to the first one. */
     public void enableAndSelect(final List<CaptchaWizardEntry> entries) {
         for (final CaptchaWizardEntry entry : entries) {
@@ -330,6 +337,18 @@ public class CaptchaWizardDomainTable extends BasicJDTable<CaptchaWizardEntry> {
                 protected void setBooleanValue(final boolean value, final CaptchaWizardEntry object) {
                     object.setEnabled(value);
                     fireChanged();
+                    /*
+                     * The other cells of the row depend on the state (greyed out text, dropdown): The editor of the check box only repaints
+                     * its own cell, so the whole table is repainted after the edit is finished.
+                     */
+                    SwingUtilities.invokeLater(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (getTable() != null) {
+                                getTable().repaint();
+                            }
+                        }
+                    });
                 }
             });
             addColumn(new ExtTextColumn<CaptchaWizardEntry>(_GUI.T.CaptchaWizard_column_domain()) {

@@ -25,10 +25,13 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.appwork.exceptions.WTFException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
@@ -83,73 +86,86 @@ import jd.plugins.download.raf.HTTPDownloader.ConnectionHashInfo;
  * Hosterplugin for shared files of PikPak (mypikpak.com). Share links themselves are handled by the crawler plugin MyPikpakComCrawler which
  * also uses the API helper methods of this class.
  */
-@HostPlugin(revision = "$Revision: 54374 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54390 $", interfaceVersion = 3, names = {}, urls = {})
 public class MyPikpakCom extends PluginForHost {
     /* Properties set by the crawler */
-    public static final String               PROPERTY_SHARE_ID                         = "share_id";
-    public static final String               PROPERTY_FILE_ID                          = "file_id";
+    public static final String                PROPERTY_SHARE_ID                         = "share_id";
+    public static final String                PROPERTY_FILE_ID                          = "file_id";
     /* Size of the original file as announced by the API. Used to detect previews. */
-    public static final String               PROPERTY_ORIGINAL_FILESIZE                = "original_filesize";
-    public static final String               PROPERTY_PREVIEW_FILESIZE                 = "preview_filesize";
+    public static final String                PROPERTY_ORIGINAL_FILESIZE                = "original_filesize";
+    public static final String                PROPERTY_PREVIEW_FILESIZE                 = "preview_filesize";
+    /* Mime type of the file as announced by the API, e.g. "video/mp4". Only videos can be limited to a preview without account. */
+    public static final String                PROPERTY_MIME_TYPE                        = "mime_type";
+    /* Phase of the file as announced by the API: Only stored if it is not "PHASE_TYPE_COMPLETE", e.g. if the file is still processed. */
+    public static final String                PROPERTY_PHASE                            = "phase";
+    /* Temp property of links which are downloaded via their direct link with an account (no import): Their traffic is not deducted. */
+    private static final String               TEMP_PROPERTY_DIRECT_DOWNLOAD             = "direct_download";
     /* IDs of the folders of the share (from the share root down to the folder containing the file). Needed to import the file. */
-    public static final String               PROPERTY_ANCESTOR_IDS                     = "ancestor_ids";
+    public static final String                PROPERTY_ANCESTOR_IDS                     = "ancestor_ids";
     /* Token of the password check of a password protected share and the time it was received at (real date). Its lifetime is unknown. */
-    public static final String               PROPERTY_PASS_CODE_TOKEN                  = "pass_code_token";
-    public static final String               PROPERTY_PASS_CODE_TOKEN_TIME             = "pass_code_token_time";
+    public static final String                PROPERTY_PASS_CODE_TOKEN                  = "pass_code_token";
+    public static final String                PROPERTY_PASS_CODE_TOKEN_TIME             = "pass_code_token_time";
     /* Direct link of the imported file, the time (milliseconds) it expires and the ID of the account it was generated for. */
-    private static final String              PROPERTY_DIRECTURL                        = "directurl";
-    private static final String              PROPERTY_DIRECTURL_EXPIRES                = "directurl_expires";
-    private static final String              PROPERTY_DIRECTURL_USER                   = "directurl_user";
+    private static final String               PROPERTY_DIRECTURL                        = "directurl";
+    private static final String               PROPERTY_DIRECTURL_EXPIRES                = "directurl_expires";
+    private static final String               PROPERTY_DIRECTURL_USER                   = "directurl_user";
     /* Properties of the account */
     /* Import task of a link which is not done yet and the ID of the account it was started with. */
-    private static final String              PROPERTY_RESTORE_TASK_ID                  = "restore_task_id";
-    private static final String              PROPERTY_RESTORE_TASK_USER                = "restore_task_user";
+    private static final String               PROPERTY_RESTORE_TASK_ID                  = "restore_task_id";
+    private static final String               PROPERTY_RESTORE_TASK_USER                = "restore_task_user";
     /* IDs of import tasks and imported files of the account which have not been cleaned up yet. */
-    private static final String              PROPERTY_ACCOUNT_PENDING_TASKS            = "pending_restore_tasks";
-    private static final String              PROPERTY_ACCOUNT_PENDING_FILES            = "pending_imported_files";
+    private static final String               PROPERTY_ACCOUNT_PENDING_TASKS            = "pending_restore_tasks";
+    private static final String               PROPERTY_ACCOUNT_PENDING_FILES            = "pending_imported_files";
     /* Set by the account check: Free space in bytes (Long.MAX_VALUE = unlimited, trash excluded) and the download quotas that are left. */
-    private static final String              PROPERTY_ACCOUNT_FREE_SPACE               = "free_space";
-    private static final String              PROPERTY_ACCOUNT_QUOTA_DAILY_LEFT         = "quota_daily_left";
-    private static final String              PROPERTY_ACCOUNT_QUOTA_MONTHLY_LEFT       = "quota_monthly_left";
+    private static final String               PROPERTY_ACCOUNT_FREE_SPACE               = "free_space";
+    private static final String               PROPERTY_ACCOUNT_QUOTA_DAILY_LEFT         = "quota_daily_left";
+    private static final String               PROPERTY_ACCOUNT_QUOTA_MONTHLY_LEFT       = "quota_monthly_left";
     /* Name of the user and the hash of the login data it was requested with: Requested again if the user changes the login data. */
     /* Timezone of the quota resets (0:00 SGT = UTC+8): Also used to decide if something has been checked today. */
-    private static final ZoneOffset          QUOTA_TIMEZONE                            = ZoneOffset.ofHours(8);
+    private static final ZoneOffset           QUOTA_TIMEZONE                            = ZoneOffset.ofHours(8);
     /* Login hash and date of the last request of the account type. */
-    private static final String              PROPERTY_ACCOUNT_VIP_CHECK                = "vip_check";
-    private static final String              PROPERTY_ACCOUNT_USERNAME                 = "username";
-    private static final String              PROPERTY_ACCOUNT_USERNAME_LOGIN_HASH      = "username_login_hash";
-    private static final String              PROPERTY_ACCOUNT_USER_ID                  = "user_id";
-    private static final String              PROPERTY_ACCOUNT_DEVICE_ID                = "device_id";
-    private static final String              PROPERTY_ACCOUNT_ACCESS_TOKEN             = "access_token";
-    private static final String              PROPERTY_ACCOUNT_ACCESS_TOKEN_EXPIRES     = "access_token_expires";
-    private static final String              PROPERTY_ACCOUNT_REFRESH_TOKEN            = "refresh_token";
+    private static final String               PROPERTY_ACCOUNT_VIP_CHECK                = "vip_check";
+    private static final String               PROPERTY_ACCOUNT_USERNAME                 = "username";
+    private static final String               PROPERTY_ACCOUNT_USERNAME_LOGIN_HASH      = "username_login_hash";
+    private static final String               PROPERTY_ACCOUNT_USER_ID                  = "user_id";
+    private static final String               PROPERTY_ACCOUNT_DEVICE_ID                = "device_id";
+    private static final String               PROPERTY_ACCOUNT_ACCESS_TOKEN             = "access_token";
+    private static final String               PROPERTY_ACCOUNT_ACCESS_TOKEN_EXPIRES     = "access_token_expires";
+    private static final String               PROPERTY_ACCOUNT_REFRESH_TOKEN            = "refresh_token";
     /* The refresh token the user has entered: If it changes, the user has entered a new login. */
-    private static final String              PROPERTY_ACCOUNT_REFRESH_TOKEN_USER_INPUT = "refresh_token_user_input";
+    private static final String               PROPERTY_ACCOUNT_REFRESH_TOKEN_USER_INPUT = "refresh_token_user_input";
     /* Directlinks are not used if they expire within this time. */
-    private static final long                DIRECTURL_SAFETY_MARGIN_MILLIS            = TimeUnit.MINUTES.toMillis(5);
+    private static final long                 DIRECTURL_SAFETY_MARGIN_MILLIS            = TimeUnit.MINUTES.toMillis(5);
     /* API related constants. The API is always accessed via the main domain no matter via which domain the user accessed the share. */
-    private static final String              API_DRIVE_BASE                            = "https://api-drive.mypikpak.com";
-    private static final String              API_USER_BASE                             = "https://user.mypikpak.com";
-    private static final String              API_CLIENT_ID                             = "YUMx5nI8ZU8Ap8pm";
-    private static final String              API_CAPTCHA_ACTION                        = "POST:/config/v1/basic";
+    private static final String               API_DRIVE_BASE                            = "https://api-drive.mypikpak.com";
+    private static final String               API_USER_BASE                             = "https://user.mypikpak.com";
+    private static final String               API_CLIENT_ID                             = "YUMx5nI8ZU8Ap8pm";
+    private static final String               API_CAPTCHA_ACTION                        = "POST:/config/v1/basic";
     /**
      * Page of the web client which is used to find the (frequently changing) script files containing the parameters for the captcha
      * signature. Any share ID will do.
      */
-    private static final String              URL_WEBCLIENT_PAGE                        = "https://mypikpak.com/s/";
-    private static final String              PATH_WEBCLIENT_SCRIPTS                    = "/s/pikcloud/";
-    private static final String              URL_WEBCLIENT_SCRIPTS                     = "https://mypikpak.com" + PATH_WEBCLIENT_SCRIPTS;
+    private static final String               URL_WEBCLIENT_PAGE                        = "https://mypikpak.com/s/";
+    private static final String               PATH_WEBCLIENT_SCRIPTS                    = "/s/pikcloud/";
+    private static final String               URL_WEBCLIENT_SCRIPTS                     = "https://mypikpak.com" + PATH_WEBCLIENT_SCRIPTS;
     /* Shared state across plugin instances (see CLAUDE.md "Shared Plugin State"). */
-    private static AtomicReference<String>   DEVICE_ID                                 = new AtomicReference<String>();
-    private static AtomicReference<String>   CAPTCHA_TOKEN                             = new AtomicReference<String>();
-    private static AtomicLong                CAPTCHA_TOKEN_EXPIRES                     = new AtomicLong(-1);
+    private static AtomicReference<String>    DEVICE_ID                                 = new AtomicReference<String>();
+    private static AtomicReference<String>    CAPTCHA_TOKEN                             = new AtomicReference<String>();
+    private static AtomicLong                 CAPTCHA_TOKEN_EXPIRES                     = new AtomicLong(-1);
     /* Parameters for "captcha_sign" which are read from the web client at runtime. */
-    private static AtomicReference<String[]> SIGN_SALTS                                = new AtomicReference<String[]>();
-    private static AtomicReference<String>   SIGN_CLIENT_VERSION                       = new AtomicReference<String>();
-    private static AtomicReference<String>   SIGN_PACKAGE_NAME                         = new AtomicReference<String>();
-    private static AtomicLong                SIGN_CONFIG_LOADED                        = new AtomicLong(-1);
+    private static AtomicReference<String[]>  SIGN_SALTS                                = new AtomicReference<String[]>();
+    private static AtomicReference<String>    SIGN_CLIENT_VERSION                       = new AtomicReference<String>();
+    private static AtomicReference<String>    SIGN_PACKAGE_NAME                         = new AtomicReference<String>();
+    private static AtomicLong                 SIGN_CONFIG_LOADED                        = new AtomicLong(-1);
     /* Captcha tokens of logged in users: Key = user ID + "|" + action, value = {token, time (JVM clock) at which it should be renewed}. */
-    private static Map<String, String[]>     ACCOUNT_CAPTCHA_TOKENS                    = new HashMap<String, String[]>();
+    private static Map<String, String[]>      ACCOUNT_CAPTCHA_TOKENS                    = new HashMap<String, String[]>();
+    /* IDs of imported files which are currently deleted by a parallel thread. Also used as monitor to wait for their deletion. */
+    private static Set<String>                DELETING_FILE_IDS                         = new HashSet<String>();
+    /* Number of account downloads which are past the import and currently downloading, per account (key = user ID). */
+    private static Map<String, AtomicInteger> RUNNING_ACCOUNT_DOWNLOADS                 = new HashMap<String, AtomicInteger>();
+    private static final int                  MAX_ACCOUNT_DOWNLOADS                     = 20;
+    /* IDs of import tasks and imported files of the imports which are running right now: The cleanup must not touch them. */
+    private static Set<String>                ACTIVE_IMPORT_IDS                         = new HashSet<String>();
 
     public MyPikpakCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -226,7 +242,13 @@ public class MyPikpakCom extends PluginForHost {
     }
 
     private AvailableStatus requestFileInformation(final DownloadLink link, final Account account) throws Exception {
-        final Map<String, Object> fileinfo = fetchFileInfo(this, br, link);
+        applyFileInfo(link, account, fetchFileInfo(link, account));
+        link.setAvailable(true);
+        return AvailableStatus.TRUE;
+    }
+
+    /** Sets the name, the size and the mime type of the link from the given "file_info". */
+    private void applyFileInfo(final DownloadLink link, final Account account, final Map<String, Object> fileinfo) {
         final String filename = (String) fileinfo.get("name");
         if (!StringUtils.isEmpty(filename)) {
             link.setFinalFileName(filename);
@@ -241,17 +263,91 @@ public class MyPikpakCom extends PluginForHost {
                 link.setVerifiedFileSize(Long.parseLong(filesize));
             }
         }
-        link.setAvailable(true);
-        return AvailableStatus.TRUE;
+        /* Also set by the crawler: Updated here for links which have been added before the property existed. */
+        link.setProperty(PROPERTY_MIME_TYPE, fileinfo.get("mime_type"));
+        final String phase = (String) fileinfo.get("phase");
+        if ("PHASE_TYPE_COMPLETE".equals(phase)) {
+            link.removeProperty(PROPERTY_PHASE);
+        } else {
+            link.setProperty(PROPERTY_PHASE, phase);
+        }
+    }
+
+    /**
+     * Throws the error for a file for which no download link could be found: A fatal error if the API announced an unexpected phase of
+     * the file (e.g. it is still processed), otherwise a plugin defect.
+     */
+    private void throwNoDownloadurl(final DownloadLink link, final String defectMessage) throws PluginException {
+        final String phase = link.getStringProperty(PROPERTY_PHASE);
+        if (phase != null) {
+            throw new PluginException(LinkStatus.ERROR_FATAL, "Unexpected phase: " + phase);
+        }
+        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, defectMessage);
+    }
+
+    /** Returns true if the file is a video (by its mime type). */
+    private static boolean isVideo(final DownloadLink link) {
+        final String mimeType = link.getStringProperty(PROPERTY_MIME_TYPE);
+        return mimeType != null && mimeType.toLowerCase(Locale.ENGLISH).startsWith("video/");
     }
 
     @Override
     public void handleFree(final DownloadLink link) throws Exception {
-        final Map<String, Object> fileinfo = fetchFileInfo(this, br, link);
+        handleDownload(link, null);
+    }
+
+    @Override
+    public void handlePremium(final DownloadLink link, final Account account) throws Exception {
+        handleDownload(link, account);
+    }
+
+    /**
+     * Handles downloads with and without account:
+     * <ul>
+     * <li>Files which are no videos and have a direct link (e.g. images) are downloaded directly: With and without account, the file is not
+     * imported into the account.</li>
+     * <li>Videos without account: Only a preview is available (if allowed by the user).</li>
+     * <li>Videos with account (and files without direct link): The file is imported into the account first.</li>
+     * </ul>
+     */
+    private void handleDownload(final DownloadLink link, final Account account) throws Exception {
+        if (account != null && isVideo(link) && attemptStoredDirecturlDownload(link, account)) {
+            startAccountDownload(link, account);
+            return;
+        }
+        /* Logged in if there is an account. */
+        final Map<String, Object> fileinfo = fetchFileInfo(link, account);
+        applyFileInfo(link, account, fileinfo);
         final String dllink = getDownloadurl(fileinfo);
+        if (!isVideo(link) && !StringUtils.isEmpty(dllink)) {
+            /* Direct download: No import into the account, so no space and no quota of the account is needed. */
+            /* Do not send any API headers to the file server. */
+            dl = jd.plugins.BrowserAdapter.openDownload(createNewBrowserInstance(), link, dllink, this.isResumeable(link, account), this.getMaxChunks(account));
+            handleConnectionErrors(br, dl.getConnection());
+            if (account == null) {
+                dl.startDownload();
+                return;
+            }
+            /* The framework must not deduct the traffic of the account for this download, see update(). */
+            link.getTempProperties().setProperty(TEMP_PROPERTY_DIRECT_DOWNLOAD, Boolean.TRUE);
+            startAccountDownload(link, account);
+            return;
+        } else if (account != null) {
+            final String directurl = importFileAndGetDirecturl(link, account);
+            removePreviewFlags(link);
+            /* Do not send any API headers to the file server. */
+            dl = jd.plugins.BrowserAdapter.openDownload(createNewBrowserInstance(), link, directurl, this.isResumeable(link, account), this.getMaxChunks(account));
+            handleConnectionErrors(br, dl.getConnection());
+            storeDirecturl(link, account, directurl);
+            startAccountDownload(link, account);
+            return;
+        }
+        /* Without account: Check for preview of a video. */
         if (StringUtils.isEmpty(dllink)) {
             /* No direct downloadlink available e.g. because the file is not downloadable without account or the file is still processed. */
-            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find downloadurl");
+            throwNoDownloadurl(link, "Failed to find downloadurl");
+            /* Unreachable code */
+            throw new WTFException();
         }
         /* Do not send any API headers to the file server. */
         dl = jd.plugins.BrowserAdapter.openDownload(createNewBrowserInstance(), link, dllink, this.isResumeable(link, null), this.getMaxChunks(null));
@@ -262,7 +358,8 @@ public class MyPikpakCom extends PluginForHost {
          * user enabled "Allow preview download".
          */
         final long[] range = dl.getConnection().getRange();
-        if (range != null && range[1] + 1 < range[2]) {
+        /* Only videos are cut to a preview: Other files are always complete, so they are not checked. */
+        if (isVideo(link) && range != null && range[1] + 1 < range[2]) {
             final String requestedRange = dl.getConnection().getRequestProperty(HTTPConstants.HEADER_REQUEST_RANGE);
             if (requestedRange == null || requestedRange.matches("(?i)^bytes=\\d+-$")) {
                 final long previewSize = range[1] + 1;
@@ -319,18 +416,57 @@ public class MyPikpakCom extends PluginForHost {
         return null;
     }
 
-    @Override
-    public void handlePremium(final DownloadLink link, final Account account) throws Exception {
-        if (!attemptStoredDirecturlDownload(link, account)) {
-            requestFileInformation(link, account);
-            final String directurl = importFileAndGetDirecturl(link, account);
-            removePreviewFlags(link);
-            /* Do not send any API headers to the file server. */
-            dl = jd.plugins.BrowserAdapter.openDownload(createNewBrowserInstance(), link, directurl, this.isResumeable(link, account), this.getMaxChunks(account));
-            handleConnectionErrors(br, dl.getConnection());
-            storeDirecturl(link, account, directurl);
+    /**
+     * Starts the download of every download with account (imported or direct, the connection is open): It does not need the slot of the
+     * import anymore, so the next download may start now, see getMaxSimultanDownload().
+     */
+    private void startAccountDownload(final DownloadLink link, final Account account) throws Exception {
+        controlRunningAccountDownloads(account, +1);
+        try {
+            dl.startDownload();
+        } finally {
+            controlRunningAccountDownloads(account, -1);
         }
-        dl.startDownload();
+    }
+
+    /**
+     * The framework deducts the transferred bytes from the traffic of the account. Direct downloads do not use the quota of the account.
+     */
+    @Override
+    public void update(final DownloadLink downloadLink, final Account account, final long bytesTransfered) {
+        if (downloadLink.getTempProperties().getBooleanProperty(TEMP_PROPERTY_DIRECT_DOWNLOAD, false)) {
+            return;
+        }
+        super.update(downloadLink, account, bytesTransfered);
+    }
+
+    /** Returns the counter of the account downloads which are past the import, see getMaxSimultanDownload(). */
+    private static AtomicInteger getRunningAccountDownloads(final Account account) {
+        final String key = String.valueOf(account.getStringProperty(PROPERTY_ACCOUNT_USER_ID));
+        synchronized (RUNNING_ACCOUNT_DOWNLOADS) {
+            AtomicInteger ret = RUNNING_ACCOUNT_DOWNLOADS.get(key);
+            if (ret == null) {
+                ret = new AtomicInteger(0);
+                RUNNING_ACCOUNT_DOWNLOADS.put(key, ret);
+            }
+            return ret;
+        }
+    }
+
+    /**
+     * Changes the number of account downloads which are past the import and logs the change and the resulting limit of simultaneous
+     * downloads, see getMaxSimultanDownload().
+     *
+     * @param num
+     *            +1 = a download has been opened, -1 = a download has ended
+     */
+    private void controlRunningAccountDownloads(final Account account, final int num) {
+        final AtomicInteger running = getRunningAccountDownloads(account);
+        synchronized (running) {
+            final int before = running.get();
+            final int now = running.addAndGet(num);
+            logger.info("Running account downloads (" + account.getUser() + ") was = " + before + " now = " + now + " change " + num + " | Max simultaneous downloads: " + Math.min(MAX_ACCOUNT_DOWNLOADS, before + 1) + " -> " + Math.min(MAX_ACCOUNT_DOWNLOADS, now + 1) + " (total max is = " + MAX_ACCOUNT_DOWNLOADS + ")");
+        }
     }
 
     /**
@@ -352,6 +488,10 @@ public class MyPikpakCom extends PluginForHost {
 
     @Override
     public boolean enoughTrafficFor(final DownloadLink link, final Account account) throws Exception {
+        if (account != null && !isVideo(link)) {
+            /* Not a video: It is downloaded directly, so no space and no quota of the account is needed. */
+            return true;
+        }
         if (account != null && getStoredDirecturl(link, account) != null) {
             /* A stored directurl does not need any space in the account. This is checked again in handlePremium() if it cannot be used. */
             return true;
@@ -401,7 +541,9 @@ public class MyPikpakCom extends PluginForHost {
             /* Generated for another account. */
             return null;
         }
-        final long expires = link.getLongProperty(PROPERTY_DIRECTURL_EXPIRES, -1);
+        /* Prefer the "expire" parameter of the url (Unix time in seconds, e.g. expire=1797961898), fall back to the stored value. */
+        final String expireParam = new Regex(url, "[?&]expire=(\\d+)").getMatch(0);
+        final long expires = expireParam != null ? TimeUnit.SECONDS.toMillis(Long.parseLong(expireParam)) : link.getLongProperty(PROPERTY_DIRECTURL_EXPIRES, -1);
         /* The expire time is a real timestamp (given by the server) -> Wall-clock time. */
         if (expires > 0 && expires - System.currentTimeMillis() < DIRECTURL_SAFETY_MARGIN_MILLIS) {
             return null;
@@ -469,11 +611,27 @@ public class MyPikpakCom extends PluginForHost {
         final ImportProgress progress = new ImportProgress();
         progress.setProgressSource(this);
         link.addPluginProgress(progress);
+        /*
+         * IDs of tasks and files of this import: Protected from the cleanup of other downloads and account checks while this import runs.
+         */
+        final List<String> activeIDs = new ArrayList<String>();
         try {
-            return importFileAndGetDirecturl(link, account, progress);
+            return importFileAndGetDirecturl(link, account, progress, activeIDs);
         } finally {
             link.removePluginProgress(progress);
+            synchronized (ACTIVE_IMPORT_IDS) {
+                /* The imported file is deleted by now or (if the thread is running) listed in DELETING_FILE_IDS. */
+                ACTIVE_IMPORT_IDS.removeAll(activeIDs);
+            }
         }
+    }
+
+    /** Protects the ID of a task or imported file from the cleanup until the import is done (see the wrapper of the import). */
+    private static void markImportActive(final List<String> activeIDs, final String id) {
+        synchronized (ACTIVE_IMPORT_IDS) {
+            ACTIVE_IMPORT_IDS.add(id);
+        }
+        activeIDs.add(id);
     }
 
     /** Status of an import of a file into the account, shown in the GUI. */
@@ -500,7 +658,7 @@ public class MyPikpakCom extends PluginForHost {
         }
     }
 
-    private String importFileAndGetDirecturl(final DownloadLink link, final Account account, final ImportProgress progress) throws Exception {
+    private String importFileAndGetDirecturl(final DownloadLink link, final Account account, final ImportProgress progress, final List<String> activeIDs) throws Exception {
         final String shareID = link.getStringProperty(PROPERTY_SHARE_ID);
         final String fileID = link.getStringProperty(PROPERTY_FILE_ID);
         /*
@@ -524,10 +682,19 @@ public class MyPikpakCom extends PluginForHost {
             taskID = link.getStringProperty(PROPERTY_RESTORE_TASK_ID);
         }
         String importedFileID = null;
+        String directurl = null;
         if (taskID != null) {
             logger.info("Continue import task: " + taskID);
+            markImportActive(activeIDs, taskID);
             try {
                 importedFileID = waitForImport(link, account, taskID, fileID, progress);
+                if (importedFileID != null) {
+                    /*
+                     * The directurl is fetched inside this try block: The imported file may have been deleted meanwhile (cleanup of another
+                     * download or an account check after this import was aborted). Then a new import is started below.
+                     */
+                    directurl = fetchDirecturlAndDeleteImportedFile(account, taskID, importedFileID, link, progress, activeIDs);
+                }
             } catch (final InterruptedException ie) {
                 throw ie;
             } catch (final PluginException pe) {
@@ -539,15 +706,25 @@ public class MyPikpakCom extends PluginForHost {
                 logger.info("Failed to continue import task -> Start a new one");
                 forgetRestoreTask(link, account, taskID);
                 taskID = null;
+                importedFileID = null;
             } catch (final Exception e) {
-                /* E.g. the task does not exist anymore */
+                /* E.g. the task does not exist anymore or the imported file has been deleted */
                 logger.log(e);
                 logger.info("Failed to continue import task -> Start a new one");
                 forgetRestoreTask(link, account, taskID);
                 taskID = null;
+                importedFileID = null;
             }
         }
+        if (directurl != null) {
+            return directurl;
+        }
         if (taskID == null) {
+            /*
+             * The previous import is deleted in parallel: Its file still uses space of the account until it is deleted, so wait for it
+             * (returns right away if nothing is being deleted).
+             */
+            waitForParallelDeletions();
             /* Delete leftovers of earlier attempts. This only needs requests if there are any. */
             cleanupPendingImports(account);
             throwIfAborted();
@@ -591,6 +768,8 @@ public class MyPikpakCom extends PluginForHost {
             if (StringUtils.isEmpty(taskID)) {
                 throw new PluginException(LinkStatus.ERROR_FATAL, "Failed to import file: " + restore.get("restore_status"));
             }
+            /* Protect the task from the cleanup of other downloads/account checks before it is listed as pending. */
+            markImportActive(activeIDs, taskID);
             /* Remember the task: It is continued (link) or cleaned up (account) if the import does not end normally. */
             addPending(account, PROPERTY_ACCOUNT_PENDING_TASKS, taskID);
             link.setProperty(PROPERTY_RESTORE_TASK_ID, taskID);
@@ -601,7 +780,16 @@ public class MyPikpakCom extends PluginForHost {
             /* Should never happen or at least be a very rare case. */
             throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Import of file takes too long", TimeUnit.MINUTES.toMillis(5));
         }
-        /* The file is in the account: Remember it until it has been deleted. */
+        return fetchDirecturlAndDeleteImportedFile(account, taskID, importedFileID, link, progress, activeIDs);
+    }
+
+    /** Gets the directurl of a file which has been imported into the account and deletes the imported file (in parallel) afterwards. */
+    private String fetchDirecturlAndDeleteImportedFile(final Account account, final String taskID, final String importedFileID, final DownloadLink link, final ImportProgress progress, final List<String> activeIDs) throws Exception {
+        /*
+         * The file is in the account: Protect it from the cleanup of other downloads/account checks and remember it until it has been
+         * deleted.
+         */
+        markImportActive(activeIDs, importedFileID);
         addPending(account, PROPERTY_ACCOUNT_PENDING_FILES, importedFileID);
         forgetRestoreTask(link, account, taskID);
         final String directurl;
@@ -612,11 +800,13 @@ public class MyPikpakCom extends PluginForHost {
             final Map<String, Object> importedFile = accountRequest(br, account, br.createGetRequest(API_DRIVE_BASE + "/drive/v1/files/" + importedFileID + "?" + fileQuery.toString()), "GET:/drive/v1/files");
             directurl = getDownloadurl(importedFile);
         } finally {
-            progress.setMessage("Deleting imported file from account...");
-            deleteImportedFiles(account, Collections.singletonList(importedFileID));
+            /* The directurl is available: The file is deleted in parallel so that the download can start right away. */
+            deleteImportedFilesParallel(account, Collections.singletonList(importedFileID));
         }
         if (StringUtils.isEmpty(directurl)) {
-            throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find downloadurl of imported file");
+            throwNoDownloadurl(link, "Failed to find downloadurl of imported file");
+            /* Unreachable code */
+            throw new WTFException();
         }
         return directurl;
     }
@@ -696,6 +886,14 @@ public class MyPikpakCom extends PluginForHost {
                 forgetRestoreTask(link, account, taskID);
                 final Map<String, Object> errorParams = (Map<String, Object>) task.get("params");
                 if ("file_space_not_enough".equals(errorParams.get("error_detail"))) {
+                    if (isSpaceInUseByImports()) {
+                        /*
+                         * Files of other imports (e.g. the previous one which is being deleted right now) use the space: It will be free
+                         * again soon. Do not correct the stored value with the temporary low one and try again soon.
+                         */
+                        logger.info("Not enough space in account but imports are running or files are being deleted -> Try again soon");
+                        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, (String) task.get("message"), TimeUnit.MINUTES.toMillis(1));
+                    }
                     /* "free_size" is the free space of the account: Use it to correct the stored value. */
                     final String freeSize = (String) errorParams.get("free_size");
                     if (freeSize != null) {
@@ -766,21 +964,32 @@ public class MyPikpakCom extends PluginForHost {
     /**
      * Deletes imported files which are still in the account, e.g. because JDownloader was stopped before they were deleted. Only files
      * which have been imported by this plugin (known IDs) are deleted. Needs no request if there is nothing to clean up.
+     *
+     * @return Number of leftover files which have been deleted.
      */
-    private void cleanupPendingImports(final Account account) {
+    private int cleanupPendingImports(final Account account) {
         if (getPendingList(account, PROPERTY_ACCOUNT_PENDING_TASKS).isEmpty() && getPendingList(account, PROPERTY_ACCOUNT_PENDING_FILES).isEmpty()) {
-            return;
+            return 0;
         }
         try {
             resolvePendingTasks(account);
             final List<String> files = getPendingList(account, PROPERTY_ACCOUNT_PENDING_FILES);
+            synchronized (DELETING_FILE_IDS) {
+                /* These are already being deleted by a parallel thread. */
+                files.removeAll(DELETING_FILE_IDS);
+            }
+            synchronized (ACTIVE_IMPORT_IDS) {
+                /* These belong to imports which are running right now (other downloads): The download still needs them. */
+                files.removeAll(ACTIVE_IMPORT_IDS);
+            }
             if (files.isEmpty()) {
-                return;
+                return 0;
             }
             logger.info("Delete leftovers of earlier imports: " + files);
-            deleteImportedFiles(account, files);
+            return deleteImportedFiles(br, account, files, "");
         } catch (final Exception e) {
             logger.log(e);
+            return 0;
         }
     }
 
@@ -791,7 +1000,13 @@ public class MyPikpakCom extends PluginForHost {
         if (taskIDs.isEmpty()) {
             return;
         }
-        for (final String taskID : taskIDs) {
+        taskLoop: for (final String taskID : taskIDs) {
+            synchronized (ACTIVE_IMPORT_IDS) {
+                if (ACTIVE_IMPORT_IDS.contains(taskID)) {
+                    /* Running import of another download: Its download handles the task. */
+                    continue taskLoop;
+                }
+            }
             final Map<String, Object> task = accountRequest(br, account, br.createGetRequest(API_DRIVE_BASE + "/drive/v1/tasks/" + taskID), "GET:/drive/v1/tasks");
             switch ((String) task.get("phase")) {
             case "PHASE_TYPE_COMPLETE":
@@ -814,29 +1029,103 @@ public class MyPikpakCom extends PluginForHost {
     }
 
     /**
+     * Deletes the imported files in a parallel thread. The IDs stay in the pending list of the account until they are deleted (see
+     * cleanupPendingImports()), so nothing is lost if the thread does not finish (e.g. JDownloader is closed). While the thread runs, the
+     * IDs are in DELETING_FILE_IDS: The cleanup skips them and the account check waits for them.
+     */
+    private void deleteImportedFilesParallel(final Account account, final List<String> importedFileIDs) {
+        final List<String> ids = new ArrayList<String>(importedFileIDs);
+        synchronized (DELETING_FILE_IDS) {
+            DELETING_FILE_IDS.addAll(ids);
+        }
+        /* Own browser: The browser of the plugin is not thread safe and the download may use it already. */
+        final Browser brThread = createNewBrowserInstance();
+        final Thread thread = new Thread("MyPikpakCom: Delete imported files") {
+            @Override
+            public void run() {
+                try {
+                    logger.info("[Parallel] Deleting imported files: " + ids);
+                    deleteImportedFiles(brThread, account, ids, "[Parallel] ");
+                    logger.info("[Parallel] Deleting imported files done");
+                } finally {
+                    synchronized (DELETING_FILE_IDS) {
+                        DELETING_FILE_IDS.removeAll(ids);
+                        DELETING_FILE_IDS.notifyAll();
+                    }
+                }
+            }
+        };
+        thread.setDaemon(true);
+        try {
+            thread.start();
+        } catch (final Throwable e) {
+            /* Should never happen: Not started -> Nothing will remove the IDs. The files are deleted by the next cleanup. */
+            logger.log(e);
+            synchronized (DELETING_FILE_IDS) {
+                DELETING_FILE_IDS.removeAll(ids);
+                DELETING_FILE_IDS.notifyAll();
+            }
+        }
+    }
+
+    /** Returns true if imports are running or imported files are being deleted: Their files use space of the account. */
+    private static boolean isSpaceInUseByImports() {
+        synchronized (ACTIVE_IMPORT_IDS) {
+            if (!ACTIVE_IMPORT_IDS.isEmpty()) {
+                return true;
+            }
+        }
+        synchronized (DELETING_FILE_IDS) {
+            return !DELETING_FILE_IDS.isEmpty();
+        }
+    }
+
+    /** Waits (max. 5 seconds) until the parallel threads have deleted their imported files: They still use space of the account. */
+    private void waitForParallelDeletions() throws InterruptedException {
+        final long deadline = Time.systemIndependentCurrentJVMTimeMillis() + TimeUnit.SECONDS.toMillis(5);
+        synchronized (DELETING_FILE_IDS) {
+            while (!DELETING_FILE_IDS.isEmpty()) {
+                final long left = deadline - Time.systemIndependentCurrentJVMTimeMillis();
+                if (left <= 0) {
+                    logger.warning("Parallel deletions still running: " + DELETING_FILE_IDS);
+                    return;
+                }
+                throwIfAborted();
+                DELETING_FILE_IDS.wait(Math.min(left, 1000));
+            }
+        }
+    }
+
+    /**
      * Deletes the imported files and removes them from the trash. Errors are only logged: The files are deleted later (see
      * cleanupPendingImports()) because their IDs are only forgotten after they have been deleted.
+     *
+     * @param logPrefix
+     *            Prefix of the own log lines, e.g. "[Parallel] " if called from a parallel thread.
+     * @return Number of files which have been deleted.
      */
-    private void deleteImportedFiles(final Account account, final List<String> importedFileIDs) {
+    private int deleteImportedFiles(final Browser browser, final Account account, final List<String> importedFileIDs, final String logPrefix) {
         if (importedFileIDs.isEmpty()) {
-            return;
+            return 0;
         }
         final Map<String, Object> body = new HashMap<String, Object>();
         body.put("ids", importedFileIDs);
         try {
-            accountRequest(br, account, br.createJSonPostRequest(API_DRIVE_BASE + "/drive/v1/files:batchTrash", body), "POST:/drive/v1/files:batchTrash");
+            accountRequest(browser, account, browser.createJSonPostRequest(API_DRIVE_BASE + "/drive/v1/files:batchTrash", body), "POST:/drive/v1/files:batchTrash");
         } catch (final Exception e) {
             /* E.g. already in the trash: Try to delete them anyway. */
             logger.log(e);
         }
         try {
-            accountRequest(br, account, br.createJSonPostRequest(API_DRIVE_BASE + "/drive/v1/files:batchDelete", body), "POST:/drive/v1/files:batchDelete");
+            accountRequest(browser, account, browser.createJSonPostRequest(API_DRIVE_BASE + "/drive/v1/files:batchDelete", body), "POST:/drive/v1/files:batchDelete");
             for (final String importedFileID : importedFileIDs) {
                 removePending(account, PROPERTY_ACCOUNT_PENDING_FILES, importedFileID);
             }
+            return importedFileIDs.size();
         } catch (final Exception e) {
             logger.log(e);
-            logger.warning("Failed to delete imported files from account: " + importedFileIDs);
+            logger.warning(logPrefix + "Failed to delete imported files from account: " + importedFileIDs);
+            return 0;
         }
     }
 
@@ -856,6 +1145,17 @@ public class MyPikpakCom extends PluginForHost {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> getQuotaEntry(final Map<String, Object> quantity, final String key) {
         return (Map<String, Object>) ((Map<String, Object>) quantity.get("base")).get(key);
+    }
+
+    /** Returns a quota entry in a human readable form for the log, e.g. "17.98 GB left of 20 GB (used: 2.14 MB)". */
+    private static String formatQuota(final Map<String, Object> entry) {
+        if (entry == null) {
+            return "not available";
+        }
+        final SIZEUNIT unit = CFG_GUI.MAX_SIZE_UNIT.getValue();
+        final long limit = ((Number) entry.get("total_assets")).longValue();
+        final long used = ((Number) entry.get("assets")).longValue();
+        return SIZEUNIT.formatValue(unit, getQuotaLeft(entry)) + " left of " + SIZEUNIT.formatValue(unit, limit) + " (used: " + SIZEUNIT.formatValue(unit, used) + ")";
     }
 
     private static long getQuotaLeft(final Map<String, Object> entry) {
@@ -970,8 +1270,23 @@ public class MyPikpakCom extends PluginForHost {
 
     @Override
     public int getMaxSimultanPremiumDownloadNum() {
-        /* Every download needs space in the account: Avoid that multiple imports fight over it. */
-        return 1;
+        return MAX_ACCOUNT_DOWNLOADS;
+    }
+
+    /**
+     * Files are imported into the account first and need space in it: The next download of an account is only allowed once the previous one
+     * has been imported and opened, so only one import per account runs at a time and imports do not fight over the free space. Limit =
+     * running account downloads (past the import) + 1 (the one which may import now). The type of the file does not matter here.
+     */
+    @Override
+    protected int getMaxSimultanDownload(final DownloadLink link, final Account account) {
+        if (account != null) {
+            /* Download with account */
+            return Math.min(MAX_ACCOUNT_DOWNLOADS, getRunningAccountDownloads(account).get() + 1);
+        } else {
+            /* Download without account */
+            return super.getMaxSimultanDownload(link, account);
+        }
     }
 
     @Override
@@ -981,8 +1296,9 @@ public class MyPikpakCom extends PluginForHost {
         logger.info("Account check: Step 1/6: Login done");
         throwIfAborted();
         /* Delete leftovers of earlier imports first: They use space of the account. */
-        cleanupPendingImports(account);
-        logger.info("Account check: Step 2/6: Cleanup of leftovers done");
+        waitForParallelDeletions();
+        final int numberofLeftoversCleaned = cleanupPendingImports(account);
+        logger.info("Account check: Step 2/6: Cleanup of leftovers done | Leftovers cleaned: " + numberofLeftoversCleaned);
         throwIfAborted();
         /*
          * The username is stored together with a hash of the login data (password field): It only needs to be requested again if the user
@@ -1006,11 +1322,22 @@ public class MyPikpakCom extends PluginForHost {
             logger.info("Account check: Step 3/6: Username requested: " + name);
             throwIfAborted();
         }
+        /* Checked before and after the request: An import which starts or ends meanwhile also changes the used space. */
+        final boolean spaceInUseBefore = isSpaceInUseByImports();
         final Map<String, Object> about = accountRequest(br, account, br.createGetRequest(API_DRIVE_BASE + "/drive/v1/about"), "GET:/drive/v1/about");
         logger.info("Account check: Step 4/6: Storage info done");
         throwIfAborted();
         final long usedSpace = getUsedSpace(about);
-        final long freeSpace = getFreeSpace(about, usedSpace);
+        final long measuredFreeSpace = getFreeSpace(about, usedSpace);
+        long freeSpace = measuredFreeSpace;
+        if ((spaceInUseBefore || isSpaceInUseByImports()) && account.getProperty(PROPERTY_ACCOUNT_FREE_SPACE) != null) {
+            /*
+             * Files of running imports or imports which are being deleted use space of the account: The measured value is too low. Keep the
+             * stored one until the next check.
+             */
+            freeSpace = account.getLongProperty(PROPERTY_ACCOUNT_FREE_SPACE, measuredFreeSpace);
+            logger.info("Account check: Imports are running or files are being deleted -> Keep stored free space: " + (freeSpace == Long.MAX_VALUE ? "unlimited" : SIZEUNIT.formatValue(CFG_GUI.MAX_SIZE_UNIT.getValue(), freeSpace)) + " (measured: " + (measuredFreeSpace == Long.MAX_VALUE ? "unlimited" : SIZEUNIT.formatValue(CFG_GUI.MAX_SIZE_UNIT.getValue(), measuredFreeSpace)) + ")");
+        }
         ai.setUsedSpace(usedSpace);
         /*
          * Two things limit the downloads: The free space of the account (the file is imported into it first) and the download quotas (daily
@@ -1018,11 +1345,11 @@ public class MyPikpakCom extends PluginForHost {
          * single quotas are stored as properties: enoughTrafficFor() and the import check them separately.
          */
         final Map<String, Object> quantity = fetchQuantity(account);
-        logger.info("Account check: Step 5/6: Download quotas done");
-        throwIfAborted();
         /* The daily quota is only for non-premium users: It may be missing, then only the monthly quota limits the downloads. */
         final Map<String, Object> dailyQuota = getQuotaEntry(quantity, "download_daily");
         final Map<String, Object> monthlyQuota = getQuotaEntry(quantity, "download");
+        logger.info("Account check: Step 5/6: Download quotas done | Daily: " + formatQuota(dailyQuota) + " | Monthly: " + formatQuota(monthlyQuota) + " | Free space: " + (freeSpace == Long.MAX_VALUE ? "unlimited" : SIZEUNIT.formatValue(CFG_GUI.MAX_SIZE_UNIT.getValue(), freeSpace)));
+        throwIfAborted();
         final long dailyLeft = dailyQuota != null ? getQuotaLeft(dailyQuota) : Long.MAX_VALUE;
         final long monthlyLeft = getQuotaLeft(monthlyQuota);
         account.setProperty(PROPERTY_ACCOUNT_FREE_SPACE, freeSpace);
@@ -1055,8 +1382,7 @@ public class MyPikpakCom extends PluginForHost {
             logger.info("Account check: Step 6/6: VIP info done: " + account.getType());
         }
         throwIfAborted();
-        account.setMaxSimultanDownloads(getMaxSimultanPremiumDownloadNum());
-        account.setConcurrentUsePossible(false);
+        account.setConcurrentUsePossible(true);
         if (freeSpace < ai.getTrafficLeft()) {
             /*
              * The free space is the limit for the size of a single file (it is imported into the account first), not the quota: Show it
@@ -1185,13 +1511,22 @@ public class MyPikpakCom extends PluginForHost {
         }
     }
 
-    /** Returns a captcha token for the given action of the logged in user. */
+    /**
+     * Returns a captcha token for the logged in user. The token is reused for all actions of the user (cache key = user ID, shared by the
+     * account check and the downloads) until it expires: The token does not seem to be bound to the action it was requested for (like the
+     * anonymous token). If the server rejects it ("captcha_invalid"), accountRequest() requests a new one (forceRefresh).
+     *
+     * @param action
+     *            Action of the request. Only used if a new token has to be requested.
+     */
     private String getAccountCaptchaToken(final Browser br, final Account account, final String action, final boolean forceRefresh) throws Exception {
         final String userID = account.getStringProperty(PROPERTY_ACCOUNT_USER_ID);
-        final String cacheKey = userID + "|" + action;
+        final String cacheKey = userID;
         synchronized (ACCOUNT_CAPTCHA_TOKENS) {
             final String[] cached = ACCOUNT_CAPTCHA_TOKENS.get(cacheKey);
-            if (!forceRefresh && cached != null && Time.systemIndependentCurrentJVMTimeMillis() < Long.parseLong(cached[1])) {
+            final long validityLeft = cached != null ? Long.parseLong(cached[1]) - Time.systemIndependentCurrentJVMTimeMillis() : 0;
+            if (!forceRefresh && cached != null && validityLeft > 0) {
+                logger.info("Reusing captcha token (requested for action " + cached[2] + ") for action " + action + " | Remaining validity: " + TimeUnit.MILLISECONDS.toSeconds(validityLeft) + " s");
                 return cached[0];
             }
             final Map<String, Object> response = requestCaptchaToken(this, br, account.getStringProperty(PROPERTY_ACCOUNT_DEVICE_ID), action, userID, account.getStringProperty(PROPERTY_ACCOUNT_ACCESS_TOKEN), forceRefresh);
@@ -1202,7 +1537,8 @@ public class MyPikpakCom extends PluginForHost {
             }
             final long expiresInSeconds = ((Number) response.get("expires_in")).longValue();
             /* Renew 30 seconds before the token expires. */
-            ACCOUNT_CAPTCHA_TOKENS.put(cacheKey, new String[] { token, Long.toString(Time.systemIndependentCurrentJVMTimeMillis() + TimeUnit.SECONDS.toMillis(expiresInSeconds - 30)) });
+            ACCOUNT_CAPTCHA_TOKENS.put(cacheKey, new String[] { token, Long.toString(Time.systemIndependentCurrentJVMTimeMillis() + TimeUnit.SECONDS.toMillis(expiresInSeconds - 30)), action });
+            logger.info("Requested new captcha token for action " + action + " | Valid for " + expiresInSeconds + " s" + (forceRefresh ? " | Forced refresh" : ""));
             return token;
         }
     }
@@ -1225,7 +1561,8 @@ public class MyPikpakCom extends PluginForHost {
             login(brc, account, false);
             final Request req = request.cloneRequest();
             putClientHeaders(req, account.getStringProperty(PROPERTY_ACCOUNT_DEVICE_ID));
-            req.getHeaders().put(HTTPConstants.HEADER_REQUEST_AUTHORIZATION, "Bearer " + account.getStringProperty(PROPERTY_ACCOUNT_ACCESS_TOKEN));
+            final String usedAccessToken = account.getStringProperty(PROPERTY_ACCOUNT_ACCESS_TOKEN);
+            req.getHeaders().put(HTTPConstants.HEADER_REQUEST_AUTHORIZATION, "Bearer " + usedAccessToken);
             req.getHeaders().put(HTTPConstants.HEADER_REQUEST_CONTENT_TYPE, "application/json");
             if (captchaAction != null) {
                 req.getHeaders().put("x-captcha-token", getAccountCaptchaToken(brc, account, captchaAction, captchaRefreshed));
@@ -1239,7 +1576,16 @@ public class MyPikpakCom extends PluginForHost {
                 /* Access token has been rejected -> Get a new one and try again (once). */
                 tokenRefreshed = true;
                 synchronized (account) {
-                    refreshAccessToken(brc, account);
+                    /*
+                     * Parallel downloads: Another request may have refreshed the token already while this one waited for the lock. A second
+                     * refresh would rotate the refresh token again and invalidate the access token of the other request, so it is only done
+                     * if the token which has been rejected is still the current one.
+                     */
+                    if (StringUtils.equals(usedAccessToken, account.getStringProperty(PROPERTY_ACCOUNT_ACCESS_TOKEN))) {
+                        refreshAccessToken(brc, account);
+                    } else {
+                        logger.info("Access token has already been refreshed by another request -> Skip refresh");
+                    }
                 }
                 continue;
             } else if ("captcha_invalid".equals(error) && !captchaRefreshed) {
@@ -1291,10 +1637,15 @@ public class MyPikpakCom extends PluginForHost {
         return MyPikpakComConfig.class;
     }
 
-    /** Returns the "file_info" object of the given file. */
-    private static Map<String, Object> fetchFileInfo(final Plugin plugin, final Browser br, final DownloadLink link) throws Exception {
+    /**
+     * Returns the "file_info" object of the given file.
+     *
+     * @param account
+     *            If given, the requests are done as the logged in user, otherwise anonymously.
+     */
+    private Map<String, Object> fetchFileInfo(final DownloadLink link, final Account account) throws Exception {
         final Regex regex = new Regex(link.getPluginPatternMatcher(), PATTERN_FILE);
-        if (!regex.matches()) {
+        if (!regex.patternFind()) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
         final String shareID = regex.getMatch(0);
@@ -1307,7 +1658,7 @@ public class MyPikpakCom extends PluginForHost {
         if (passCode != null) {
             shareQuery.appendEncoded("pass_code", passCode);
         }
-        final Map<String, Object> shareInfo = apiGet(plugin, br, "/drive/v1/share", shareQuery);
+        final Map<String, Object> shareInfo = shareApiGet(account, "/drive/v1/share", shareQuery);
         checkShareStatus(shareInfo, link);
         final UrlQuery query = new UrlQuery();
         query.appendEncoded("share_id", shareID);
@@ -1316,9 +1667,22 @@ public class MyPikpakCom extends PluginForHost {
         if (!StringUtils.isEmpty(passCodeToken)) {
             query.appendEncoded("pass_code_token", passCodeToken);
         }
-        final Map<String, Object> response = apiGet(plugin, br, "/drive/v1/share/file_info", query);
+        final Map<String, Object> response = shareApiGet(account, "/drive/v1/share/file_info", query);
         checkShareStatus(response, link);
         return (Map<String, Object>) response.get("file_info");
+    }
+
+    /**
+     * GET request against the share API: As the logged in user if there is an account, otherwise anonymously.
+     *
+     * @param account
+     *            null = anonymous
+     */
+    private Map<String, Object> shareApiGet(final Account account, final String path, final UrlQuery query) throws Exception {
+        if (account == null) {
+            return apiGet(this, br, path, query);
+        }
+        return accountRequest(br, account, br.createGetRequest(API_DRIVE_BASE + path + "?" + query.toString()), "GET:" + path);
     }
 
     private static void checkShareStatus(final Map<String, Object> response, final DownloadLink link) throws PluginException {
@@ -1341,6 +1705,7 @@ public class MyPikpakCom extends PluginForHost {
     public void resetDownloadlink(DownloadLink link) {
         link.removeProperty(PROPERTY_ORIGINAL_FILESIZE);
         link.removeProperty(PROPERTY_PREVIEW_FILESIZE);
+        link.removeProperty(PROPERTY_PHASE);
         link.removeProperty("streamMod");
         link.removeProperty(PROPERTY_RESTORE_TASK_ID);
         link.removeProperty(PROPERTY_RESTORE_TASK_USER);
@@ -1509,7 +1874,9 @@ public class MyPikpakCom extends PluginForHost {
             }
             final String deviceID = DEVICE_ID.get();
             final String existingToken = CAPTCHA_TOKEN.get();
-            if (!forceRefresh && existingToken != null && Time.systemIndependentCurrentJVMTimeMillis() < CAPTCHA_TOKEN_EXPIRES.get()) {
+            final long validityLeft = CAPTCHA_TOKEN_EXPIRES.get() - Time.systemIndependentCurrentJVMTimeMillis();
+            if (!forceRefresh && existingToken != null && validityLeft > 0) {
+                plugin.getLogger().info("Reusing anonymous captcha token | Remaining validity: " + TimeUnit.MILLISECONDS.toSeconds(validityLeft) + " s");
                 return existingToken;
             }
             final Map<String, Object> response = requestCaptchaToken(plugin, br, deviceID, API_CAPTCHA_ACTION, "", null, forceRefresh);
@@ -1520,6 +1887,7 @@ public class MyPikpakCom extends PluginForHost {
             }
             final long expiresInSeconds = ((Number) response.get("expires_in")).longValue();
             CAPTCHA_TOKEN.set(token);
+            plugin.getLogger().info("Requested new anonymous captcha token | Valid for " + expiresInSeconds + " s" + (forceRefresh ? " | Forced refresh" : ""));
             /* Renew 30 seconds before the token expires. */
             CAPTCHA_TOKEN_EXPIRES.set(Time.systemIndependentCurrentJVMTimeMillis() + TimeUnit.SECONDS.toMillis(expiresInSeconds - 30));
             return token;
