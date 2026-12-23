@@ -7,6 +7,7 @@ import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -122,9 +123,17 @@ public class UrlQuery {
      * @return
      */
     public String get(String key) {
-        for (final KeyValueStringEntry s : this.list) {
-            if (StringUtils.equals(s.getKey(), key)) {
-                return s.getValue();
+        final KeyValueStringEntry entry = getEntry(key);
+        if (entry == null) {
+            return null;
+        }
+        return entry.getValue();
+    }
+
+    protected KeyValueStringEntry getEntry(final String key) {
+        for (final KeyValueStringEntry entry : this.list) {
+            if (StringUtils.equals(entry.getKey(), key)) {
+                return entry;
             }
         }
         return null;
@@ -140,19 +149,18 @@ public class UrlQuery {
     }
 
     public String getDecoded(String key, String encoding) throws UnsupportedEncodingException {
+        final KeyValueStringEntry entry = getEntry(key);
+        if (entry == null) {
+            return null;
+        }
         if (StringUtils.isEmpty(encoding)) {
             encoding = "UTF-8";
         }
-        for (final KeyValueStringEntry s : this.list) {
-            if (StringUtils.equals(s.getKey(), key)) {
-                return URLDecoder.decode(s.getValue(), encoding);
-            }
-        }
-        return null;
+        return URLDecoder.decode(entry.getValue(), encoding);
     }
 
     public List<KeyValueStringEntry> list() {
-        return java.util.Collections.unmodifiableList(this.list);
+        return Collections.unmodifiableList(this.list);
     }
 
     public static UrlQuery get(Map<String, String> post) {
@@ -165,9 +173,26 @@ public class UrlQuery {
         return ret;
     }
 
+    private class URLEncodedKeyValueStringEntry extends KeyValueStringEntry {
+        private URLEncodedKeyValueStringEntry(String key, String value) {
+            super(key, value);
+        }
+
+        /**
+         * @param entry
+         */
+        private URLEncodedKeyValueStringEntry(Entry<String, String> entry) {
+            super(entry);
+        }
+    }
+
     public UrlQuery addAndReplace(String key, String value) {
         final KeyValueStringEntry entry = new KeyValueStringEntry(key, value);
-        final int index = this.remove(key);
+        return addAndReplace(entry);
+    }
+
+    public UrlQuery addAndReplace(KeyValueStringEntry entry) {
+        final int index = this.remove(entry.getKey());
         if (index < 0) {
             // add new/at the end
             this.list.add(entry);
@@ -201,12 +226,7 @@ public class UrlQuery {
     }
 
     public boolean containsKey(String key) {
-        for (final KeyValueStringEntry es : this.list) {
-            if (StringUtils.equals(es.getKey(), key)) {
-                return true;
-            }
-        }
-        return false;
+        return getEntry(key) != null;
     }
 
     public boolean addIfNoAvailable(String key, String value) {
@@ -285,11 +305,15 @@ public class UrlQuery {
 
     public UrlQuery append(String key, String value, boolean urlencode) {
         if (value == null) {
-            this.addAndReplace(key, "");
-        } else {
-            this.addAndReplace(key, urlencode ? urlEncode(value) : value);
+            value = "";
         }
-        return this;
+        final KeyValueStringEntry entry;
+        if (urlencode) {
+            entry = new URLEncodedKeyValueStringEntry(key, urlEncode(value));
+        } else {
+            entry = new KeyValueStringEntry(key, value);
+        }
+        return this.addAndReplace(entry);
     }
 
     public boolean isFormData() {

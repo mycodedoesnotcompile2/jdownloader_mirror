@@ -74,10 +74,10 @@ public abstract class ExtSpinnerColumn<E> extends ExtTextColumn<E> {
      * jumps to the limit (e.g. min 1, value 2, step 5: arrow down sets the value to 1). If the value already is on the limit, nothing
      * changes.
      */
-    private static class ClampingSpinnerNumberModel extends SpinnerNumberModel {
+    private static class ClampingSpinnerNumberModel<T extends Number> extends SpinnerNumberModel {
         private static final long serialVersionUID = 1L;
 
-        private ClampingSpinnerNumberModel(final Number value, final Comparable<?> minimum, final Comparable<?> maximum, final Number stepSize) {
+        private ClampingSpinnerNumberModel(final T value, final Comparable<T> minimum, final Comparable<T> maximum, final T stepSize) {
             super(value, minimum, maximum, stepSize);
         }
 
@@ -87,7 +87,21 @@ public abstract class ExtSpinnerColumn<E> extends ExtTextColumn<E> {
             if (ret != null) {
                 return ret;
             }
-            return getLimitIfNotReached(getMaximum(), true);
+            return getMaximum();
+        }
+
+        @SuppressWarnings("unchecked")
+        @Override
+        public Comparable<T> getMaximum() {
+            final Comparable<?> max = super.getMaximum();
+            return (Comparable<T>) max;
+        }
+
+        @SuppressWarnings("unchecked")
+        @Override
+        public Comparable<T> getMinimum() {
+            final Comparable<?> min = super.getMinimum();
+            return (Comparable<T>) min;
         }
 
         @Override
@@ -96,20 +110,9 @@ public abstract class ExtSpinnerColumn<E> extends ExtTextColumn<E> {
             if (ret != null) {
                 return ret;
             }
-            return getLimitIfNotReached(getMinimum(), false);
+            return getMinimum();
         }
 
-        private Object getLimitIfNotReached(final Comparable<?> limit, final boolean up) {
-            if (!(limit instanceof Number)) {
-                return null;
-            }
-            final double current = getNumber().doubleValue();
-            final double limitValue = ((Number) limit).doubleValue();
-            if (up ? current < limitValue : current > limitValue) {
-                return limit;
-            }
-            return null;
-        }
     }
 
     public ExtSpinnerColumn(final String name) {
@@ -118,12 +121,12 @@ public abstract class ExtSpinnerColumn<E> extends ExtTextColumn<E> {
 
     public ExtSpinnerColumn(final String name, final ExtTableModel<E> table) {
         super(name, table);
-        this.intModel = new ClampingSpinnerNumberModel(Integer.valueOf(0), Integer.valueOf(Integer.MIN_VALUE), Integer.valueOf(Integer.MAX_VALUE), Integer.valueOf(1));
-        this.longModel = new ClampingSpinnerNumberModel(Long.valueOf(0l), Long.valueOf(Long.MIN_VALUE), Long.valueOf(Long.MAX_VALUE), Long.valueOf(1l));
-        this.byteModel = new ClampingSpinnerNumberModel(Byte.valueOf((byte) 0), Byte.valueOf(Byte.MIN_VALUE), Byte.valueOf(Byte.MAX_VALUE), Byte.valueOf((byte) 1));
-        this.shortModel = new ClampingSpinnerNumberModel(Short.valueOf((short) 0), Short.valueOf(Short.MIN_VALUE), Short.valueOf(Short.MAX_VALUE), Short.valueOf((short) 1));
-        this.doubleModel = new ClampingSpinnerNumberModel(Double.valueOf(0.0d), Double.valueOf(-Double.MAX_VALUE), Double.valueOf(Double.MAX_VALUE), Double.valueOf(1.0d));
-        this.floatModel = new ClampingSpinnerNumberModel(Float.valueOf(0.0f), Float.valueOf(-Float.MAX_VALUE), Float.valueOf(Float.MAX_VALUE), Float.valueOf(1.0f));
+        this.intModel = new ClampingSpinnerNumberModel<Integer>(Integer.valueOf(0), Integer.valueOf(Integer.MIN_VALUE), Integer.valueOf(Integer.MAX_VALUE), Integer.valueOf(1));
+        this.longModel = new ClampingSpinnerNumberModel<Long>(Long.valueOf(0l), Long.valueOf(Long.MIN_VALUE), Long.valueOf(Long.MAX_VALUE), Long.valueOf(1l));
+        this.byteModel = new ClampingSpinnerNumberModel<Byte>(Byte.valueOf((byte) 0), Byte.valueOf(Byte.MIN_VALUE), Byte.valueOf(Byte.MAX_VALUE), Byte.valueOf((byte) 1));
+        this.shortModel = new ClampingSpinnerNumberModel<Short>(Short.valueOf((short) 0), Short.valueOf(Short.MIN_VALUE), Short.valueOf(Short.MAX_VALUE), Short.valueOf((short) 1));
+        this.doubleModel = new ClampingSpinnerNumberModel<Double>(Double.valueOf(0.0d), Double.valueOf(-Double.MAX_VALUE), Double.valueOf(Double.MAX_VALUE), Double.valueOf(1.0d));
+        this.floatModel = new ClampingSpinnerNumberModel<Float>(Float.valueOf(0.0f), Float.valueOf(-Float.MAX_VALUE), Float.valueOf(Float.MAX_VALUE), Float.valueOf(1.0f));
         this.editor = new JSpinner();
         this.intEditor = new JSpinner.NumberEditor(new JSpinner(intModel), "#");
         this.longEditor = new JSpinner.NumberEditor(new JSpinner(longModel), "#");
@@ -145,7 +148,7 @@ public abstract class ExtSpinnerColumn<E> extends ExtTextColumn<E> {
 
             @Override
             public void focusGained(FocusEvent e) {
-			}
+            }
         };
         this.setRowSorter(new ExtDefaultRowSorter<E>() {
             @Override
@@ -185,12 +188,12 @@ public abstract class ExtSpinnerColumn<E> extends ExtTextColumn<E> {
 
     /*
      * (non-Javadoc)
-     * 
+     *
      * @see org.appwork.utils.swing.table.ExtColumn#getCellEditorValue()
      */
     @Override
     public Object getCellEditorValue() {
-		return this.editor.getValue();
+        return this.editor.getValue();
     }
 
     public NumberEditor getDoubleEditor() {
@@ -305,7 +308,7 @@ public abstract class ExtSpinnerColumn<E> extends ExtTextColumn<E> {
 
     /*
      * (non-Javadoc)
-     * 
+     *
      * @see org.appwork.utils.swing.table.ExtColumn#isEditable(java.lang.Object)
      */
     @Override
@@ -321,22 +324,22 @@ public abstract class ExtSpinnerColumn<E> extends ExtTextColumn<E> {
 
     /*
      * (non-Javadoc)
-     * 
+     *
      * @see org.appwork.utils.swing.table.ExtColumn#isEnabled(java.lang.Object)
      */
     @Override
     public boolean isEnabled(final E obj) {
-		return true;
+        return true;
     }
 
     /*
      * (non-Javadoc)
-     * 
+     *
      * @see org.appwork.utils.swing.table.ExtColumn#isSortable(java.lang.Object)
      */
     @Override
     public boolean isSortable(final E obj) {
-		return true;
+        return true;
     }
 
     @Override
@@ -358,6 +361,6 @@ public abstract class ExtSpinnerColumn<E> extends ExtTextColumn<E> {
 
     @Override
     final public void setValue(final Object value, final E object) {
-		this.setNumberValue((Number) value, object);
+        this.setNumberValue((Number) value, object);
     }
 }

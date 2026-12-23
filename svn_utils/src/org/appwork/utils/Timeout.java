@@ -39,29 +39,32 @@ package org.appwork.utils;
  * @date 20.11.2024
  *
  */
-public class Timeout {
-    private long ms;
-    private long started;
+public final class Timeout {
+    private final long ms;
+    private final long started;
 
-    /**
-     * @param i
-     */
     public Timeout(long ms) {
         this.ms = ms;
-        reset();
-    }
-
-    /**
-     *
-     */
-    private void reset() {
         started = Time.systemIndependentCurrentJVMTimeMillis();
     }
 
-    /**
-     * @return
-     */
-    public boolean isAlive() {
-        return Time.systemIndependentCurrentJVMTimeMillis() - started < ms;
+    public final long getStarted() {
+        return started;
+    }
+
+    public final long getTimeout() {
+        return ms;
+    }
+
+    public final boolean isAlive() {
+        return getSince() < getTimeout();
+    }
+
+    public final long getSince() {
+        return Time.systemIndependentCurrentJVMTimeMillis() - getStarted();
+    }
+
+    public final boolean isReached() {
+        return !isAlive();
     }
 }

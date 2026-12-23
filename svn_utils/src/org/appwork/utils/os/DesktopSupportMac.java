@@ -33,10 +33,14 @@
  * ==================================================================================================================================================== */
 package org.appwork.utils.os;
 
+import java.io.File;
 import java.io.IOException;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.util.Locale;
 
+import org.appwork.utils.os.CrossSystem.OperatingSystem;
 import org.appwork.utils.processes.ProcessBuilderFactory;
 
 /**
@@ -44,6 +48,13 @@ import org.appwork.utils.processes.ProcessBuilderFactory;
  *
  */
 public class DesktopSupportMac extends DesktopSupportJavaDesktop {
+
+    /*
+     * more recent jdk builds use NSWorkspace which does not exist before macOS 10.15 and depends on jdk version if an exception is thrown
+     * or not
+     */
+    private final static boolean OPEN_WORKAROUND = CrossSystem.getOS().ordinal() < OperatingSystem.MAC_CATALINA.ordinal() && System.getProperty("java.vendor", "").toLowerCase(Locale.ROOT).contains("bellsoft");
+
     @Override
     public boolean isBrowseURLSupported() {
         /* either Desktop or FallBack method */
@@ -51,10 +62,58 @@ public class DesktopSupportMac extends DesktopSupportJavaDesktop {
     }
 
     @Override
+    public void openFile(File file, boolean tryToReuseWindow) throws IOException {
+        try {
+            if (OPEN_WORKAROUND) {
+                throw new IOException("OPEN_WORKAROUND");
+            }
+            super.openFile(file, tryToReuseWindow);
+        } catch (IOException e) {
+            if (isNsWorkspaceSelectorError(e) || OPEN_WORKAROUND) {
+                try {
+                    ProcessBuilderFactory.create("/usr/bin/open", file.getAbsolutePath()).start();
+                    return;
+                } catch (final IOException e2) {
+                    e2.printStackTrace();
+                }
+            }
+            throw e;
+        }
+
+    }
+
+    private static boolean isNsWorkspaceSelectorError(Throwable t) {
+        Throwable cur = t;
+        int depth = 0;
+        while (cur != null && depth++ < 10) {
+            final String msg = cur.getMessage();
+            if (msg != null && msg.contains("NSWorkspace") && msg.contains("unrecognized selector")) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    @Override
     public void browseURL(URL url) throws IOException, URISyntaxException {
         try {
+            if (OPEN_WORKAROUND) {
+                throw new IOException("OPEN_WORKAROUND");
+            }
             super.browseURL(url);
         } catch (Throwable e) {
+            if (isNsWorkspaceSelectorError(e) || OPEN_WORKAROUND) {
+                try {
+                    final boolean isFile = "file".equalsIgnoreCase(url.getProtocol());
+                    final URI uri = url.toURI();
+                    final String target = isFile ? new File(uri).getAbsolutePath() : uri.toASCIIString();
+                    ProcessBuilderFactory.create("/usr/bin/open", target).start();
+                    return;
+                } catch (final IOException e2) {
+                    e2.printStackTrace();
+                }
+            }
             try {
                 Class.forName("com.apple.eio.FileManager").getDeclaredMethod("openURL", new Class[] { String.class }).invoke(null, new Object[] { url.toExternalForm() });
             } catch (final Throwable ignore) {

@@ -219,6 +219,12 @@ public class CrossSystem {
         KALILINUX_2025_3(OSFamily.LINUX, "2025\\.3"),
         @StorableDoc("Kali Linux 2025.4 release")
         KALILINUX_2025_4(OSFamily.LINUX, "2025\\.4"),
+        @StorableDoc("Kali Linux 2026.1 release")
+        KALILINUX_2026_1(OSFamily.LINUX, "2026\\.1"),
+        @StorableDoc("Kali Linux 2026.2 release")
+        KALILINUX_2026_2(OSFamily.LINUX, "2026\\.2"),
+        @StorableDoc("Kali Linux 2026.3 release")
+        KALILINUX_2026_3(OSFamily.LINUX, "2026\\.3"),
         /*
          * https://www.debian.org/releases/
          *
@@ -2241,7 +2247,7 @@ public class CrossSystem {
                 }
             } else if (CrossSystem.isMac()) {
                 try {
-                    ProcessBuilderFactory.create("open", "-R", file.getAbsolutePath()).start();
+                    ProcessBuilderFactory.create("/usr/bin/open", "-R", file.getAbsolutePath()).start();
                     return;
                 } catch (final IOException e) {
                     e.printStackTrace();
