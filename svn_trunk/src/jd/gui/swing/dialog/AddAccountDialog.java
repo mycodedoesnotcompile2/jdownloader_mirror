@@ -32,7 +32,6 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowFocusListener;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 
 import javax.swing.BorderFactory;
@@ -68,6 +67,7 @@ import org.jdownloader.gui.sponsor.SponsorUtils;
 import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.images.AbstractIcon;
 import org.jdownloader.plugins.accounts.AccountBuilderInterface;
+import org.jdownloader.plugins.controller.LazyPlugin.FEATURE;
 import org.jdownloader.plugins.controller.PluginClassLoader;
 import org.jdownloader.plugins.controller.PluginClassLoader.PluginClassLoaderChild;
 import org.jdownloader.plugins.controller.UpdateRequiredClassNotFoundException;
@@ -296,21 +296,11 @@ public class AddAccountDialog extends AbstractDialog<Integer> implements InputCh
 
     @Override
     public JComponent layoutDialogContent() {
-        final Collection<LazyHostPlugin> allPLugins = HostPluginController.getInstance().list();
+        final List<LazyHostPlugin> plugins = HostPluginController.getInstance().list(new LazyHostPluginFilter(pluginFilter).setPremium(Boolean.TRUE).setFeaturesNot(FEATURE.INTERNAL));
         /*
          * Only premium plugins can have accounts, so only those are offered. When a plugin filter is given (e.g. opened from the captcha
          * solver table), the list is further narrowed to plugins matching it, so unrelated hosters are not offered there.
          */
-        final java.util.List<LazyHostPlugin> plugins = new ArrayList<LazyHostPlugin>();
-        for (LazyHostPlugin lhp : allPLugins) {
-            if (!lhp.isPremium()) {
-                continue;
-            }
-            if (pluginFilter != null && !pluginFilter.matches(lhp)) {
-                continue;
-            }
-            plugins.add(lhp);
-        }
         if (plugins.size() == 0) {
             throw new RuntimeException("No Plugins Loaded Exception");
         }

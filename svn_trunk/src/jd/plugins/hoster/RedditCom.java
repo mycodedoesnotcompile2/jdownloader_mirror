@@ -65,7 +65,7 @@ import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.decrypter.RedditComCrawler;
 
-@HostPlugin(revision = "$Revision: 54241 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class RedditCom extends PluginForHost {
     public RedditCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -259,7 +259,7 @@ public class RedditCom extends PluginForHost {
                 this.connectionErrorhandling(br, br.getHttpConnection());
                 final HlsContainer hlsBest = HlsContainer.findBestVideoByBandwidth(HlsContainer.getHlsQualities(br));
                 link.setProperty(PROPERTY_DIRECTURL_LAST_USED, hlsBest.getDownloadurl());
-                final List<MEDIA> audio = hlsBest.getMedia(MEDIA.TYPE.AUDIO, null);
+                final List<MEDIA> audio = hlsBest.getMedia(MEDIA.TYPE.AUDIO);
                 hlsBest.setPropertiesOnDownloadLink(link, audio);
                 final List<HLSContent> hlsContents = HLSContent.load(br, hlsBest, audio.toArray(new MEDIA[0]));
                 HLSDownloader downloader = null;

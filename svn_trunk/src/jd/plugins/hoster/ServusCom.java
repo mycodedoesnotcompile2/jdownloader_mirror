@@ -32,6 +32,8 @@ import org.appwork.utils.formatter.TimeFormatter;
 import org.jdownloader.downloader.hls.HLSContent;
 import org.jdownloader.downloader.hls.HLSDownloader;
 import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
 import jd.PluginWrapper;
@@ -48,7 +50,7 @@ import jd.plugins.PluginBrowser;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54238 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class ServusCom extends PluginForHost {
     public ServusCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -463,7 +465,8 @@ public class ServusCom extends PluginForHost {
         br.setCurrentURL(link.getPluginPatternMatcher());
         /* 2020-10-21: Prefer HLS downloads as http may only be available in up to 720p while HLS is available in 1080p or higher. */
         if (bestHls != null) {
-            final List<HLSContent> hlsContents = HLSContent.load(br, bestHls, bestHls.getMedia().get(0));
+            final List<MEDIA> media = bestHls.getMedia(TYPE.AUDIO);
+            final List<HLSContent> hlsContents = HLSContent.load(br, bestHls, media.size() == 0 ? null : media.get(0));
             checkFFmpeg(link, "Download a HLS Stream");
             dl = new HLSDownloader(link, br, hlsContents);
             dl.startDownload();

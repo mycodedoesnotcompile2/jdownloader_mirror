@@ -49,7 +49,6 @@ import org.jdownloader.scripting.JavaScriptEngineFactory;
 import jd.PluginWrapper;
 import jd.controlling.ProgressController;
 import jd.http.Browser;
-import jd.plugins.Account;
 import jd.plugins.CryptedLink;
 import jd.plugins.DecrypterPlugin;
 import jd.plugins.DecrypterRetryException;
@@ -63,7 +62,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.ArteTv;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 54242 $", interfaceVersion = 4, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54407 $", interfaceVersion = 4, names = {}, urls = {})
 public class ArteMediathekV3 extends PluginForDecrypt {
     public ArteMediathekV3(PluginWrapper wrapper) {
         super(wrapper);
@@ -326,6 +325,8 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         final ArteTv hosterplugin = (ArteTv) this.getNewPluginForHostInstance(this.getHost());
         final String programId = vid.get("programId").toString();
         final String title = vid.get("title").toString();
+        /* is NOT the video subtitle(s) */
+        final String subtitle = (String) vid.get("subtitle");
         final String date;
         final Object firstBroadcastDateO = vid.get("firstBroadcastDate");
         if (firstBroadcastDateO != null) {
@@ -337,6 +338,12 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         final String dateFormatted = new Regex(date, "^(\\d{4}-\\d{2}-\\d{2})").getMatch(0);
         final String shortDescription = (String) vid.get("shortDescription");
         final String platform = vid.get("platform").toString();
+        final String titleAndSubtitle;
+        if (!StringUtils.isEmpty(subtitle)) {
+            titleAndSubtitle = title + " - " + subtitle;
+        } else {
+            titleAndSubtitle = title;
+        }
         final String videoStreamsAPIV3URL = (String) JavaScriptEngineFactory.walkJson(vid, "links/videoStreams/web/href");
         /*
          * The APIv3 request cannot be used anymore since 2024-09 since the auth has changed(?) More information:
@@ -611,7 +618,7 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         packageName = packageName.replace("*platform*", platform);
         packageName = packageName.replace("*video_id*", programId);
         packageName = packageName.replace("*title*", title);
-        packageName = packageName.replace("*subtitle*", "");
+        packageName = packageName.replace("*subtitle*", subtitle);
         packageName = packageName.replace("*title_and_subtitle*", title);
         final FilePackage fp = FilePackage.getInstance();
         fp.setCleanupPackageName(false);
@@ -687,15 +694,10 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                 }
                 final DownloadLink link = new DownloadLink(hosterplugin, hosterplugin.getHost(), streamURL, true);
                 final HlsContainer hlsRef = (HlsContainer) videoStream.get("hlsRef");
-                String titleAndSubtitle = null;
                 if (hlsRef != null) {
                     final HlsContainer.MEDIA mediaRef = (HlsContainer.MEDIA) videoStream.get("mediaRef");
                     final HlsContainer.MEDIA mediaRefSub = (HlsContainer.MEDIA) videoStream.get("mediaRefSub");
                     hlsRef.setPropertiesOnDownloadLink(link, mediaRef, mediaRefSub);
-                    if (mediaRefSub != null) {
-                        titleAndSubtitle = title + "_" + mediaRefSub.getName();
-                        link.setProperty(PROPERTY_SUBTITLE, mediaRefSub.getName());
-                    }
                 }
                 link.setProperty(PROPERTY_TYPE, "video");
                 /* Set properties which we later need for custom filenames. */
@@ -717,10 +719,6 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                 final VersionInfo versionInfo = parseVersionInfo(audioCode, originalVersionAudioLanguage);
                 if (versionInfo.getVersionType() == VersionType.ORIGINAL) {
                     link.setProperty(PROPERTY_ORIGINAL_AUDIO_LANGUAGE, originalVersionAudioLanguage);
-                }
-                if (titleAndSubtitle == null && versionInfo.hasAnySubtitle()) {
-                    link.setProperty(PROPERTY_SUBTITLE, versionInfo.getSubtitleLanguage());
-                    titleAndSubtitle = title + "_" + versionInfo.getSubtitleLanguage();
                 }
                 link.setProperty(PROPERTY_TITLE_AND_SUBTITLE, titleAndSubtitle);
                 /* Do not modify those linkIDs to try to keep backward compatibility! remove the -[A-Z] to be same as old vpi */
@@ -1331,11 +1329,6 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                 return audioType;
             }
         };
-    }
-
-    @Override
-    public boolean hasCaptcha(final CryptedLink link, final Account acc) {
-        return false;
     }
 
     @Override

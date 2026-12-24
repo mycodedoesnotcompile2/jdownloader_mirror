@@ -48,7 +48,7 @@ import jd.plugins.PluginForHost;
  *
  * @author raztoki<br />
  */
-@HostPlugin(revision = "$Revision: 54258 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54404 $", interfaceVersion = 3, names = {}, urls = {})
 public class Offline extends PluginForHost {
     public static String getOfflineVersion() {
         final HostPlugin hostPlugin = Offline.class.getAnnotation(HostPlugin.class);
@@ -387,6 +387,7 @@ public class Offline extends PluginForHost {
         ret.add(new String[] { "indishare.org", "indishare.cc", "indi-share.com", "indishare.co", "indishare.com", "indishare.me", "india-share.com", "news4town.com", "down-indi1.com" });
         ret.add(new String[] { "uupbom.com", "upbaam.com", "upbam.org", "uppom.live" });
         ret.add(new String[] { "file-upload.org", "file-up.org", "file-up.io", "file-up.cc", "file-up.com", "file-upload.io", "file-upload.cc", "file-upload.com", "file-upload.download" });
+        ret.add(new String[] { "file4go.net", "file4go.com" });
         if (cache != null) {
             cache.put(cacheID, ret);
         }

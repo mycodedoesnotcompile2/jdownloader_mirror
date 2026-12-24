@@ -3,6 +3,7 @@ package jd.gui.swing.dialog;
 import java.awt.Component;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -26,15 +27,16 @@ import org.jdownloader.gui.IconKey;
 import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.images.AbstractIcon;
 import org.jdownloader.plugins.controller.LazyPlugin;
+import org.jdownloader.plugins.controller.LazyPlugin.FEATURE;
 import org.jdownloader.plugins.controller.host.LazyHostPlugin;
 
 public class HosterChooserTableModel extends ExtTableModel<LazyHostPlugin> {
     /**
      *
      */
-    private static final long    serialVersionUID = 1L;
-    private List<LazyHostPlugin> allPlugins;
-    private String               text;
+    private static final long          serialVersionUID = 1L;
+    private final List<LazyHostPlugin> allPlugins;
+    private String                     text;
 
     public HosterChooserTableModel(List<LazyHostPlugin> plugins) {
         this("HosterChooserTableModel", plugins);
@@ -46,13 +48,7 @@ public class HosterChooserTableModel extends ExtTableModel<LazyHostPlugin> {
      */
     protected HosterChooserTableModel(final String tableID, List<LazyHostPlugin> plugins) {
         super(tableID);
-        /* Internal plugins (e.g. the offline plugin) are no real hosters and never offered. */
-        this.allPlugins = new ArrayList<LazyHostPlugin>(plugins.size());
-        for (final LazyHostPlugin plugin : plugins) {
-            if (!plugin.hasFeature(LazyPlugin.FEATURE.INTERNAL)) {
-                allPlugins.add(plugin);
-            }
-        }
+        this.allPlugins = plugins;
     }
 
     @Override
@@ -72,7 +68,7 @@ public class HosterChooserTableModel extends ExtTableModel<LazyHostPlugin> {
                     if (pattern.matcher(clean(next.getHost())).find()) {
                         continue;
                     }
-                    final LazyPlugin.FEATURE[] features = next.getFeatures();
+                    final Collection<FEATURE> features = next.getFeatures();
                     if (features != null) {
                         for (final LazyPlugin.FEATURE f : features) {
                             if (f.isInternal()) {
@@ -230,7 +226,7 @@ public class HosterChooserTableModel extends ExtTableModel<LazyHostPlugin> {
             @Override
             protected String getTooltipText(LazyHostPlugin value) {
                 final StringBuilder sb = new StringBuilder();
-                final LazyPlugin.FEATURE[] features = value.getFeatures();
+                final Collection<FEATURE> features = value.getFeatures();
                 if (features != null) {
                     for (final LazyPlugin.FEATURE f : features) {
                         if (f.isInternal()) {
@@ -249,7 +245,7 @@ public class HosterChooserTableModel extends ExtTableModel<LazyHostPlugin> {
             @Override
             public String getStringValue(LazyHostPlugin value) {
                 final StringBuilder sb = new StringBuilder();
-                final LazyPlugin.FEATURE[] features = value.getFeatures();
+                final Collection<FEATURE> features = value.getFeatures();
                 if (features != null) {
                     for (final LazyPlugin.FEATURE f : features) {
                         if (f.isInternal()) {

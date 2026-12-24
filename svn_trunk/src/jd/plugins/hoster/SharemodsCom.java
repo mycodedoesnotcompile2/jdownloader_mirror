@@ -16,7 +16,6 @@
 package jd.plugins.hoster;
 
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
@@ -36,7 +35,7 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 
-@HostPlugin(revision = "$Revision: 54378 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class SharemodsCom extends XFileSharingProBasic {
     public SharemodsCom(final PluginWrapper wrapper) {
         super(wrapper);
@@ -160,6 +159,6 @@ public class SharemodsCom extends XFileSharingProBasic {
     @Override
     public Set<CAPTCHA_TYPE> getExpectedCaptchaTypes() {
         // 2025-12-16
-        return EnumSet.of(CAPTCHA_TYPE.CLOUDFLARE_TURNSTILE);
+        return CAPTCHA_TYPE.of(CAPTCHA_TYPE.CLOUDFLARE_TURNSTILE);
     }
 }

@@ -128,10 +128,10 @@ public class RAFChunk extends Thread {
     private URLConnectionAdapter copyConnection(final URLConnectionAdapter connection) {
         final long start = startByte;
         /*
-         * Known quirk: HTTP ranges are inclusive and endByte already is the last index of this chunk, so endByte + 1 also requests the first
-         * byte of the next chunk (overlap by 1, same as in OldRAFDownload.connectResumable). The chunk then loads and writes this byte too,
-         * at the same position and with the same data as the next chunk. This is harmless and possibly intended as protection against
-         * servers that handle the range end differently.
+         * Known quirk: HTTP ranges are inclusive and endByte already is the last index of this chunk, so endByte + 1 also requests the
+         * first byte of the next chunk (overlap by 1, same as in OldRAFDownload.connectResumable). The chunk then loads and writes this
+         * byte too, at the same position and with the same data as the next chunk. This is harmless and possibly intended as protection
+         * against servers that handle the range end differently.
          */
         final String end = (endByte >= 0 ? endByte + 1 : "") + "";
         final long[] connectionRange = connection.getRange();
@@ -165,10 +165,11 @@ public class RAFChunk extends Thread {
             }
             /* encoding would make the indices no longer match the real file indices */
             request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_ACCEPT_ENCODING, "identity", false));
+            request.getHeaders().remove(HTTPConstants.HEADER_REQUEST_RANGE);
             if (StringUtils.isEmpty(end)) {
-                request.getHeaders().put(HTTPConstants.HEADER_REQUEST_RANGE, "bytes=" + start + "-");
+                request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, "bytes=" + start + "-", false));
             } else {
-                request.getHeaders().put(HTTPConstants.HEADER_REQUEST_RANGE, "bytes=" + start + "-" + end);
+                request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, "bytes=" + start + "-" + end, false));
             }
             URLConnectionAdapter con = null;
             boolean returnConnection = false;

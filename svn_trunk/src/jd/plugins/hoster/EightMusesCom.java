@@ -15,6 +15,7 @@
 //along with this program.  If not, see <http://www.gnu.org/licenses/>.
 package jd.plugins.hoster;
 
+import java.io.IOException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -24,6 +25,7 @@ import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
 import jd.controlling.AccountController;
+import jd.http.Browser;
 import jd.http.Cookies;
 import jd.http.URLConnectionAdapter;
 import jd.nutils.encoding.Encoding;
@@ -37,11 +39,10 @@ import jd.plugins.DownloadLink;
 import jd.plugins.DownloadLink.AvailableStatus;
 import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
-import jd.plugins.Plugin;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54308 $", interfaceVersion = 2, names = { "8muses.com" }, urls = { "https?://(?:www\\.|comics\\.)?8muses\\.com/(?:(comics/)?picture/([^/]+/){1,}\\d+|forum/(?:data/)?attachments/.+)" })
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 2, names = { "8muses.com" }, urls = { "https?://(?:www\\.|comics\\.)?8muses\\.com/(?:(comics/|porn/)?picture/([^/]+/){1,}\\d+|forum/(?:data/)?attachments/.+)" })
 public class EightMusesCom extends PluginForHost {
     public EightMusesCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -59,7 +60,7 @@ public class EightMusesCom extends PluginForHost {
     // other: Helper plugin which most likely downloads directurls and also has additional account support
     private String              dllink          = null;
     private static final String PATTERN_DIRECT  = "(?i).+8muses\\.com/forum/.+";
-    private static final String PATTERN_PICTURE = "(?i)https?://[^/]+/(?:comics/)?picture/(.+)";
+    private static final String PATTERN_PICTURE = "(?i)https?://[^/]+/(?:comics/|porn/)?picture/(.+)";
     public static final String  PATTERN_FORUM   = "(?i)https?://[^/]+/forum/(?:data/)?attachments/(.+)";
 
     @Override
@@ -117,6 +118,7 @@ public class EightMusesCom extends PluginForHost {
             this.login(account, false);
         }
         String filename = null;
+        String ext = null;
         if (link.getPluginPatternMatcher().matches(PATTERN_DIRECT)) {
             dllink = link.getPluginPatternMatcher();
         } else {
@@ -151,7 +153,7 @@ public class EightMusesCom extends PluginForHost {
             }
             filename = Encoding.htmlDecode(filename);
             filename = filename.trim();
-            String ext = getFileNameExtensionFromString(dllink);
+            getFileNameExtensionFromString(dllink);
             /* Make sure that we get a correct extension */
             if (ext == null || !ext.matches("\\.[A-Za-z0-9]{3,5}")) {
                 ext = ".jpg";
@@ -165,25 +167,14 @@ public class EightMusesCom extends PluginForHost {
         if (dllink != null && !isDownload) {
             URLConnectionAdapter con = null;
             try {
-                con = br.openHeadConnection(dllink);
-                if (this.looksLikeDownloadableContent(con)) {
+                final Browser brc = br.cloneBrowser();
+                try {
+                    con = basicLinkCheck(brc, brc.createHeadRequest(dllink), link, filename, ext);
                     if (con.getHeaderField("cf-bgj") != null && !link.hasProperty(BYPASS_CLOUDFLARE_BGJ)) {
                         link.setProperty(BYPASS_CLOUDFLARE_BGJ, Boolean.TRUE);
                     }
-                    if (con.getCompleteContentLength() > 0) {
-                        link.setVerifiedFileSize(con.getCompleteContentLength());
-                    }
-                    if (filename == null) {
-                        link.setFinalFileName(Plugin.getFileNameFromConnection(con));
-                    }
-                } else if (con.getResponseCode() == 403) {
-                    /* Account required to download */
+                } catch (AccountRequiredException e) {
                     return AvailableStatus.TRUE;
-                    // throw new AccountRequiredException();
-                } else if (con.getResponseCode() == 404) {
-                    throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
-                } else {
-                    throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error");
                 }
             } finally {
                 try {
@@ -202,6 +193,18 @@ public class EightMusesCom extends PluginForHost {
         handleDownload(link, null);
     }
 
+    @Override
+    protected void throwConnectionExceptions(Browser br, URLConnectionAdapter con) throws PluginException, IOException {
+        if (con.getResponseCode() == 403) {
+            /* 2020-05-14: Typically this means a URL is only downloadable via account */
+            // throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", 60 * 60 * 1000l);
+            throw new AccountRequiredException();
+        } else if (con.getResponseCode() == 404) {
+            throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+        }
+        throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error");
+    }
+
     public void handleDownload(final DownloadLink link, final Account account) throws Exception {
         requestFileInformation(link, account, true);
         if (link.getProperty(BYPASS_CLOUDFLARE_BGJ) != null) {
@@ -211,18 +214,7 @@ public class EightMusesCom extends PluginForHost {
         } else {
             dl = jd.plugins.BrowserAdapter.openDownload(br, link, dllink, true, 0);
         }
-        if (!this.looksLikeDownloadableContent(dl.getConnection())) {
-            br.followConnection(true);
-            if (dl.getConnection().getResponseCode() == 403) {
-                /* 2020-05-14: Typically this means a URL is only downloadable via account */
-                // throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error 403", 60 * 60 * 1000l);
-                throw new AccountRequiredException();
-            } else if (dl.getConnection().getResponseCode() == 404) {
-                throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
-            } else {
-                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Server error");
-            }
-        }
+        handleConnectionErrors(br, dl.getConnection());
         dl.startDownload();
     }
 

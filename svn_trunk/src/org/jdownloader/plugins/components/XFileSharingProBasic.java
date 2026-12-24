@@ -106,7 +106,7 @@ import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 import jd.plugins.components.UserAgents;
 
-@HostPlugin(revision = "$Revision: 54385 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54402 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XFileSharingProBasic extends PluginForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
@@ -3766,7 +3766,7 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
                 return directurl;
             } else {
                 /* Failure */
-                br2.followConnection(true);
+                followDownloadConnection(con, true);
                 throw new Exception("no downloadable content?" + con.getResponseCode() + "|" + con.getContentType() + "|" + con.isContentDisposition());
             }
         } catch (final InterruptedException e) {
@@ -6264,9 +6264,9 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
                 /* Unexpected HLS download */
                 hlsURL = dl.getConnection().getURL().toExternalForm();
                 /* Follow request so we can parse the m3u8 playlist information down below. */
-                br.followConnection(true);
+                followDownloadConnection(dl.getConnection(), true);
             } else if (!this.looksLikeDownloadableContent(dl.getConnection())) {
-                br.followConnection(true);
+                followDownloadConnection(dl.getConnection(), true);
                 runPostRequestTask(br);
                 this.correctBR(br);
                 if (dl.getConnection().getResponseCode() == 503) {
@@ -6359,6 +6359,11 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
             controlMaxFreeDownloads(account, link, -1);
         }
         return true;
+    }
+
+    protected void followDownloadConnection(URLConnectionAdapter con, boolean ignoreResponseCode) throws Exception {
+        final Browser br = con.getRequest().getBrowser();
+        br.followConnection(ignoreResponseCode);
     }
 
     @Override
@@ -6560,7 +6565,7 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
             return;
         }
         logger.warning("The final dllink seems not to be a file!");
-        br.followConnection(true);
+        followDownloadConnection(dl.getConnection(), true);
         correctBR(br);
         runPostRequestTask(br);
         checkServerErrors(br, link, account);

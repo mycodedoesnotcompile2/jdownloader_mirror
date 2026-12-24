@@ -47,7 +47,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.components.UserAgents;
 
-@HostPlugin(revision = "$Revision: 54037 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class DatanodesTo extends XFileSharingProBasic {
     public DatanodesTo(final PluginWrapper wrapper) {
         super(wrapper);
@@ -230,12 +230,29 @@ public class DatanodesTo extends XFileSharingProBasic {
     }
 
     @Override
+    protected String findExpireDate(Browser br) throws Exception {
+        /*
+         * <p class="text-paper/92 text-base md:text-lg leading-relaxed m-0">51 days left. Add more time below: a new plan is added on top
+         * of what you have.</p>
+         */
+        final String left = br.getRegex(">\\s*(.*?)\\s*left.\\s*Add more").getMatch(0);
+        if (left != null) {
+            return left;
+        }
+        return super.findExpireDate(br);
+    }
+
+    @Override
     protected Long fetchAccountInfoWebsiteExpireDate(final Browser br, final Account account, final AccountInfo ai) throws Exception {
         if (!StringUtils.endsWithCaseInsensitive(br.getURL(), "/?op=my_account")) {
             getPage("/?op=my_account");
         }
         /* Example: "Valid until <span class="font-medium text-gray-700">Feb 10, 2027</span>" */
-        final String expireDateStr = br.getRegex("Valid until\\s*<span[^>]*>\\s*([A-Za-z]+ \\d{1,2}, \\d{4})\\s*</span>").getMatch(0);
+        String expireDateStr = br.getRegex("Valid until\\s*<span[^>]*>\\s*([A-Za-z]+ \\d{1,2}, \\d{4})\\s*</span>").getMatch(0);
+        if (expireDateStr == null) {
+            /* <span class="menu-account-plan" data-plan-line data-premium="1" data-dated="1">Premium until Feb 10, 2027</span> */
+            expireDateStr = br.getRegex(">\\s*Premium until ([A-Za-z]+ \\d{1,2}, \\d{4})\\s*<").getMatch(0);
+        }
         if (expireDateStr != null) {
             final long timestamp = TimeFormatter.getMilliSeconds(expireDateStr, "MMM dd, yyyy", Locale.ENGLISH);
             if (timestamp > 0) {

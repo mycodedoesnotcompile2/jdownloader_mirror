@@ -7,16 +7,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 
-import jd.http.Browser;
-import jd.plugins.DownloadLink;
-import jd.plugins.LinkStatus;
-import jd.plugins.PluginException;
-
 import org.appwork.utils.UniqueAlltimeID;
 import org.jdownloader.plugins.components.hls.HlsContainer;
 import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
 import org.jdownloader.plugins.components.hls.HlsContainer.MEDIAInterface;
 import org.jdownloader.plugins.components.hls.HlsContainerStorable;
+
+import jd.http.Browser;
+import jd.plugins.DownloadLink;
+import jd.plugins.LinkStatus;
+import jd.plugins.PluginException;
 
 public class HLSContent {
     protected long id = UniqueAlltimeID.next();
@@ -55,7 +55,10 @@ public class HLSContent {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
         final HLSContent hlsContent = new HLSContent(m3u8.get(0));
-        for (MEDIAInterface lookupMedia : wantedMedia) {
+        for (final MEDIAInterface lookupMedia : wantedMedia) {
+            if (lookupMedia == null) {
+                continue;
+            }
             final MEDIA media = hls.findMEDIA(lookupMedia);
             if (media == null) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
@@ -170,6 +173,6 @@ public class HLSContent {
     }
 
     public int size() {
-        return 1/* main */+ getMediaPlayLists().size()/* audioTracks/subTitles */;
+        return 1/* main */ + getMediaPlayLists().size()/* audioTracks/subTitles */;
     }
 }

@@ -42,7 +42,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
-import java.util.EnumSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
@@ -84,7 +83,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.components.PluginJSonUtils;
 
-@DecrypterPlugin(revision = "$Revision: 54379 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class KinosTo extends PluginForDecrypt {
     public KinosTo(PluginWrapper wrapper) {
         super(wrapper);
@@ -137,8 +136,8 @@ public class KinosTo extends PluginForDecrypt {
     private String addr_id;
 
     /**
-     * Cloudflare rate limit of the website (HTTP 429, "Error 1015: You are being rate limited"). While it is active the website only
-     * shows a static "not available" image (default.divx.na.png) instead of the mirrors.
+     * Cloudflare rate limit of the website (HTTP 429, "Error 1015: You are being rate limited"). While it is active the website only shows
+     * a static "not available" image (default.divx.na.png) instead of the mirrors.
      */
     private boolean isRateLimited(final Browser br) {
         return br.getHttpConnection().getResponseCode() == 429 || br.containsHTML("\"error_code\"\\s*:\\s*1015|Error 1015|You are being rate.limited");
@@ -392,13 +391,13 @@ public class KinosTo extends PluginForDecrypt {
     @Override
     public Set<CAPTCHA_TYPE> getExpectedCaptchaTypes() {
         /* Multi step image click captcha on /redirect/ pages, see solveRedirectCaptcha */
-        return EnumSet.of(CAPTCHA_TYPE.IMAGE_MULTI_CLICK_CAPTCHA);
+        return CAPTCHA_TYPE.of(CAPTCHA_TYPE.IMAGE_MULTI_CLICK_CAPTCHA);
     }
 
-    private static final int    CAPTCHA_MAX_STEPS   = 10;
+    private static final int     CAPTCHA_MAX_STEPS           = 10;
     /* Shared state to detect a shadow ban: Rejected answers in a row and how often the total number of steps changed meanwhile */
-    private static AtomicInteger CAPTCHA_FAILED_IN_A_ROW   = new AtomicInteger(0);
-    private static AtomicInteger CAPTCHA_STEPS_TOTAL       = new AtomicInteger(-1);
+    private static AtomicInteger CAPTCHA_FAILED_IN_A_ROW     = new AtomicInteger(0);
+    private static AtomicInteger CAPTCHA_STEPS_TOTAL         = new AtomicInteger(-1);
     private static AtomicInteger CAPTCHA_STEPS_TOTAL_CHANGES = new AtomicInteger(0);
 
     private void trackCaptchaStepsTotal(final int stepsTotal) {
@@ -421,8 +420,9 @@ public class KinosTo extends PluginForDecrypt {
         CAPTCHA_FAILED_IN_A_ROW.set(0);
         CAPTCHA_STEPS_TOTAL_CHANGES.set(0);
     }
-    private static final int    CAPTCHA_TILE_SIZE   = 160;
-    private static final int    CAPTCHA_TILE_GAP    = 10;
+
+    private static final int    CAPTCHA_TILE_SIZE          = 160;
+    private static final int    CAPTCHA_TILE_GAP           = 10;
     /* Static browser values which the website only collects for bot detection (hashed into a fingerprint). */
     private static final String CAPTCHA_USER_AGENT         = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
     private static final String CAPTCHA_FINGERPRINT_SOURCE = "1920x1080|24|-60|8|de-DE|1|Win32|0|GCxFTkSuQmCCAAAAAElFTkSuQmCC1ZpGsAAAA|ANGLE (NVIDIA, NVIDIA GeForce GTX 1060 Direct3D11 vs_5_0 ps_5_0, D3D11)";
@@ -674,8 +674,8 @@ public class KinosTo extends PluginForDecrypt {
     }
 
     /**
-     * The page hides its scripts: Each one consists of two base64 strings (code and string table) which are decrypted with a simple
-     * stream cipher (seed = (seed * mul + add + plainByte) % 65521, key byte = seed >> 5 & 255) before they are executed.
+     * The page hides its scripts: Each one consists of two base64 strings (code and string table) which are decrypted with a simple stream
+     * cipher (seed = (seed * mul + add + plainByte) % 65521, key byte = seed >> 5 & 255) before they are executed.
      */
     private CaptchaScript findCaptchaScript(final String html) {
         final String[] scripts = new Regex(html, "<script>(.*?)</script>").getColumn(0);
@@ -804,7 +804,9 @@ public class KinosTo extends PluginForDecrypt {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
-    /** Adds the click record of the page script: [id, x offset*10, y offset*10, click latency, trusted, pointer type, moves, straight line]. */
+    /**
+     * Adds the click record of the page script: [id, x offset*10, y offset*10, click latency, trusted, pointer type, moves, straight line].
+     */
     private String clickRecord(final Random random, final String id, final int moves) {
         return "[" + json(id) + "," + (random.nextInt(600) - 300) + "," + (random.nextInt(600) - 300) + "," + (50 + random.nextInt(90)) + ",1,0," + moves + ",0]";
     }
@@ -996,9 +998,9 @@ public class KinosTo extends PluginForDecrypt {
     }
 
     /**
-     * "The shapes can only be recognized by their movement": Each tile is an animated GIF of black/white noise. The noise of the
-     * background moves by a few pixels per frame in one direction and the noise inside the shape moves in the opposite direction. For
-     * every pixel we count over all frames which of the two movements explains it better and draw the shape (smoothed) in black.
+     * "The shapes can only be recognized by their movement": Each tile is an animated GIF of black/white noise. The noise of the background
+     * moves by a few pixels per frame in one direction and the noise inside the shape moves in the opposite direction. For every pixel we
+     * count over all frames which of the two movements explains it better and draw the shape (smoothed) in black.
      */
     private void drawMotionGif(final Graphics2D g, final byte[] gif) throws Exception {
         final javax.imageio.ImageReader reader = ImageIO.getImageReadersByFormatName("gif").next();

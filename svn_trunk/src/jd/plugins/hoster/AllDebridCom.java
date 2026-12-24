@@ -88,7 +88,7 @@ import jd.plugins.download.DownloadInterface;
 import jd.plugins.download.DownloadLinkDownloadable;
 import jd.plugins.download.HashInfo;
 
-@HostPlugin(revision = "$Revision: 54246 $", interfaceVersion = 3, names = { "alldebrid.com" }, urls = { "https?://(alldebrid\\.com/f/([A-Za-z0-9\\-_]+)|(\\w+)\\.debrid\\.it/dl\\?file=([A-Za-z0-9\\-_]+))" })
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = { "alldebrid.com" }, urls = { "https?://(alldebrid\\.com/f/([A-Za-z0-9\\-_]+)|(\\w+)\\.debrid\\.it/dl\\?file=([A-Za-z0-9\\-_]+))" })
 public class AllDebridCom extends PluginForHost {
     public AllDebridCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -931,14 +931,14 @@ public class AllDebridCom extends PluginForHost {
     }
 
     private AvailableStatus requestFileInformation(final DownloadLink link, final Account account) throws Exception {
-        if (account == null) {
-            /* Account needed to check such links. */
-            return AvailableStatus.UNCHECKABLE;
-        }
         final String debridDlURL = link.getPluginPatternMatcher();
         if (StringUtils.containsIgnoreCase(debridDlURL, ".debrid.it/")) {
             basicLinkCheck(br.cloneBrowser(), new HeadRequest(debridDlURL), link, null, null);
             return AvailableStatus.TRUE;
+        }
+        if (account == null) {
+            /* Account needed to check such links. */
+            return AvailableStatus.UNCHECKABLE;
         }
         if (!link.isNameSet()) {
             link.setName(this.getFID(link));

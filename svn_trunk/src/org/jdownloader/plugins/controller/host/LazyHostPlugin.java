@@ -45,11 +45,6 @@ public class LazyHostPlugin extends LazyPlugin<PluginForHost> {
         return averageRuntime;
     }
 
-    @Override
-    protected void setFeatures(LazyPlugin.FEATURE[] features) {
-        super.setFeatures(features);
-    }
-
     public synchronized void updateParseRuntime(long r) {
         parses++;
         if (r >= 0) {

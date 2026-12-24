@@ -29,6 +29,28 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.appwork.exceptions.WTFException;
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.storage.config.JsonConfig;
+import org.appwork.utils.Application;
+import org.appwork.utils.Exceptions;
+import org.appwork.utils.IO;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.Time;
+import org.appwork.utils.formatter.TimeFormatter;
+import org.appwork.utils.logging2.LogInterface;
+import org.appwork.utils.logging2.LogSource;
+import org.appwork.utils.net.HTTPHeader;
+import org.appwork.utils.os.CrossSystem;
+import org.appwork.utils.os.CrossSystem.OSFamily;
+import org.appwork.utils.os.CrossSystem.OperatingSystem;
+import org.jdownloader.plugins.DownloadPluginProgress;
+import org.jdownloader.plugins.SkipReason;
+import org.jdownloader.plugins.SkipReasonException;
+import org.jdownloader.settings.GeneralSettings;
+import org.jdownloader.translate._JDT;
+import org.jdownloader.updatev2.InternetConnectionSettings;
+
 import jd.controlling.downloadcontroller.DiskSpaceReservation;
 import jd.controlling.downloadcontroller.DownloadController;
 import jd.controlling.downloadcontroller.ExceptionRunnable;
@@ -48,27 +70,6 @@ import jd.plugins.download.Downloadable;
 import jd.plugins.download.HashInfo;
 import jd.plugins.download.HashResult;
 import jd.plugins.download.SparseFile;
-
-import org.appwork.exceptions.WTFException;
-import org.appwork.net.protocol.http.HTTPConstants;
-import org.appwork.storage.config.JsonConfig;
-import org.appwork.utils.Application;
-import org.appwork.utils.Exceptions;
-import org.appwork.utils.IO;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.Time;
-import org.appwork.utils.formatter.TimeFormatter;
-import org.appwork.utils.logging2.LogInterface;
-import org.appwork.utils.logging2.LogSource;
-import org.appwork.utils.os.CrossSystem;
-import org.appwork.utils.os.CrossSystem.OSFamily;
-import org.appwork.utils.os.CrossSystem.OperatingSystem;
-import org.jdownloader.plugins.DownloadPluginProgress;
-import org.jdownloader.plugins.SkipReason;
-import org.jdownloader.plugins.SkipReasonException;
-import org.jdownloader.settings.GeneralSettings;
-import org.jdownloader.translate._JDT;
-import org.jdownloader.updatev2.InternetConnectionSettings;
 
 public class OldRAFDownload extends DownloadInterface {
     private final AtomicReference<RandomAccessFile> outputPartFileRaf        = new AtomicReference<RandomAccessFile>(null);
@@ -97,7 +98,8 @@ public class OldRAFDownload extends DownloadInterface {
     private boolean                                 resumedDownload;
 
     /**
-     * Returns how many chunks can be used to download this file. </br> Chunks can only be set prior to start of the download.
+     * Returns how many chunks can be used to download this file. </br>
+     * Chunks can only be set prior to start of the download.
      */
     public void setChunkNum(int num) {
         if (num <= 0) {
@@ -351,14 +353,14 @@ public class OldRAFDownload extends DownloadInterface {
             /* Workaround for server responses != 206 */
             if (this.downloadable.isServerComaptibleForByteRangeRequest()) {
                 rangeRequested = true;
-                request.getHeaders().put("Range", "bytes=" + (0) + "-");
+                request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, "bytes=" + (0) + "-", false));
             }
         } else {
             /* we request multiple ranges */
             openRangeRequested = false;
             rangeRequested = true;
             part = fileSize / this.getChunkNum();
-            request.getHeaders().put("Range", "bytes=" + (0) + "-" + (part - 1));
+            request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, "bytes=" + (0) + "-" + (part - 1), false));
         }
         final boolean followRedirect = isInitialConnectFollowingEnabled(request);
         browser.openRequestConnection(request, followRedirect);
@@ -390,15 +392,15 @@ public class OldRAFDownload extends DownloadInterface {
             long[] range = request.getHttpConnection().getRange();
             if (range[0] != 0) {
                 /* first range MUST start at zero */
-                throw new IllegalStateException("Range Error. Requested " + request.getHeaders().get("Range") + ". Got range: " + request.getHttpConnection().getHeaderField("Content-Range"));
+                throw new IllegalStateException("Range Error. Requested " + request.getHeaders().get(HTTPConstants.HEADER_REQUEST_RANGE) + ". Got range: " + request.getHttpConnection().getHeaderField("Content-Range"));
             } else if (verifiedSize && range[1] < (part - 1)) {
                 /* response range != requested range */
                 if (downloadLink == null || !isLimitedRangeLength(getDownloadable())) {
-                    throw new IllegalStateException("Range Error. Requested " + request.getHeaders().get("Range") + " Got range: " + request.getHttpConnection().getHeaderField("Content-Range"));
+                    throw new IllegalStateException("Range Error. Requested " + request.getHeaders().get(HTTPConstants.HEADER_REQUEST_RANGE) + " Got range: " + request.getHttpConnection().getHeaderField("Content-Range"));
                 }
                 // smaller response ranges are allowed due to special limitedRangeLength handling
             } else if (!openRangeRequested && range[1] == range[2] - 1 && getChunkNum() > 1) {
-                logger.warning(" Chunkload Protection.. Requested " + request.getHeaders().get("Range") + " Got range: " + request.getHttpConnection().getHeaderField("Content-Range"));
+                logger.warning(" Chunkload Protection.. Requested " + request.getHeaders().get(HTTPConstants.HEADER_REQUEST_RANGE) + " Got range: " + request.getHttpConnection().getHeaderField("Content-Range"));
                 setChunkNum(1);
             } else if (verifiedSize && range[1] > (part - 1)) {
                 /* response range is bigger than requested range */
@@ -410,7 +412,7 @@ public class OldRAFDownload extends DownloadInterface {
                     logger.severe("Workaround for buggy http server: no range requested, but got content-range response with 200 header");
                     return;
                 }
-                throw new IllegalStateException("Range Error. Requested " + request.getHeaders().get("Range") + " Got range: " + request.getHttpConnection().getHeaderField("Content-Range"));
+                throw new IllegalStateException("Range Error. Requested " + request.getHeaders().get(HTTPConstants.HEADER_REQUEST_RANGE) + " Got range: " + request.getHttpConnection().getHeaderField("Content-Range"));
             }
         }
     }
@@ -567,7 +569,7 @@ public class OldRAFDownload extends DownloadInterface {
                     if (connection.getRange()[2] >= 0) {
                         downloadable.setVerifiedFileSize(connection.getRange()[2]);
                     }
-                } else if (connection.getRequestProperty("Range") == null && connection.getCompleteContentLength() >= 0 && connection.isOK()) {
+                } else if (connection.getRequestProperty(HTTPConstants.HEADER_REQUEST_RANGE) == null && connection.getCompleteContentLength() >= 0 && connection.isOK()) {
                     downloadable.setVerifiedFileSize(connection.getCompleteContentLength());
                 }
             }
@@ -676,7 +678,7 @@ public class OldRAFDownload extends DownloadInterface {
                     return connection.getRange()[2];
                 }
             }
-            if (connection.getRequestProperty("Range") == null && connection.getCompleteContentLength() > 0 && connection.isOK()) {
+            if (connection.getRequestProperty(HTTPConstants.HEADER_REQUEST_RANGE) == null && connection.getCompleteContentLength() > 0 && connection.isOK()) {
                 /* we have no range request and connection is okay, so we can use the content-length */
                 return connection.getCompleteContentLength();
             }
@@ -807,16 +809,17 @@ public class OldRAFDownload extends DownloadInterface {
             }
             logger.info("FileSize: " + fileSize + "|Start:" + start + "|End:" + end);
         }
+        request.getHeaders().remove(HTTPConstants.HEADER_REQUEST_RANGE);
         if (start.equals("0") && (verifiedFileSize < 0 || "".equals(end))) {
             logger.info("rangeless resumable connect");
             rangeRequested = false;
-            request.getHeaders().remove("Range");
+            request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, null, false));
         } else {
             rangeRequested = true;
             if (start.equalsIgnoreCase(end)) {
                 logger.info("WTF, start equals end! Workaround: maybe manipulating the startRange?! it's about time for new downloadcore!");
             }
-            request.getHeaders().put("Range", "bytes=" + start + "-" + end);
+            request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, "bytes=" + start + "-" + end, false));
         }
         browser.openRequestConnection(request, false);
         return rangeRequested;
@@ -895,7 +898,7 @@ public class OldRAFDownload extends DownloadInterface {
     }
 
     protected boolean checkResumeConnection() {
-        final String requestedRange = connection.getRequestProperty("Range");
+        final String requestedRange = connection.getRequestProperty(HTTPConstants.HEADER_REQUEST_RANGE);
         if (requestedRange != null) {
             // range requested
             final long[] responseRange = connection.getRange();

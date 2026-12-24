@@ -41,7 +41,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.PluginJSonUtils;
 
-@HostPlugin(revision = "$Revision: 54324 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class StreamtapeCom extends PluginForHost {
     public StreamtapeCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -192,7 +192,7 @@ public class StreamtapeCom extends PluginForHost {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
         }
-        this.br.getHeaders().put(Plugin.OPEN_RANGE_REQUEST);
+        link.setProperty(DirectHTTP.PROPERTY_ServerComaptibleForByteRangeRequest, true);
         this.dl = jd.plugins.BrowserAdapter.openDownload(this.br, link, dllink, resumable, maxchunks);
         if (!this.looksLikeDownloadableContent(this.dl.getConnection())) {
             try {

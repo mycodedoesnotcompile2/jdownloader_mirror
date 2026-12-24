@@ -18,10 +18,15 @@ package jd.plugins.hoster;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
+import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
+import org.appwork.utils.encoding.Base64;
+import org.jdownloader.downloader.hls.HLSContent;
 import org.jdownloader.downloader.hls.HLSDownloader;
+import org.jdownloader.plugins.components.hls.HlsContainer;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -36,7 +41,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 52897 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class StreamcashTo extends PluginForHost {
     public StreamcashTo(PluginWrapper wrapper) {
         super(wrapper);
@@ -130,7 +135,7 @@ public class StreamcashTo extends PluginForHost {
             /* No file information available */
             return AvailableStatus.TRUE;
         }
-        String filename = br.getRegex("class=\"video-title\"[^>]*>([^<]+)</div>").getMatch(0);
+        String filename = br.getRegex("class=\"video-title\"[^>]*>\\s*([^<]+)\\s*</div>").getMatch(0);
         if (filename != null) {
             filename = Encoding.htmlDecode(filename).trim();
             if (!StringUtils.endsWithCaseInsensitive(filename, ".mp4")) {
@@ -153,10 +158,28 @@ public class StreamcashTo extends PluginForHost {
         }
         String dllink = br.getRegex("src: '(https://[^\"']+/index\\.m3u8)'").getMatch(0);
         if (StringUtils.isEmpty(dllink)) {
+            final String pcr = br.getRegex("<script>\\s*window\\.__PCr\\s*=\\s*'(.*?)'").getMatch(0);
+            if (pcr != null) {
+                final Map<String, Object> map = restoreFromString(Base64.decodeToString(pcr), TypeRef.MAP);
+                dllink = (String) map.get("src");
+            }
+        }
+        if (dllink == null) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find final downloadurl");
         }
         checkFFmpeg(link, "Download a HLS Stream");
-        dl = new HLSDownloader(link, br, dllink);
+        final Browser brc = br.cloneBrowser();
+        final List<HlsContainer> qualities = HlsContainer.getHlsQualities(brc, dllink);
+        if (qualities.size() == 0) {
+            dl = new HLSDownloader(link, br, dllink);
+        } else {
+            final HlsContainer best = HlsContainer.findBestVideoByBandwidth(qualities);
+            if (best == null) {
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            }
+            final List<HLSContent> hlsContents = HLSContent.load(brc, best);
+            dl = new HLSDownloader(link, br, hlsContents);
+        }
         dl.startDownload();
     }
 

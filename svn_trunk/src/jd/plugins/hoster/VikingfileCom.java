@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import javax.swing.JComponent;
@@ -44,6 +45,7 @@ import jd.PluginWrapper;
 import jd.gui.swing.components.linkbutton.JLink;
 import jd.http.Browser;
 import jd.http.Cookies;
+import jd.http.URLConnectionAdapter;
 import jd.nutils.encoding.Encoding;
 import jd.parser.Regex;
 import jd.parser.html.Form;
@@ -59,7 +61,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54237 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class VikingfileCom extends PluginForHost {
     public VikingfileCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -238,7 +240,7 @@ public class VikingfileCom extends PluginForHost {
         return Arrays.asList(new String[] { "vik1ngfile.site" });
     }
 
-    public AvailableStatus requestFileInformationWebsite(final DownloadLink link) throws IOException, PluginException {
+    public AvailableStatus requestFileInformationWebsite(final DownloadLink link, final Account account) throws IOException, PluginException {
         /* Do not clear cookies here: They may contain the login session of an account. */
         String contentURL = link.getPluginPatternMatcher();
         final String hostFromAddedURLWithoutSubdomain = Browser.getHost(contentURL, false);
@@ -247,7 +249,28 @@ public class VikingfileCom extends PluginForHost {
             contentURL = contentURL.replaceFirst(Pattern.quote(hostFromAddedURLWithoutSubdomain) + "/", getHost() + "/");
             logger.info("Corrected domain in added URL: " + hostFromAddedURLWithoutSubdomain + " --> " + getHost());
         }
-        br.getPage(contentURL);
+        br.setFollowRedirects(false);
+        try {
+            URLConnectionAdapter con = br.openGetConnection(contentURL);
+            while (true) {
+                final String redirect = br.getRedirectLocation();
+                if (redirect != null) {
+                    br.followConnection();
+                    if (redirect.matches("^.*/download/.*expires=\\d+$")) {
+                        con = basicLinkCheck(br, br.createHeadRequest(redirect), link, null, null);
+                        final String directlinkproperty = "directurl_" + (account != null ? account.getType().getLabel() : "free");
+                        link.setProperty(directlinkproperty, con.getURL().toExternalForm());
+                        return AvailableStatus.TRUE;
+                    }
+                    con = br.openRequestConnection(br.createRedirectFollowingRequest(br.getRequest()));
+                } else {
+                    br.followConnection();
+                    break;
+                }
+            }
+        } finally {
+            br.setFollowRedirects(true);
+        }
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
@@ -281,30 +304,38 @@ public class VikingfileCom extends PluginForHost {
 
     public void handleDownload(final DownloadLink link, final Account account) throws Exception, PluginException {
         final String directlinkproperty = "directurl_" + (account != null ? account.getType().getLabel() : "free");
-        final String storedDirecturl = link.getStringProperty(directlinkproperty);
+        String storedDirecturl = link.getStringProperty(directlinkproperty);
         final String dllink;
         if (storedDirecturl != null) {
             logger.info("Re-using stored directurl: " + storedDirecturl);
             dllink = storedDirecturl;
         } else {
-            /* Availability was already checked via API by the core before. Only the website is needed for the captcha sitekey. */
-            requestFileInformationWebsite(link);
-            final String cfkey = br.getRegex("sitekey\\s*:\\s*'([^']+)'").getMatch(0);
-            if (cfkey == null) {
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            freeDownload: {
+                /* Availability was already checked via API by the core before. Only the website is needed for the captcha sitekey. */
+                requestFileInformationWebsite(link, account);
+                storedDirecturl = link.getStringProperty(directlinkproperty);
+                if (storedDirecturl != null) {
+                    logger.info("Using stored directurl: " + storedDirecturl);
+                    dllink = storedDirecturl;
+                    break freeDownload;
+                }
+                final String cfkey = br.getRegex("sitekey\\s*:\\s*'([^']+)'").getMatch(0);
+                if (cfkey == null) {
+                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                }
+                final CaptchaHelperHostPluginCloudflareTurnstile ts = new CaptchaHelperHostPluginCloudflareTurnstile(this, br, cfkey);
+                final String cfTurnstileResponse = ts.getToken();
+                final UrlQuery query = new UrlQuery();
+                query.appendEncoded("cf-turnstile-response", cfTurnstileResponse);
+                br.postPage(br.getURL(), query);
+                final Map<String, Object> entries = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
+                /* "link" is missing in error responses (e.g. captcha rejected) */
+                final Object linkO = entries.get("link");
+                if (linkO == null || StringUtils.isEmpty(linkO.toString())) {
+                    throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find directurl: " + entries);
+                }
+                dllink = linkO.toString();
             }
-            final CaptchaHelperHostPluginCloudflareTurnstile ts = new CaptchaHelperHostPluginCloudflareTurnstile(this, br, cfkey);
-            final String cfTurnstileResponse = ts.getToken();
-            final UrlQuery query = new UrlQuery();
-            query.appendEncoded("cf-turnstile-response", cfTurnstileResponse);
-            br.postPage(br.getURL(), query);
-            final Map<String, Object> entries = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
-            /* "link" is missing in error responses (e.g. captcha rejected) */
-            final Object linkO = entries.get("link");
-            if (linkO == null || StringUtils.isEmpty(linkO.toString())) {
-                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to find directurl: " + entries);
-            }
-            dllink = linkO.toString();
         }
         try {
             dl = jd.plugins.BrowserAdapter.openDownload(br, link, dllink, this.isResumeable(link, account), this.getMaxChunks(link, account));
@@ -399,10 +430,23 @@ public class VikingfileCom extends PluginForHost {
         final AccountInfo ai = new AccountInfo();
         login(account, true);
         br.getPage("https://" + getHost() + "/account");
-        /*
-         * Premium account structure is unknown at the moment: All valid login hashes are handled as free accounts.
-         */
-        account.setType(AccountType.FREE);
+        if (br.containsHTML(">\\s*Premium\\s*account\\s*:") || br.containsHTML(">\\s*PREMIUM ACCOUNT\\s*<")) {
+            /*
+             * <div> Premium account : XYZ </div> <div>19 days left</div> </div>
+             *
+             * <h3>PREMIUM ACCOUNT</h3>
+             *
+             * <p>19 days left</p>
+             *
+             */
+            account.setType(AccountType.PREMIUM);
+            final String daysLeft = br.getRegex(">\\s*(\\d+)\\s*days\\s*left").getMatch(0);
+            if (daysLeft != null) {
+                ai.setValidUntil(System.currentTimeMillis() + TimeUnit.DAYS.toMillis(Integer.parseInt(daysLeft)));
+            }
+        } else {
+            account.setType(AccountType.FREE);
+        }
         ai.setUnlimitedTraffic();
         return ai;
     }

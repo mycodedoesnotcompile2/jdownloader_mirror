@@ -2,8 +2,6 @@ package jd.gui.swing.jdgui.views.settings.panels.anticaptcha;
 
 import java.awt.CardLayout;
 import java.awt.Cursor;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.LayoutManager;
@@ -12,6 +10,8 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -21,23 +21,22 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
 import javax.swing.ButtonGroup;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
-import javax.swing.JRadioButton;
-import javax.swing.DefaultListCellRenderer;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JList;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
-import javax.swing.JSeparator;
+import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
+import javax.swing.JSeparator;
 import javax.swing.Scrollable;
 import javax.swing.SwingUtilities;
 
@@ -51,11 +50,11 @@ import org.appwork.utils.swing.dialog.Dialog;
 import org.appwork.utils.swing.dialog.DialogNoAnswerException;
 import org.appwork.utils.swing.dialog.dimensor.RememberLastDialogDimension;
 import org.appwork.utils.swing.dialog.locator.RememberAbsoluteDialogLocator;
+import org.jdownloader.api.captcha.CaptchaAPIManualRemoteSolverService;
+import org.jdownloader.api.myjdownloader.MyJDownloaderController;
 import org.jdownloader.captcha.v2.CaptchaHistoryEntry;
 import org.jdownloader.captcha.v2.CaptchaHistoryManager;
 import org.jdownloader.captcha.v2.ChallengeResponseController;
-import org.jdownloader.api.captcha.CaptchaAPIManualRemoteSolverService;
-import org.jdownloader.api.myjdownloader.MyJDownloaderController;
 import org.jdownloader.captcha.v2.SolverService;
 import org.jdownloader.captcha.v2.solver.jac.JacSolverService;
 import org.jdownloader.gui.IconKey;
@@ -63,13 +62,14 @@ import org.jdownloader.gui.translate._GUI;
 import org.jdownloader.images.NewTheme;
 import org.jdownloader.logging.LogController;
 import org.jdownloader.plugins.components.captchasolver.PluginForCaptchaSolverSolverService;
-import org.jdownloader.plugins.controller.LazyPlugin;
+import org.jdownloader.plugins.controller.LazyPlugin.FEATURE;
 import org.jdownloader.plugins.controller.host.HostPluginController;
 import org.jdownloader.plugins.controller.host.LazyHostPlugin;
 import org.jdownloader.plugins.controller.host.LazyHostPluginFilter;
 import org.jdownloader.settings.SilentModeSettings.SilentModeSetting;
 import org.jdownloader.settings.staticreferences.CFG_GENERAL;
 import org.jdownloader.settings.staticreferences.CFG_SILENTMODE;
+import org.jdownloader.utils.HelpLinks;
 
 import jd.controlling.captcha.CaptchaSettings;
 import jd.controlling.captcha.CaptchaSettings.CAPTCHA_TIMEOUT_ACTION;
@@ -78,7 +78,6 @@ import jd.plugins.Account;
 import jd.plugins.CaptchaType;
 import jd.plugins.CaptchaType.CAPTCHA_TYPE;
 import net.miginfocom.swing.MigLayout;
-import org.jdownloader.utils.HelpLinks;
 
 /**
  * Wizard which helps the user to find the captcha solvers which fit the needs: <br>
@@ -89,89 +88,91 @@ import org.jdownloader.utils.HelpLinks;
  * {@link CaptchaConfigPanel#showCaptchaWizardResult(Set, boolean, boolean, boolean)}. <br>
  * The selected entries are stored in {@link CaptchaSettings#getCaptchaWizardEntries()} when the wizard is finished and are preselected the
  * next time. <br>
- * <b>JAntiCaptcha ({@link JacSolverService}) is of minor importance for this wizard:</b> It only solves a few simple image captchas, so
- * all other solvers are more important than it. It is still shown and mentioned (pre-check, tables, notes), but wherever solvers are
- * ordered, preferred or suggested, every other solver comes before it. Keep this in mind when changing the wizard.
+ * <b>JAntiCaptcha ({@link JacSolverService}) is of minor importance for this wizard:</b> It only solves a few simple image captchas, so all
+ * other solvers are more important than it. It is still shown and mentioned (pre-check, tables, notes), but wherever solvers are ordered,
+ * preferred or suggested, every other solver comes before it. Keep this in mind when changing the wizard.
  */
 public class CaptchaWizardDialog extends AbstractDialog<Integer> {
     /* The number of steps follows this array, the progress bar and the buttons are derived from it. */
-    private static final int    STEP_METHOD  = 0;
-    private static final int    STEP_PRECHECK = 1;
-    private static final int    STEP_DOMAINS = 2;
-    private static final int    STEP_TYPES   = 3;
-    private static final int    STEP_SOLVERS = 4;
-    private static final int    STEPS        = 5;
-    private static final String[] CARDS      = new String[] { "method", "precheck", "domains", "types", "solvers" };
-    private int                 step         = STEP_METHOD;
+    private static final int                  STEP_METHOD      = 0;
+    private static final int                  STEP_PRECHECK    = 1;
+    private static final int                  STEP_DOMAINS     = 2;
+    private static final int                  STEP_TYPES       = 3;
+    private static final int                  STEP_SOLVERS     = 4;
+    private static final int                  STEPS            = 5;
+    private static final String[]             CARDS            = new String[] { "method", "precheck", "domains", "types", "solvers" };
+    private int                               step             = STEP_METHOD;
     /* Step 2 is the solver pre-check: the offered fixes. A checkbox is null if there is nothing to fix. */
-    private JPanel              precheckPanel;
-    private JCheckBox           enablePremiumCheckBox;
-    private JCheckBox           enableGlobalCheckBox;
-    private JCheckBox           enableExternalCheckBox;
-    private JCheckBox           enableManualCheckBox;
-    private JCheckBox           enableJacCheckBox;
-    private JCheckBox           enableAccountsCheckBox;
-    private JCheckBox           connectMyjdCheckBox;
-    private JCheckBox           disableSilentCheckBox;
-    private JCheckBox           resetModeCheckBox;
-    private JCheckBox           fixOrderCheckBox;
+    private JPanel                            precheckPanel;
+    private JCheckBox                         enablePremiumCheckBox;
+    private JCheckBox                         enableGlobalCheckBox;
+    private JCheckBox                         enableExternalCheckBox;
+    private JCheckBox                         enableManualCheckBox;
+    private JCheckBox                         enableJacCheckBox;
+    private JCheckBox                         enableAccountsCheckBox;
+    private JCheckBox                         connectMyjdCheckBox;
+    private JCheckBox                         disableSilentCheckBox;
+    private JCheckBox                         resetModeCheckBox;
+    private JCheckBox                         fixOrderCheckBox;
     /* Step 1: timeout actions and notifications (applied on Finish, like the login captcha setting). */
     private JComboBox<CAPTCHA_TIMEOUT_ACTION> hosterTimeoutCombo;
     private JComboBox<CAPTCHA_TIMEOUT_ACTION> crawlerTimeoutCombo;
-    private JCheckBox           bubbleCheckBox;
-    private CAPTCHA_TIMEOUT_ACTION initialHosterTimeout;
-    private CAPTCHA_TIMEOUT_ACTION initialCrawlerTimeout;
-    private boolean             initialBubble;
-    private List<SolverService> disabledExternal = new ArrayList<SolverService>();
-    private List<SolverService> disabledManual   = new ArrayList<SolverService>();
-    private List<SolverService> disabledJac      = new ArrayList<SolverService>();
+    private JCheckBox                         bubbleCheckBox;
+    private CAPTCHA_TIMEOUT_ACTION            initialHosterTimeout;
+    private CAPTCHA_TIMEOUT_ACTION            initialCrawlerTimeout;
+    private boolean                           initialBubble;
+    private List<SolverService>               disabledExternal = new ArrayList<SolverService>();
+    private List<SolverService>               disabledManual   = new ArrayList<SolverService>();
+    private List<SolverService>               disabledJac      = new ArrayList<SolverService>();
     /* The accounts of external solvers which the user has disabled. */
-    private List<Account>       disabledAccounts = new ArrayList<Account>();
+    private List<Account>                     disabledAccounts = new ArrayList<Account>();
     /* True as soon as the pre-check changed a setting. */
-    private boolean             precheckChanged = false;
+    private boolean                           precheckChanged  = false;
+
     /* The solving methods the user can choose in step 1. */
     private enum Method {
         MANUAL,
         PAID,
         BOTH
     }
-    private JRadioButton        manualRadio;
-    private JRadioButton        paidRadio;
-    private JRadioButton        bothRadio;
+
+    private JRadioButton                     manualRadio;
+    private JRadioButton                     paidRadio;
+    private JRadioButton                     bothRadio;
     /* Step 1: how login captchas are handled. */
-    private JRadioButton        loginLikeOtherRadio;
-    private JRadioButton        loginManualRadio;
-    private boolean             initialLoginManual;
+    private JRadioButton                     loginLikeOtherRadio;
+    private JRadioButton                     loginManualRadio;
+    private boolean                          initialLoginManual;
     /* Step 4: what happens when the user clicks Finish. */
-    private JCheckBox           sortOrderCheckBox;
-    private JCheckBox           openComparisonCheckBox;
-    private JCheckBox           disableManualCheckBox;
-    private JLabel              disableManualInfoLabel;
+    private JCheckBox                        sortOrderCheckBox;
+    private JCheckBox                        openComparisonCheckBox;
+    private JCheckBox                        disableManualCheckBox;
+    private JLabel                           disableManualInfoLabel;
     /* State of step 1 and 2 when the wizard was opened, used to find out whether the user changed anything. */
-    private Method              initialMethod;
-    private Map<String, Boolean> initialEntryStates = new HashMap<String, Boolean>();
+    private Method                           initialMethod;
+    private Map<String, Boolean>             initialEntryStates = new HashMap<String, Boolean>();
     /* All hoster plugins the user can add, collected once when needed. */
-    private List<LazyHostPlugin> addableHosters;
-    private CaptchaWizardDomainTable domainTable;
-    private JLabel              mixedInfoLabel;
-    private JLabel              domainHintLabel;
-    private CaptchaWizardTypeTable typeTable;
-    private CaptchaWizardSolverTable solverTable;
-    private JPanel              infoPanel;
-    private JPanel              cardPanel;
-    private CardLayout          cardLayout;
-    private JProgressBar        progressBar;
-    private JButton             backButton;
+    private List<LazyHostPlugin>             addableHosters;
+    private CaptchaWizardDomainTable         domainTable;
+    private JLabel                           mixedInfoLabel;
+    private JLabel                           domainHintLabel;
+    private CaptchaWizardTypeTable           typeTable;
+    private CaptchaWizardSolverTable         solverTable;
+    private JPanel                           infoPanel;
+    private JPanel                           cardPanel;
+    private CardLayout                       cardLayout;
+    private JProgressBar                     progressBar;
+    private JButton                          backButton;
     /* The result of the last time step 3 was entered, used to open the comparison table. */
-    private final CaptchaWizardExpectedTypes expectedTypes = new CaptchaWizardExpectedTypes();
-    private final CaptchaWizardPreparation   preparation   = new CaptchaWizardPreparation();
+    private final CaptchaWizardExpectedTypes expectedTypes      = new CaptchaWizardExpectedTypes();
+    private final CaptchaWizardPreparation   preparation        = new CaptchaWizardPreparation();
     /* Number of hosters (domains) the table started with: from the captcha history, and only from the last wizard run. */
     private int                              historyDomainCount;
     private int                              storedDomainCount;
-    private Set<CAPTCHA_TYPE>   requiredTypes = new LinkedHashSet<CAPTCHA_TYPE>();
-    private boolean             anySolverSolvesAll = false;
+    private Set<CAPTCHA_TYPE>                requiredTypes      = new LinkedHashSet<CAPTCHA_TYPE>();
+    private boolean                          anySolverSolvesAll = false;
     /* The solvers the table of the last step showed, they are highlighted in the comparison table. */
-    private List<SolverService> shownSolvers       = new ArrayList<SolverService>();
+    private List<SolverService>              shownSolvers       = new ArrayList<SolverService>();
 
     /** Shows the wizard, and opens the captcha comparison table if the user finishes it. */
     public static void showWizard() {
@@ -208,8 +209,8 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
      * <p>
      * <b>Fixed rules, no matter which preference the user has:</b> Among the usable solvers JAntiCaptcha is always at the top, and the
      * manual solvers always come in this order: 1. dialog (window) in JDownloader, 2. dialog in the browser, 3. MyJDownloader. The
-     * preference only decides where the manual solvers as a block are placed relative to the external solvers, never their order among
-     * each other. Keep these rules when changing the sorting.
+     * preference only decides where the manual solvers as a block are placed relative to the external solvers, never their order among each
+     * other. Keep these rules when changing the sorting.
      */
     private void applySortOrder() {
         final List<SolverService> ordered = new ArrayList<SolverService>(ChallengeResponseController.getInstance().getOrderedServices());
@@ -596,8 +597,8 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         }
         fixOrderCheckBox = orderOk ? null : new JCheckBox(_GUI.T.CaptchaWizard_precheck_fixOrder(), true);
         /*
-         * MyJDownloader is an enabled solver and an account is configured, but it is not connected (or in an error state): Captchas
-         * would never reach the user's phone or browser. The fix connects it, the enabled state of the solver is not touched here.
+         * MyJDownloader is an enabled solver and an account is configured, but it is not connected (or in an error state): Captchas would
+         * never reach the user's phone or browser. The fix connects it, the enabled state of the solver is not touched here.
          */
         CaptchaAPIManualRemoteSolverService myjdService = null;
         for (final SolverService service : ChallengeResponseController.getInstance().getOrderedServices()) {
@@ -810,7 +811,10 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         panel.add(manualRadio);
         panel.add(paidRadio);
         panel.add(bothRadio);
-        /* Changing the method above also updates the login captcha choice: manual -> "preferably manually", otherwise "like any other" (the user can still change it afterwards). */
+        /*
+         * Changing the method above also updates the login captcha choice: manual -> "preferably manually", otherwise "like any other" (the
+         * user can still change it afterwards).
+         */
         final ItemListener methodListener = new ItemListener() {
             @Override
             public void itemStateChanged(final ItemEvent e) {
@@ -953,8 +957,8 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
     }
 
     /**
-     * True if the user changed anything: the solving method of step 1, or the entries of step 2 (added, (de)selected). Only
-     * without changes ESC may close the wizard, so a few mouse clicks are not lost by accident.
+     * True if the user changed anything: the solving method of step 1, or the entries of step 2 (added, (de)selected). Only without changes
+     * ESC may close the wizard, so a few mouse clicks are not lost by accident.
      */
     private boolean hasChanges() {
         if (precheckChanged || getMethod() != initialMethod || loginManualRadio.isSelected() != initialLoginManual || bubbleCheckBox.isSelected() != initialBubble || hosterTimeoutCombo.getSelectedItem() != initialHosterTimeout || crawlerTimeoutCombo.getSelectedItem() != initialCrawlerTimeout) {
@@ -1255,12 +1259,12 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
             for (final String domain : stored) {
                 if (StringUtils.isNotEmpty(domain) && knownDomains.add(domain.toLowerCase(Locale.ENGLISH))) {
                     /*
-                     * RULE: Every entry which lands in the list automatically (history, stored domains, suggestions) MUST have at least
-                     * one captcha type. Stored domains are only domains, their types are resolved again now: A domain which once had
-                     * captchas but expects none anymore, or which the user added although it needs no captcha (according to the session
-                     * cache, the plugin and the history), would otherwise show up without a type. Such a domain is skipped here and is
-                     * not stored again when the wizard is finished unless the user adds it manually (typeless entries are only allowed
-                     * for manually added domains, the user chooses the type then).
+                     * RULE: Every entry which lands in the list automatically (history, stored domains, suggestions) MUST have at least one
+                     * captcha type. Stored domains are only domains, their types are resolved again now: A domain which once had captchas
+                     * but expects none anymore, or which the user added although it needs no captcha (according to the session cache, the
+                     * plugin and the history), would otherwise show up without a type. Such a domain is skipped here and is not stored
+                     * again when the wizard is finished unless the user adds it manually (typeless entries are only allowed for manually
+                     * added domains, the user chooses the type then).
                      */
                     boolean added = false;
                     for (final CaptchaWizardEntry entry : createEntries(domain)) {
@@ -1294,33 +1298,15 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
 
     /**
      * All hoster plugins the user can add, except multihosters and captcha solver plugins (neither of them has captchas of its own). The
-     * list is collected only once, domains which are already in the table are offered as well. The captcha types of an added domain are
-     * the ones its plugin expects, see {@link #createEntries(String)}.
+     * list is collected only once, domains which are already in the table are offered as well. The captcha types of an added domain are the
+     * ones its plugin expects, see {@link #createEntries(String)}.
      */
     private List<LazyHostPlugin> getAddableDomains() {
         if (addableHosters != null) {
             return addableHosters;
         }
-        final Set<String> excluded = new TreeSet<String>();
-        for (final LazyHostPlugin plugin : HostPluginController.getInstance().list(LazyHostPluginFilter.ALL_MULTIHOSTERS)) {
-            excluded.add(plugin.getHost().toLowerCase(Locale.ENGLISH));
-        }
-        for (final LazyHostPlugin plugin : HostPluginController.getInstance().list(LazyHostPluginFilter.ALL_CAPTCHA_SOLVERS)) {
-            excluded.add(plugin.getHost().toLowerCase(Locale.ENGLISH));
-        }
-        final List<LazyHostPlugin> ret = new ArrayList<LazyHostPlugin>();
-        for (final LazyHostPlugin plugin : HostPluginController.getInstance().list()) {
-            if (plugin.isFallbackPlugin() || StringUtils.isEmpty(plugin.getHost())) {
-                continue;
-            }
-            if (plugin.hasFeature(LazyPlugin.FEATURE.INTERNAL)) {
-                /* Internal plugins (e.g. the offline plugin) are no real hosters. */
-                continue;
-            }
-            if (!excluded.contains(plugin.getHost().toLowerCase(Locale.ENGLISH))) {
-                ret.add(plugin);
-            }
-        }
+        final LazyHostPluginFilter filter = new LazyHostPluginFilter().setFeaturesNot(FEATURE.INTERNAL, FEATURE.MULTIHOST, FEATURE.CAPTCHA_SOLVER);
+        final List<LazyHostPlugin> ret = HostPluginController.getInstance().list(filter);
         addableHosters = ret;
         return ret;
     }
@@ -1410,7 +1396,9 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         for (final CaptchaWizardEntry entry : domainTable.getEnabledEntries()) {
             requiredTypes.add(entry.getCaptchaType());
         }
-        /* What JDownloader can solve at all (usable or not): automatically (paid solvers, JAntiCaptcha) and manually (the user solves it). */
+        /*
+         * What JDownloader can solve at all (usable or not): automatically (paid solvers, JAntiCaptcha) and manually (the user solves it).
+         */
         final Set<CAPTCHA_TYPE> automaticTypes = new LinkedHashSet<CAPTCHA_TYPE>();
         final Set<CAPTCHA_TYPE> manualTypes = new LinkedHashSet<CAPTCHA_TYPE>();
         for (final SolverService service : ChallengeResponseController.getInstance().getOrderedServices()) {
@@ -1442,9 +1430,9 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
     }
 
     /**
-     * Step 4: Shows the solvers which can solve all captcha types of step 3 (all solvers are taken into account, the
-     * solving method of step 1 is only a preference). Tells the user if manual solving is not possible (only if manual solving is all the
-     * user wants) or if a combination of several solvers is needed.
+     * Step 4: Shows the solvers which can solve all captcha types of step 3 (all solvers are taken into account, the solving method of step
+     * 1 is only a preference). Tells the user if manual solving is not possible (only if manual solving is all the user wants) or if a
+     * combination of several solvers is needed.
      */
     private void onSolverStepEntered() {
         /*
@@ -1601,7 +1589,10 @@ public class CaptchaWizardDialog extends AbstractDialog<Integer> {
         if (!offer) {
             disableManualCheckBox.setSelected(false);
         }
-        /* Never ticked by the wizard: It changes the behavior deeply, so the user has to decide. A choice of the user is kept when coming back to this step. */
+        /*
+         * Never ticked by the wizard: It changes the behavior deeply, so the user has to decide. A choice of the user is kept when coming
+         * back to this step.
+         */
         disableManualCheckBox.setVisible(offer);
         disableManualInfoLabel.setVisible(offer);
     }

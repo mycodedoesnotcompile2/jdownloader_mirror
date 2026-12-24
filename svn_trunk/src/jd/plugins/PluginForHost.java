@@ -458,8 +458,11 @@ public abstract class PluginForHost extends Plugin {
         return ai;
     }
 
-    public void setLazyP(LazyHostPlugin lazyP) {
+    public void setLazyP(final LazyHostPlugin lazyP) {
         this.lazyP = lazyP;
+        if (lazyP != null) {
+            lazyP.setFeatures(getFeatures());
+        }
     }
 
     @Deprecated
@@ -515,7 +518,7 @@ public abstract class PluginForHost extends Plugin {
         dl = null;
         /* defaultPlugins do not have any working logger */
         /* workaround for all the lazy init issues */
-        this.lazyP = (LazyHostPlugin) wrapper.getLazy();
+        setLazyP((LazyHostPlugin) wrapper.getLazy());
     }
 
     public DownloadInterface getDownloadInterface() {
@@ -3200,7 +3203,7 @@ public abstract class PluginForHost extends Plugin {
         } else if (!StringUtils.equals(link.getHost(), getHost())) {
             return false;
         }
-        final FEATURE[] features = getFeatures();
+        final Set<FEATURE> features = getLazyP().getFeatures();
         if (features != null) {
             for (FEATURE feature : features) {
                 switch (feature) {
@@ -3690,9 +3693,13 @@ public abstract class PluginForHost extends Plugin {
     /** Checks connection for "downloadable file content" and throws exception if there is no file content. */
     protected void handleConnectionErrors(final Browser br, final URLConnectionAdapter con) throws PluginException, IOException {
         if (!this.looksLikeDownloadableContent(con)) {
-            br.followConnection(true);
-            throwConnectionExceptions(br, con);
-            throwFinalConnectionException(br, con);
+            final Browser requestBrowser = con.getRequest().getBrowser();
+            if (br != requestBrowser) {
+                logger.severe("FIXME: different browser argument than requesting browser!");
+            }
+            requestBrowser.followConnection(true);
+            throwConnectionExceptions(requestBrowser, con);
+            throwFinalConnectionException(requestBrowser, con);
         }
     }
 

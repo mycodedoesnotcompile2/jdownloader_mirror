@@ -194,7 +194,7 @@ public abstract class PluginForDecrypt extends Plugin {
     @Deprecated
     public PluginForDecrypt(PluginWrapper wrapper) {
         super(wrapper);
-        this.lazyC = (LazyCrawlerPlugin) wrapper.getLazy();
+        setLazyC((LazyCrawlerPlugin) wrapper.getLazy());
     }
 
     @Override
@@ -811,8 +811,11 @@ public abstract class PluginForDecrypt extends Plugin {
      * @param lazyC
      *            the lazyC to set
      */
-    public void setLazyC(LazyCrawlerPlugin lazyC) {
+    public void setLazyC(final LazyCrawlerPlugin lazyC) {
         this.lazyC = lazyC;
+        if (lazyC != null) {
+            lazyC.setFeatures(getFeatures());
+        }
     }
 
     /**

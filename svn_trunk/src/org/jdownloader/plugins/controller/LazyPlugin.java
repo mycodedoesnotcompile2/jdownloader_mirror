@@ -3,7 +3,11 @@ package org.jdownloader.plugins.controller;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.nio.charset.Charset;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -14,6 +18,7 @@ import org.appwork.storage.config.annotations.LabelInterface;
 import org.appwork.storage.config.annotations.TooltipInterface;
 import org.appwork.utils.Application;
 import org.appwork.utils.StringUtils;
+import org.appwork.utils.WeakObjectCache;
 import org.jdownloader.DomainInfo;
 import org.jdownloader.plugins.controller.PluginClassLoader.PluginClassLoaderChild;
 import org.jdownloader.translate._JDT;
@@ -347,20 +352,72 @@ public abstract class LazyPlugin<T extends Plugin> implements MinTimeWeakReferen
 
         public static final long CACHEVERSION = Math.abs(StringUtils.join(values(), "<->").hashCode()) + Math.abs(StringUtils.join(values(), ":").hashCode()) + Math.abs(StringUtils.join(values(), "<=>").hashCode());
 
-        public boolean isSet(FEATURE[] features) {
-            if (features == null) {
-                return false;
-            }
-            for (final FEATURE feature : features) {
-                if (this.equals(feature)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
         public static FEATURE[] toFEATURE(FEATURE... feature) {
             return feature;
+        }
+
+        private static final WeakObjectCache<EnumSet<FEATURE>> CACHE = new WeakObjectCache<EnumSet<FEATURE>>(8) {
+            @Override
+            protected int hashCodeObject(EnumSet<FEATURE> a) {
+                return a.hashCode();
+            }
+
+            @Override
+            protected boolean equalsObject(EnumSet<FEATURE> a, EnumSet<FEATURE> b) {
+                return a.equals(b);
+            }
+        };
+
+        public static EnumSet<FEATURE> of(FEATURE... enumValue) {
+            if (enumValue == null) {
+                return null;
+            }
+            synchronized (CACHE) {
+                switch (enumValue.length) {
+                case 0:
+                    return CACHE.getOrPut(EnumSet.noneOf(FEATURE.class));
+                case 1:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0]));
+                case 2:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0], enumValue[1]));
+                case 3:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0], enumValue[1], enumValue[2]));
+                case 4:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0], enumValue[1], enumValue[2], enumValue[3]));
+                case 5:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0], enumValue[1], enumValue[2], enumValue[3], enumValue[4]));
+                case 6:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0], enumValue[1], enumValue[2], enumValue[3], enumValue[4], enumValue[5]));
+                default:
+                    return of(Arrays.asList(enumValue));
+                }
+            }
+        }
+
+        public static EnumSet<FEATURE> of(List<FEATURE> enumValues) {
+            if (enumValues == null) {
+                return null;
+            }
+            synchronized (CACHE) {
+                switch (enumValues.size()) {
+                case 0:
+                    return CACHE.getOrPut(EnumSet.noneOf(FEATURE.class));
+                case 1:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0)));
+                case 2:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0), enumValues.get(1)));
+                case 3:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0), enumValues.get(1), enumValues.get(2)));
+                case 4:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0), enumValues.get(1), enumValues.get(2), enumValues.get(3)));
+                case 5:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0), enumValues.get(1), enumValues.get(2), enumValues.get(3), enumValues.get(4)));
+                case 6:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0), enumValues.get(1), enumValues.get(2), enumValues.get(3), enumValues.get(4), enumValues.get(5)));
+                default:
+                    return CACHE.getOrPut(EnumSet.copyOf(enumValues));
+                }
+            }
         }
 
         /**
@@ -376,11 +433,11 @@ public abstract class LazyPlugin<T extends Plugin> implements MinTimeWeakReferen
      * @param features
      * @return
      */
-    public boolean hasFeature(final FEATURE... features) {
-        final FEATURE[] thisPluginFeatures = getFeatures();
-        if (features != null && features.length > 0 && thisPluginFeatures != null && thisPluginFeatures.length > 0) {
-            for (final FEATURE feature : features) {
-                if (feature.isSet(thisPluginFeatures)) {
+    public boolean hasFeature(final FEATURE... searchForFeatures) {
+        final Set<FEATURE> hasFeatures = getFeatures();
+        if (searchForFeatures != null && searchForFeatures.length > 0 && hasFeatures != null && hasFeatures.size() > 0) {
+            for (final FEATURE searchForFeature : searchForFeatures) {
+                if (hasFeatures.contains(searchForFeature)) {
                     return true;
                 }
             }
@@ -388,17 +445,25 @@ public abstract class LazyPlugin<T extends Plugin> implements MinTimeWeakReferen
         return false;
     }
 
-    public FEATURE[] getFeatures() {
+    public Set<FEATURE> getFeatures() {
         return features;
     }
 
     public abstract DomainInfo getDomainInfo();
 
-    protected void setFeatures(LazyPlugin.FEATURE[] features) {
+    public void setFeatures(FEATURE[] features) {
         if (features == null || features.length == 0) {
-            this.features = null;
+            this.features = EMPTY_FEATURES;
         } else {
-            this.features = features;
+            this.features = FEATURE.of(Arrays.asList(features));
+        }
+    }
+
+    public void setFeatures(List<FEATURE> features) {
+        if (features == null || features.size() == 0) {
+            this.features = EMPTY_FEATURES;
+        } else {
+            this.features = FEATURE.of(features);
         }
     }
 
@@ -411,7 +476,8 @@ public abstract class LazyPlugin<T extends Plugin> implements MinTimeWeakReferen
     /* PluginClassLoaderChild used to load this Class */
     private volatile WeakReference<PluginClassLoaderChild> classLoader;
     private volatile MinTimeWeakReference<Matcher>         matcher         = null;
-    private FEATURE[]                                      features        = null;
+    private final static EnumSet<FEATURE>                  EMPTY_FEATURES  = FEATURE.of();
+    private EnumSet<FEATURE>                               features        = EMPTY_FEATURES;
 
     public PluginWrapper getPluginWrapper() {
         return new PluginWrapper(this) {

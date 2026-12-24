@@ -35,7 +35,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 54361 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class ImaglrComCrawler extends PluginForDecrypt {
     public ImaglrComCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -97,13 +97,28 @@ public class ImaglrComCrawler extends PluginForDecrypt {
         final FilePackage fp = FilePackage.getInstance();
         fp.setName(username + " - " + postID);
         fp.setPackageKey("imaglr://post/" + postID);
-        final List<Map<String, Object>> medias = (List<Map<String, Object>>) post.get("media");
-        for (final Map<String, Object> media : medias) {
-            final DownloadLink link = this.createDownloadlink(DirectHTTP.createURLForThisPlugin((String) media.get("media_url")));
-            link.setAvailable(true);
-            link.setContentUrl(contenturl);
-            link._setFilePackage(fp);
-            ret.add(link);
+        {
+            final List<Map<String, Object>> medias = (List<Map<String, Object>>) post.get("media");
+            for (final Map<String, Object> media : medias) {
+                final DownloadLink link = this.createDownloadlink(DirectHTTP.createURLForThisPlugin((String) media.get("media_url")));
+                link.setAvailable(true);
+                link.setContentUrl(contenturl);
+                link.setProperty(DirectHTTP.PROPERTY_CUSTOM_HOST, getHost());
+                link._setFilePackage(fp);
+                ret.add(link);
+            }
+        }
+        final Map<String, Object> repost_from = (Map<String, Object>) post.get("reposted_from");
+        if (repost_from != null && repost_from.get("media") != null) {
+            final List<Map<String, Object>> medias = (List<Map<String, Object>>) repost_from.get("media");
+            for (final Map<String, Object> media : medias) {
+                final DownloadLink link = this.createDownloadlink(DirectHTTP.createURLForThisPlugin((String) media.get("media_url")));
+                link.setAvailable(true);
+                link.setContentUrl(contenturl);
+                link.setProperty(DirectHTTP.PROPERTY_CUSTOM_HOST, getHost());
+                link._setFilePackage(fp);
+                ret.add(link);
+            }
         }
         return ret;
     }

@@ -771,19 +771,7 @@ public abstract class Plugin implements ActionListener {
     }
 
     public boolean hasFeature(final LazyPlugin.FEATURE feature) {
-        if (feature == null) {
-            return false;
-        }
-        final LazyPlugin.FEATURE[] features = getFeatures();
-        if (features == null) {
-            return false;
-        }
-        for (int i = 0; i < features.length; i++) {
-            if (features[i] == feature) {
-                return true;
-            }
-        }
-        return false;
+        return feature != null && getLazy().getFeatures().contains(feature);
     }
 
     /**

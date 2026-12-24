@@ -1,10 +1,13 @@
 package jd.plugins;
 
+import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 
 import javax.swing.Icon;
 
+import org.appwork.utils.WeakObjectCache;
 import org.jdownloader.DomainInfo;
 import org.jdownloader.captcha.v2.Challenge;
 import org.jdownloader.captcha.v2.challenge.altcha.AltchaChallenge;
@@ -19,7 +22,7 @@ import org.jdownloader.gui.IconKey;
 import org.jdownloader.images.NewTheme;
 
 public class CaptchaType {
-    public enum CAPTCHA_TYPE {
+    public static enum CAPTCHA_TYPE {
         ALTCHA {
             @Override
             public boolean canHandle(Challenge<?> c) {
@@ -715,6 +718,70 @@ public class CaptchaType {
                 }
             }
             return ret;
+        }
+
+        private static final WeakObjectCache<EnumSet<CAPTCHA_TYPE>> CACHE = new WeakObjectCache<EnumSet<CAPTCHA_TYPE>>(8) {
+            @Override
+            protected int hashCodeObject(EnumSet<CAPTCHA_TYPE> a) {
+                return a.hashCode();
+            }
+
+            @Override
+            protected boolean equalsObject(EnumSet<CAPTCHA_TYPE> a, EnumSet<CAPTCHA_TYPE> b) {
+                return a.equals(b);
+            }
+        };
+
+        public static EnumSet<CAPTCHA_TYPE> of(CAPTCHA_TYPE... enumValue) {
+            if (enumValue == null) {
+                return null;
+            }
+            synchronized (CACHE) {
+                switch (enumValue.length) {
+                case 0:
+                    return CACHE.getOrPut(EnumSet.noneOf(CAPTCHA_TYPE.class));
+                case 1:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0]));
+                case 2:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0], enumValue[1]));
+                case 3:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0], enumValue[1], enumValue[2]));
+                case 4:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0], enumValue[1], enumValue[2], enumValue[3]));
+                case 5:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0], enumValue[1], enumValue[2], enumValue[3], enumValue[4]));
+                case 6:
+                    return CACHE.getOrPut(EnumSet.of(enumValue[0], enumValue[1], enumValue[2], enumValue[3], enumValue[4], enumValue[5]));
+                default:
+                    return of(Arrays.asList(enumValue));
+                }
+            }
+        }
+
+        public static EnumSet<CAPTCHA_TYPE> of(List<CAPTCHA_TYPE> enumValues) {
+            if (enumValues == null) {
+                return null;
+            }
+            synchronized (CACHE) {
+                switch (enumValues.size()) {
+                case 0:
+                    return CACHE.getOrPut(EnumSet.noneOf(CAPTCHA_TYPE.class));
+                case 1:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0)));
+                case 2:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0), enumValues.get(1)));
+                case 3:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0), enumValues.get(1), enumValues.get(2)));
+                case 4:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0), enumValues.get(1), enumValues.get(2), enumValues.get(3)));
+                case 5:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0), enumValues.get(1), enumValues.get(2), enumValues.get(3), enumValues.get(4)));
+                case 6:
+                    return CACHE.getOrPut(EnumSet.of(enumValues.get(0), enumValues.get(1), enumValues.get(2), enumValues.get(3), enumValues.get(4), enumValues.get(5)));
+                default:
+                    return CACHE.getOrPut(EnumSet.copyOf(enumValues));
+                }
+            }
         }
     }
 

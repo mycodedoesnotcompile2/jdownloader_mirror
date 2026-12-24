@@ -1,12 +1,12 @@
 package org.jdownloader.plugins.controller.crawler;
 
-import jd.plugins.PluginForDecrypt;
-
 import org.jdownloader.DomainInfo;
 import org.jdownloader.plugins.controller.LazyPlugin;
 import org.jdownloader.plugins.controller.LazyPluginClass;
 import org.jdownloader.plugins.controller.PluginClassLoader.PluginClassLoaderChild;
 import org.jdownloader.plugins.controller.UpdateRequiredClassNotFoundException;
+
+import jd.plugins.PluginForDecrypt;
 
 public class LazyCrawlerPlugin extends LazyPlugin<PluginForDecrypt> {
     public LazyCrawlerPlugin(LazyPluginClass lazyPluginClass, String pattern, String displayName, Class<PluginForDecrypt> pluginClass, PluginClassLoaderChild classLoaderChild) {
@@ -35,11 +35,6 @@ public class LazyCrawlerPlugin extends LazyPlugin<PluginForDecrypt> {
 
     public String getHost() {
         return getDisplayName();
-    }
-
-    @Override
-    protected void setFeatures(LazyPlugin.FEATURE[] features) {
-        super.setFeatures(features);
     }
 
     @Override

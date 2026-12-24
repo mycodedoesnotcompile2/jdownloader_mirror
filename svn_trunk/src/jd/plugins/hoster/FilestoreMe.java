@@ -18,6 +18,10 @@ package jd.plugins.hoster;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.appwork.utils.StringUtils;
+import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
+import org.jdownloader.plugins.components.XFileSharingProBasic;
+
 import jd.PluginWrapper;
 import jd.http.Browser;
 import jd.http.URLConnectionAdapter;
@@ -26,11 +30,7 @@ import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
 
-import org.appwork.utils.StringUtils;
-import org.jdownloader.controlling.filter.CompiledFiletypeFilter;
-import org.jdownloader.plugins.components.XFileSharingProBasic;
-
-@HostPlugin(revision = "$Revision: 50523 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 10, names = {}, urls = {})
 public class FilestoreMe extends XFileSharingProBasic {
     public FilestoreMe(final PluginWrapper wrapper) {
         super(wrapper);
@@ -114,8 +114,8 @@ public class FilestoreMe extends XFileSharingProBasic {
         String dllink = super.getDllink(link, account, br, src);
         /**
          * 2023-07-25: Small workaround: They can sometimes provide embedded PDF URLs. Those are direct-URLs and work just fine but using
-         * them will result in corrupt filenames. </br> Doing what we do here results in the upper handling using the
-         * "official download button" instead.
+         * them will result in corrupt filenames. </br>
+         * Doing what we do here results in the upper handling using the "official download button" instead.
          */
         if (dllink != null && !StringUtils.containsIgnoreCase(dllink, "embedded=true")) {
             return dllink;

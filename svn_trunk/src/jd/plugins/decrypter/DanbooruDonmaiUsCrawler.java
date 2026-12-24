@@ -41,7 +41,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-@DecrypterPlugin(revision = "$Revision: 54393 $", interfaceVersion = 3, names = { "danbooru.donmai.us" }, urls = { "https?://(?:www\\.)?danbooru\\.donmai\\.us/posts\\?(?:page=\\d+\\&)?tags=[^<>\"\\&=\\?/]+" })
+@DecrypterPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = { "danbooru.donmai.us" }, urls = { "https?://(?:www\\.)?danbooru\\.donmai\\.us/posts\\?(?:page=\\d+\\&)?tags=[^<>\"\\&=\\?/]+" })
 public class DanbooruDonmaiUsCrawler extends PluginForDecrypt {
     public DanbooruDonmaiUsCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -64,7 +64,7 @@ public class DanbooruDonmaiUsCrawler extends PluginForDecrypt {
         final ArrayList<DownloadLink> ret = new ArrayList<DownloadLink>();
         final UrlQuery addedUrlParams = UrlQuery.parse(param.getCryptedUrl());
         final String paramTags = addedUrlParams.get("tags");
-        final long accountQueryLimit = account.getLongProperty(jd.plugins.hoster.DanbooruDonmaiUs.PROPERTY_ACCOUNT_QUERY_LIMIT, 3);
+        final long accountQueryLimit = account == null ? 2 : account.getLongProperty(jd.plugins.hoster.DanbooruDonmaiUs.PROPERTY_ACCOUNT_QUERY_LIMIT, 3);
         if (paramTags == null) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
@@ -78,9 +78,12 @@ public class DanbooruDonmaiUsCrawler extends PluginForDecrypt {
         fp.setName(paramTagsDecoded.trim());
         final int maxItemsPerPage = 200;
         final UrlQuery query = new UrlQuery();
-        /* Search tags are a plain query parameter: https://danbooru.donmai.us/wiki_pages/api%3Aposts (Index), limit/page: https://danbooru.donmai.us/wiki_pages/help:api */
-        query.add("tags", paramTagsDecoded);
-        query.add("limit", Integer.toString(maxItemsPerPage));
+        /*
+         * Search tags are a plain query parameter: https://danbooru.donmai.us/wiki_pages/api%3Aposts (Index), limit/page:
+         * https://danbooru.donmai.us/wiki_pages/help:api
+         */
+        query.appendEncoded("tags", paramTagsDecoded);
+        query.appendEncoded("limit", Integer.toString(maxItemsPerPage));
         int page = 1;
         do {
             logger.info("Crawling page: " + page);

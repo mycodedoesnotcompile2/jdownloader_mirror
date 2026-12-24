@@ -46,7 +46,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.components.PluginJSonUtils;
 
-@DecrypterPlugin(revision = "$Revision: 53605 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class BiqleRuCrawler extends PluginForDecrypt {
     public BiqleRuCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -92,7 +92,7 @@ public class BiqleRuCrawler extends PluginForDecrypt {
     }
 
     private boolean isNoodleMagazin(final String host) {
-        return "mat6tube.com".equals(host) || "noodlemagazine.com".equals(host) || "exporntoons.net".equals(host);
+        return "mat6tube.com".equals(host) || "noodlemagazine.com".equals(host) || "exporntoons.net".equals(host) || "ukdevilz.com".equals(getHost());
     }
 
     private final String decryptedhost = "biqledecrypted://";

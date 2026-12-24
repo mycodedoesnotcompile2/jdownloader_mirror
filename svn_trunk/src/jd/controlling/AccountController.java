@@ -712,7 +712,7 @@ public class AccountController implements AccountControllerListener, AccountProp
             Set<String> hostPreFilter = null;
             if (filter != null) {
                 hostPreFilter = new HashSet<String>();
-                final List<String> hosts = filter.getHosts();
+                final Collection<String> hosts = filter.getHosts();
                 if (hosts != null) {
                     for (String host : hosts) {
                         hostPreFilter.add(StringUtils.toLowerCaseOrNull(host));

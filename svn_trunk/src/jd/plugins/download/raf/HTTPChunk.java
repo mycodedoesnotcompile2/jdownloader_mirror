@@ -182,6 +182,8 @@ public class HTTPChunk extends Thread {
                 request.getHeaders().remove(HTTPConstants.HEADER_REQUEST_RANGE);
                 if (requestedRange != null) {
                     request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, requestedRange, false));
+                } else {
+                    request.getHeaders().put(new HTTPHeader(HTTPConstants.HEADER_REQUEST_RANGE, null, false));
                 }
                 try {
                     downloadable.waitForNextConnectionAllowed();

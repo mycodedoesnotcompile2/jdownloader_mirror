@@ -24,6 +24,7 @@ import org.jdownloader.downloader.hls.HLSContent;
 import org.jdownloader.downloader.hls.HLSDownloader;
 import org.jdownloader.plugins.components.hls.HlsContainer;
 import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
 import jd.PluginWrapper;
@@ -40,7 +41,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54336 $", interfaceVersion = 2, names = { "pbs.org" }, urls = { "https?://video\\.pbs\\.org/video/\\d+|https?://(?:www\\.)?pbs\\.org/.+|https?://player\\.pbs\\.org/[a-z]+/\\d+" })
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 2, names = { "pbs.org" }, urls = { "https?://video\\.pbs\\.org/video/\\d+|https?://(?:www\\.)?pbs\\.org/.+|https?://player\\.pbs\\.org/[a-z]+/\\d+" })
 public class PbsOrg extends PluginForHost {
     @SuppressWarnings("deprecation")
     public PbsOrg(PluginWrapper wrapper) {
@@ -287,7 +288,7 @@ public class PbsOrg extends PluginForHost {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
             final HlsContainer bestContainer = (HlsContainer) best;
-            final List<HLSContent> hlsContents = HLSContent.load(brc.cloneBrowser(), bestContainer, bestContainer.getMedia().toArray(new MEDIA[0]));
+            final List<HLSContent> hlsContents = HLSContent.load(brc.cloneBrowser(), bestContainer, bestContainer.getMedia(TYPE.AUDIO).toArray(new MEDIA[0]));
             dl = new HLSDownloader(link, brc, hlsContents);
             dl.startDownload();
         } else {

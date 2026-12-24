@@ -2,33 +2,37 @@ package jd.controlling;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+import org.appwork.utils.StringUtils;
+import org.jdownloader.plugins.controller.LazyPlugin.FEATURE;
 
 import jd.plugins.Account;
 import jd.plugins.Account.AccountType;
 import jd.plugins.AccountInfo;
 import jd.plugins.PluginForHost;
 
-import org.appwork.utils.StringUtils;
-import org.jdownloader.plugins.controller.LazyPlugin.FEATURE;
-
 /**
  * Filter class to query accounts with specific criteria
  */
 public class AccountFilter {
-    private List<String>      hosts               = null;
-    private Boolean           enabled             = null;
-    private Boolean           valid               = null;
-    private List<AccountType> accountTypes        = null;
-    private Boolean           expired             = null;
-    private Boolean           temporarilyDisabled = null;
-    private Boolean           multiHostAccount    = null;
-    private Long              minimumTrafficLeft  = null;
-    private Double            minimumBalance      = null;
-    private List<FEATURE>     features            = null;
-    private Integer           maxResultsNum       = null; // Default: unlimited results
-    private String            username            = null;
-    private String            multiHostSupport    = null;
+    private Set<String>          hosts               = null;
+    private Boolean              enabled             = null;
+    private Boolean              valid               = null;
+    private EnumSet<AccountType> accountTypes        = null;
+    private Boolean              expired             = null;
+    private Boolean              temporarilyDisabled = null;
+    private Boolean              multiHostAccount    = null;
+    private Long                 minimumTrafficLeft  = null;
+    private Double               minimumBalance      = null;
+    private EnumSet<FEATURE>     features            = null;
+    private Integer              maxResultsNum       = null; // Default: unlimited results
+    private String               username            = null;
+    private String               multiHostSupport    = null;
 
     /**
      * Creates a new account filter with no criteria (matches all accounts)
@@ -81,7 +85,6 @@ public class AccountFilter {
             public boolean isLocked() {
                 return true;
             }
-
         };
     }
 
@@ -131,14 +134,14 @@ public class AccountFilter {
     public AccountFilter setAccountTypes(AccountType... accountTypes) {
         checkLockedStatus();
         if (accountTypes != null && accountTypes.length > 0) {
-            this.accountTypes = Arrays.asList(accountTypes);
+            this.accountTypes = EnumSet.copyOf(Arrays.asList(accountTypes));
         } else {
             this.accountTypes = null;
         }
         return this;
     }
 
-    public List<AccountType> getAccountTypes() {
+    public EnumSet<AccountType> getAccountTypes() {
         return accountTypes;
     }
 
@@ -223,7 +226,7 @@ public class AccountFilter {
     public AccountFilter setFeature(FEATURE... features) {
         checkLockedStatus();
         if (features != null && features.length > 0) {
-            this.features = Arrays.asList(features);
+            this.features = FEATURE.of(features);
         } else {
             this.features = null;
         }
@@ -240,7 +243,10 @@ public class AccountFilter {
     public AccountFilter setHosts(String... hosts) {
         checkLockedStatus();
         if (hosts != null && hosts.length > 0) {
-            this.hosts = Arrays.asList(hosts);
+            this.hosts = new HashSet<String>(hosts.length);
+            for (final String host : hosts) {
+                this.hosts.add(host.toLowerCase(Locale.ROOT));
+            }
         } else {
             this.hosts = null;
         }
@@ -269,7 +275,7 @@ public class AccountFilter {
      *
      * @return the list of hosts
      */
-    public List<String> getHosts() {
+    public Set<String> getHosts() {
         return hosts;
     }
 
@@ -288,53 +294,43 @@ public class AccountFilter {
         return username;
     }
 
+    public EnumSet<FEATURE> getFeatures() {
+        return features;
+    }
+
     protected boolean matchesAccountType(Account account) {
-        final List<AccountType> accountTypes = this.accountTypes;
+        final Set<AccountType> accountTypes = getAccountTypes();
         if (accountTypes != null && !accountTypes.isEmpty()) {
             final AccountType accountType = account.getType();
             if (accountType == null) {
                 return false;
             }
-            for (AccountType type : accountTypes) {
-                if (type != null && type.equals(accountType)) {
-                    return true;
-                }
-            }
-            return false;
+            return accountTypes.contains(accountType);
         }
         return true;
     }
 
     protected boolean matchesFeatures(Account account) {
         // Check required features
-        final List<FEATURE> features = this.features;
+        final Set<FEATURE> features = getFeatures();
         if (features != null && !features.isEmpty()) {
             final PluginForHost plugin = account.getPlugin();
             if (plugin == null) {
                 return false;
             }
-            for (FEATURE feature : features) {
-                if (!plugin.hasFeature(feature)) {
-                    return false;
-                }
-            }
+            return plugin.getLazy().getFeatures().containsAll(features);
         }
         return true;
     }
 
     protected boolean matchesHost(Account account) {
-        final List<String> hosts = getHosts();
+        final Set<String> hosts = getHosts();
         if (hosts != null && !hosts.isEmpty()) {
             final String accountHost = account.getHosterByPlugin();
             if (accountHost == null) {
                 return false;
             }
-            for (String host : hosts) {
-                if (host != null && host.equalsIgnoreCase(accountHost)) {
-                    return true;
-                }
-            }
-            return false;
+            return hosts.contains(accountHost.toLowerCase(Locale.ROOT));
         }
         return true;
     }
@@ -357,7 +353,7 @@ public class AccountFilter {
             if (!account.isMultiHost()) {
                 return false;
             }
-            AccountInfo ai = account.getAccountInfo();
+            final AccountInfo ai = account.getAccountInfo();
             if (ai == null || ai.getMultihostSupportedHost(multiHostSupport) == null) {
                 return false;
             }

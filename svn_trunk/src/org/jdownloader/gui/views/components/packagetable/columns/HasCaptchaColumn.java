@@ -21,6 +21,7 @@ import org.jdownloader.gui.views.downloads.columns.FileColumn;
 import org.jdownloader.images.NewTheme;
 
 import jd.controlling.AccountController;
+import jd.controlling.AccountFilter;
 import jd.controlling.linkcrawler.CrawledLink;
 import jd.controlling.packagecontroller.AbstractNode;
 import jd.plugins.Account;
@@ -113,10 +114,11 @@ public class HasCaptchaColumn extends ExtIconColumn<AbstractNode> {
         if (plg != null) {
             hasCaptcha = Boolean.TRUE.equals(plg.expectCaptcha(dlink, null));
             if (hasCaptcha) {
-                final List<Account> accs = AccountController.getInstance().getMultiHostAccounts(plg.getHost());
+                final AccountFilter filter = new AccountFilter().setMultiHostAccount(Boolean.TRUE).setValid(Boolean.TRUE).setTemporarilyDisabled(Boolean.FALSE).setEnabled(Boolean.TRUE).setMultiHostSupported(plg.getHost());
+                final List<Account> accs = AccountController.getInstance().listAccounts(filter);
                 if (accs != null) {
                     for (final Account acc : accs) {
-                        if (acc.getPlugin() != null && acc.isValid() && !acc.isTempDisabled() && acc.isEnabled()) {
+                        if (acc.getPlugin() != null) {
                             hasCaptcha = Boolean.TRUE.equals(acc.getPlugin().expectCaptcha(dlink, acc));
                         }
                         if (!hasCaptcha) {
@@ -126,10 +128,11 @@ public class HasCaptchaColumn extends ExtIconColumn<AbstractNode> {
                 }
             }
             if (hasCaptcha) {
-                final ArrayList<Account> accs = AccountController.getInstance().list(plg.getHost());
+                final AccountFilter filter = new AccountFilter().setValid(Boolean.TRUE).setTemporarilyDisabled(Boolean.FALSE).setEnabled(Boolean.TRUE).setHosts(plg.getHost());
+                final ArrayList<Account> accs = AccountController.getInstance().listAccounts(filter);
                 if (accs != null) {
                     for (final Account acc : accs) {
-                        if (acc.getPlugin() != null && acc.isValid() && !acc.isTempDisabled() && acc.isEnabled()) {
+                        if (acc.getPlugin() != null) {
                             hasCaptcha = Boolean.TRUE.equals(acc.getPlugin().expectCaptcha(dlink, acc));
                         }
                         if (!hasCaptcha) {
@@ -144,8 +147,8 @@ public class HasCaptchaColumn extends ExtIconColumn<AbstractNode> {
 
     /**
      * Returns the captcha types which can be expected for the link: The ones of the plugin without account. As long as there are some, they
-     * are replaced by the ones of every usable multihost account and then by the ones of every usable account of the host (the last
-     * account wins, an account without captcha ends the search). Source of every step is the auto cache, see
+     * are replaced by the ones of every usable multihost account and then by the ones of every usable account of the host (the last account
+     * wins, an account without captcha ends the search). Source of every step is the auto cache, see
      * {@link PluginForHost#expectCaptchaTypes(DownloadLink, Account)}. Also used by {@link ExpectedCaptchaTypeColumn}.<br>
      * TODO: Check which account is really used for the download instead of letting the last usable account win.
      *
@@ -158,10 +161,11 @@ public class HasCaptchaColumn extends ExtIconColumn<AbstractNode> {
         }
         Set<CAPTCHA_TYPE> types = plg.expectCaptchaTypes(dlink, null);
         if (!types.isEmpty()) {
-            final List<Account> multiHostAccounts = AccountController.getInstance().getMultiHostAccounts(plg.getHost());
+            final AccountFilter filter = new AccountFilter().setMultiHostAccount(Boolean.TRUE).setValid(Boolean.TRUE).setTemporarilyDisabled(Boolean.FALSE).setEnabled(Boolean.TRUE).setMultiHostSupported(plg.getHost());
+            final List<Account> multiHostAccounts = AccountController.getInstance().listAccounts(filter);
             if (multiHostAccounts != null) {
                 accountLoop: for (final Account acc : multiHostAccounts) {
-                    if (acc.getPlugin() != null && acc.isValid() && !acc.isTempDisabled() && acc.isEnabled()) {
+                    if (acc.getPlugin() != null) {
                         types = acc.getPlugin().expectCaptchaTypes(dlink, acc);
                     }
                     if (types.isEmpty()) {
@@ -171,10 +175,11 @@ public class HasCaptchaColumn extends ExtIconColumn<AbstractNode> {
             }
         }
         if (!types.isEmpty()) {
-            final ArrayList<Account> hostAccounts = AccountController.getInstance().list(plg.getHost());
+            final AccountFilter filter = new AccountFilter().setValid(Boolean.TRUE).setTemporarilyDisabled(Boolean.FALSE).setEnabled(Boolean.TRUE).setHosts(plg.getHost());
+            final ArrayList<Account> hostAccounts = AccountController.getInstance().listAccounts(filter);
             if (hostAccounts != null) {
                 accountLoop: for (final Account acc : hostAccounts) {
-                    if (acc.getPlugin() != null && acc.isValid() && !acc.isTempDisabled() && acc.isEnabled()) {
+                    if (acc.getPlugin() != null) {
                         types = acc.getPlugin().expectCaptchaTypes(dlink, acc);
                     }
                     if (types.isEmpty()) {

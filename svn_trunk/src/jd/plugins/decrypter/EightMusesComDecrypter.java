@@ -39,7 +39,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.PluginForHost;
 import jd.utils.JDUtilities;
 
-@DecrypterPlugin(revision = "$Revision: 54120 $", interfaceVersion = 3, names = { "8muses.com" }, urls = { "https?://(?:www\\.|comics\\.)?8muses\\.com/((?:comix/|comics/)?(?:index/category/[a-z0-9\\-_]+|album(?:/[a-z0-9\\-_]+){1,6})|forum/[a-z0-9\\-]+/\\d+/[a-z0-9\\-]+/(page-\\d+)?)" })
+@DecrypterPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = { "8muses.com" }, urls = { "https?://(?:www\\.|comics\\.)?8muses\\.com/((?:comix/|comics/|porn/)?(?:index/category/[a-z0-9\\-_]+|album(?:/[a-z0-9\\-_]+){1,6})|forum/[a-z0-9\\-]+/\\d+/[a-z0-9\\-]+/(page-\\d+)?)" })
 public class EightMusesComDecrypter extends PluginForDecrypt {
     public EightMusesComDecrypter(PluginWrapper wrapper) {
         super(wrapper);
@@ -160,7 +160,7 @@ public class EightMusesComDecrypter extends PluginForDecrypt {
         } else {
             /* Obtain packagename from URL. */
             /* /album/<category>/<author>/<title> */
-            final Regex album = new Regex(param.getCryptedUrl(), "(?i)https?://[^/]+/comics/album/(.+)");
+            final Regex album = new Regex(param.getCryptedUrl(), "(?i)https?://[^/]+/(?:comics|comix|porn)/album/(.+)");
             if (album.matches()) {
                 fpName = album.getMatch(0).replace("/", "-");
             } else {
@@ -190,6 +190,7 @@ public class EightMusesComDecrypter extends PluginForDecrypt {
                 for (final String singleLink : links) {
                     final DownloadLink dl = createDownloadlink(Request.getLocation(singleLink, br.getRequest()));
                     dl.setMimeHint(CompiledFiletypeFilter.ImageExtensions.JPG);
+                    dl.setName(fpName + "_" + dl.getName() + ".jpg");
                     dl.setAvailable(true);
                     fp.add(dl);
                     decryptedLinks.add(dl);

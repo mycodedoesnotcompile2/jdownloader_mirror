@@ -22,6 +22,11 @@ import java.util.Map;
 
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
+import org.jdownloader.downloader.hls.HLSContent;
+import org.jdownloader.downloader.hls.HLSDownloader;
+import org.jdownloader.plugins.components.hls.HlsContainer;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
 import org.jdownloader.plugins.controller.LazyPlugin;
 
 import jd.PluginWrapper;
@@ -37,7 +42,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54289 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class FirestreamTo extends PluginForHost {
     public FirestreamTo(final PluginWrapper wrapper) {
         super(wrapper);
@@ -63,7 +68,7 @@ public class FirestreamTo extends PluginForHost {
     private static List<String[]> getPluginDomains() {
         final List<String[]> ret = new ArrayList<String[]>();
         // each entry in List<String[]> will result in one PluginForHost, Plugin.getHost() will return String[0]->main domain
-        ret.add(new String[] { "firestream.to", "frstream.life" });
+        ret.add(new String[] { "firestream.to", "frstream.life", "firefreestream.space" });
         return ret;
     }
 
@@ -171,10 +176,22 @@ public class FirestreamTo extends PluginForHost {
         if (StringUtils.isEmpty(signedVideoUrl)) {
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Failed to resolve video url", 5 * 60 * 1000l);
         }
-        dl = jd.plugins.BrowserAdapter.openDownload(br, link, signedVideoUrl, this.isResumeable(link, null), this.getMaxChunks(link, null));
-        if (!this.looksLikeDownloadableContent(dl.getConnection())) {
-            br.followConnection(true);
-            throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Broken file?");
+        if (StringUtils.endsWithCaseInsensitive(signedVideoUrl, ".m3u8")) {
+            final Browser brc = br.cloneBrowser();
+            final HlsContainer best = HlsContainer.findBestVideoByBandwidth(HlsContainer.getHlsQualities(brc, signedVideoUrl));
+            if (best == null) {
+                throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+            }
+            final List<MEDIA> media = best.getMedia(TYPE.AUDIO);
+            final List<HLSContent> hlsContents = HLSContent.load(brc, best, media.size() == 0 ? null : media.get(0));
+            checkFFmpeg(link, "Download a HLS Stream");
+            dl = new HLSDownloader(link, br, hlsContents);
+        } else {
+            dl = jd.plugins.BrowserAdapter.openDownload(br, link, signedVideoUrl, this.isResumeable(link, null), this.getMaxChunks(link, null));
+            if (!this.looksLikeDownloadableContent(dl.getConnection())) {
+                br.followConnection(true);
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Broken file?");
+            }
         }
         dl.startDownload();
     }

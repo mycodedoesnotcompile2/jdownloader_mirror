@@ -27,7 +27,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 51867 $", interfaceVersion = 3, names = { "pin.it" }, urls = { "https?://(pin\\.it/[a-z0-9]+|api\\.pinterest\\.com/url_shortener/[a-z0-9]+/redirect/)" })
+@DecrypterPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = { "pin.it" }, urls = { "https?://(pin\\.it/[a-z0-9]+|api\\.pinterest\\.com/url_shortener/[a-z0-9]+/redirect/)" })
 public class PinterestComShorturl extends PluginForDecrypt {
     public PinterestComShorturl(PluginWrapper wrapper) {
         super(wrapper);
@@ -46,9 +46,19 @@ public class PinterestComShorturl extends PluginForDecrypt {
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
-        final String finallink = br.getRedirectLocation();
+        String finallink = br.getRedirectLocation();
         if (finallink == null) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+        }
+        if (canHandle(finallink)) {
+            br.getPage(finallink);
+            if (br.getHttpConnection().getResponseCode() == 404) {
+                throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+            }
+            finallink = br.getRedirectLocation();
+            if (finallink == null) {
+                throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+            }
         }
         ret.add(createDownloadlink(finallink));
         return ret;

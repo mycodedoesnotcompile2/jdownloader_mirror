@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.appwork.utils.IO;
@@ -53,7 +54,6 @@ public class LazyHostPluginCache {
         final ArrayList<LazyHostPlugin> ret = new ArrayList<LazyHostPlugin>(4096);
         if (file.exists()) {
             final FEATURE[] featuresList = LazyPlugin.FEATURE.values();
-            final Map<List<FEATURE>, FEATURE[]> featureCache = new HashMap<List<FEATURE>, FEATURE[]>();
             final Map<Object, List<String>> dependenciesCache = new HashMap<Object, List<String>>();
             final ByteArrayOutputStream byteBuffer = readFile(file);
             final CountingInputStream bis = new CountingInputStream(new ByteArrayInputStream(byteBuffer.toByteArray(), 0, byteBuffer.size()));
@@ -125,16 +125,7 @@ public class LazyHostPluginCache {
                                     features.add(feature);
                                 }
                             }
-                            FEATURE[] cached = featureCache.get(features);
-                            if (cached == null && !featureCache.containsKey(features)) {
-                                if (features.size() == 0) {
-                                    cached = null;
-                                } else {
-                                    cached = features.toArray(new FEATURE[0]);
-                                }
-                                featureCache.put(features, cached);
-                            }
-                            lazyHostPlugin.setFeatures(cached);
+                            lazyHostPlugin.setFeatures(features);
                         }
                         ret.add(lazyHostPlugin);
                     }
@@ -163,7 +154,7 @@ public class LazyHostPluginCache {
         }
         FileOutputStream fos = null;
         try {
-            final FEATURE[] featuresList = LazyPlugin.FEATURE.values();
+            final FEATURE[] knownFeaturesList = LazyPlugin.FEATURE.values();
             fos = new FileOutputStream(file);
             final BufferedOutputStream bos = new BufferedOutputStream(fos, 32767);
             final AWFCUtils os = new AWFCUtils(bos);
@@ -206,8 +197,8 @@ public class LazyHostPluginCache {
                     if (plugin.isHasConfig()) {
                         flags |= (1 << 2);
                     }
-                    final LazyPlugin.FEATURE[] features = plugin.getFeatures();
-                    if (features != null && features.length > 0) {
+                    final Set<FEATURE> pluginFeatures = plugin.getFeatures();
+                    if (pluginFeatures != null && pluginFeatures.size() > 0) {
                         flags |= (1 << 3);
                     }
                     if (plugin.isHasConfig() && plugin.getConfigInterface() != null) {
@@ -240,9 +231,9 @@ public class LazyHostPluginCache {
                             os.writeString(siteSupported);
                         }
                     }
-                    if (features != null && features.length > 0) {
-                        for (final LazyPlugin.FEATURE feature : featuresList) {
-                            os.writeBoolean(feature.isSet(features));
+                    if (pluginFeatures != null && pluginFeatures.size() > 0) {
+                        for (final LazyPlugin.FEATURE knownFeature : knownFeaturesList) {
+                            os.writeBoolean(pluginFeatures.contains(knownFeature));
                         }
                     }
                 }

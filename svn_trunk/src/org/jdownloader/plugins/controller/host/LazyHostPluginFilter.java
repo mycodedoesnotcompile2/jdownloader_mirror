@@ -1,7 +1,10 @@
 package org.jdownloader.plugins.controller.host;
 
-import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 import org.jdownloader.plugins.controller.LazyPlugin.FEATURE;
 
@@ -19,9 +22,10 @@ public class LazyHostPluginFilter {
      * not reconfigure it (create a new {@link LazyHostPluginFilter} instead if other criteria are needed).
      */
     public static final LazyHostPluginFilter ALL_CAPTCHA_SOLVERS = new LazyHostPluginFilter().setFeatures(FEATURE.CAPTCHA_SOLVER).lock();
-    protected List<String>                   hosts               = null;
+    protected Set<String>                    hosts               = null;
     protected Boolean                        premium             = null;
-    protected List<FEATURE>                  features            = null;
+    protected EnumSet<FEATURE>               features            = null;
+    protected EnumSet<FEATURE>               featuresNot         = null;
     protected Integer                        maxResultsNum       = null;
 
     /**
@@ -31,12 +35,13 @@ public class LazyHostPluginFilter {
         // Default constructor with no criteria
     }
 
-    protected LazyHostPluginFilter(LazyHostPluginFilter source) {
+    public LazyHostPluginFilter(LazyHostPluginFilter source) {
         if (source != null) {
             this.hosts = source.hosts;
             this.premium = source.premium;
             this.maxResultsNum = source.maxResultsNum;
             this.features = source.features;
+            this.featuresNot = source.featuresNot;
         }
     }
 
@@ -56,7 +61,6 @@ public class LazyHostPluginFilter {
             public boolean isLocked() {
                 return true;
             }
-
         };
     }
 
@@ -103,15 +107,29 @@ public class LazyHostPluginFilter {
     public LazyHostPluginFilter setFeatures(FEATURE... features) {
         checkLockedStatus();
         if (features != null && features.length > 0) {
-            this.features = Arrays.asList(features);
+            this.features = FEATURE.of(features);
         } else {
             this.features = null;
         }
         return this;
     }
 
-    public List<FEATURE> getFeatures() {
+    public LazyHostPluginFilter setFeaturesNot(FEATURE... featuresNot) {
+        checkLockedStatus();
+        if (featuresNot != null && featuresNot.length > 0) {
+            this.featuresNot = FEATURE.of(featuresNot);
+        } else {
+            this.featuresNot = null;
+        }
+        return this;
+    }
+
+    public EnumSet<FEATURE> getFeatures() {
         return features;
+    }
+
+    public EnumSet<FEATURE> getFeaturesNot() {
+        return featuresNot;
     }
 
     /**
@@ -124,7 +142,10 @@ public class LazyHostPluginFilter {
     public LazyHostPluginFilter setHosts(String... hosts) {
         checkLockedStatus();
         if (hosts != null && hosts.length > 0) {
-            this.hosts = Arrays.asList(hosts);
+            this.hosts = new HashSet<String>(hosts.length);
+            for (final String host : hosts) {
+                this.hosts.add(host.toLowerCase(Locale.ROOT));
+            }
         } else {
             this.hosts = null;
         }
@@ -136,7 +157,7 @@ public class LazyHostPluginFilter {
      *
      * @return the list of hosts
      */
-    public List<String> getHosts() {
+    public Set<String> getHosts() {
         return hosts;
     }
 
@@ -158,43 +179,41 @@ public class LazyHostPluginFilter {
     }
 
     protected boolean matchesFeatures(LazyHostPlugin plugin) {
-        final List<FEATURE> features = this.features;
-        if (features != null && !features.isEmpty()) {
-            final FEATURE[] pluginFeatures = plugin.getFeatures();
-            if (pluginFeatures == null || pluginFeatures.length == 0) {
+        final Set<FEATURE> features = this.getFeatures();
+        if (features == null || features.isEmpty()) {
+            return true;
+        }
+        final Set<FEATURE> pluginFeatures = plugin.getFeatures();
+        if (pluginFeatures == null || pluginFeatures.size() == 0) {
+            return false;
+        }
+        return pluginFeatures.containsAll(features);
+    }
+
+    protected boolean matchesFeaturesNot(LazyHostPlugin plugin) {
+        final Set<FEATURE> featuresNot = this.getFeaturesNot();
+        if (featuresNot == null || featuresNot.isEmpty()) {
+            return true;
+        }
+        final Set<FEATURE> pluginFeatures = plugin.getFeatures();
+        if (pluginFeatures == null || pluginFeatures.size() == 0) {
+            return true;
+        }
+        for (final FEATURE featureNot : featuresNot) {
+            if (pluginFeatures.contains(featureNot)) {
                 return false;
-            }
-            for (FEATURE requiredFeature : features) {
-                boolean found = false;
-                for (FEATURE pluginFeature : pluginFeatures) {
-                    if (requiredFeature.equals(pluginFeature)) {
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) {
-                    return false;
-                }
             }
         }
         return true;
     }
 
-    protected boolean matchesHost(LazyHostPlugin plugin) {
-        final List<String> hosts = getHosts();
-        if (hosts != null && !hosts.isEmpty()) {
-            final String pluginHost = plugin.getDisplayName();
-            if (pluginHost == null) {
-                return false;
-            }
-            for (String host : hosts) {
-                if (host != null && host.equalsIgnoreCase(pluginHost)) {
-                    return true;
-                }
-            }
-            return false;
+    protected boolean matchesHost(final LazyHostPlugin plugin) {
+        final Set<String> hosts = getHosts();
+        if (hosts == null || hosts.isEmpty()) {
+            return true;
         }
-        return true;
+        final String pluginHost = plugin.getDisplayName();
+        return pluginHost != null && hosts.contains(pluginHost.toLowerCase(Locale.ROOT));
     }
 
     /**
@@ -204,7 +223,7 @@ public class LazyHostPluginFilter {
      *            the plugin to check
      * @return true if the plugin matches all filter criteria, false otherwise
      */
-    public boolean matches(LazyHostPlugin plugin) {
+    public boolean matches(final LazyHostPlugin plugin) {
         if (plugin == null) {
             return false;
         }
@@ -213,12 +232,16 @@ public class LazyHostPluginFilter {
         if (premium != null && premium.booleanValue() != plugin.isPremium()) {
             return false;
         }
-        // Check hosts list
-        if (!matchesHost(plugin)) {
+        // Check features not
+        if (!matchesFeaturesNot(plugin)) {
             return false;
         }
         // Check features
         if (!matchesFeatures(plugin)) {
+            return false;
+        }
+        // Check hosts list
+        if (!matchesHost(plugin)) {
             return false;
         }
         return true;

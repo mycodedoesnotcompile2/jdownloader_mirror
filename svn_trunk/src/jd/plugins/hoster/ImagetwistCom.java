@@ -18,22 +18,28 @@ package jd.plugins.hoster;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
+
+import org.appwork.net.protocol.http.HTTPConstants;
+import org.appwork.utils.Regex;
+import org.appwork.utils.StringUtils;
+import org.jdownloader.plugins.components.XFileSharingProBasic;
+import org.jdownloader.plugins.controller.host.LazyHostPlugin;
 
 import jd.PluginWrapper;
 import jd.http.Browser;
+import jd.http.URLConnectionAdapter;
 import jd.parser.html.Form;
 import jd.parser.html.Form.MethodType;
 import jd.plugins.Account;
 import jd.plugins.Account.AccountType;
 import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
+import jd.plugins.LinkStatus;
+import jd.plugins.PluginException;
 
-import org.appwork.utils.Regex;
-import org.appwork.utils.StringUtils;
-import org.jdownloader.plugins.components.XFileSharingProBasic;
-
-@HostPlugin(revision = "$Revision: 53413 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
 public class ImagetwistCom extends XFileSharingProBasic {
     public ImagetwistCom(final PluginWrapper wrapper) {
         super(wrapper);
@@ -53,6 +59,31 @@ public class ImagetwistCom extends XFileSharingProBasic {
         /** 2026-07-15: Dedicated subdomain. Files hosted there cannot be accessed via "imagetwist.com" main domain! */
         ret.add(new String[] { "phun.imagetwist.com" });
         return ret;
+    }
+
+    @Override
+    public Boolean verifyDownloadableContent(Set<LazyHostPlugin> plugins, URLConnectionAdapter urlConnection) {
+        final Boolean ret = super.verifyDownloadableContent(plugins, urlConnection);
+        if ((ret == null || Boolean.TRUE.equals(ret)) && isOfflineImage(urlConnection)) {
+            return Boolean.FALSE;
+        }
+        return ret;
+    }
+
+    private boolean isOfflineImage(URLConnectionAdapter con) {
+        if (con.getResponseCode() == 200 && StringUtils.containsIgnoreCase(con.getContentType(), "image") && StringUtils.contains(con.getHeaderField(HTTPConstants.HEADER_ETAG), "1638539258")) {
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    protected void followDownloadConnection(URLConnectionAdapter con, boolean ignore) throws Exception {
+        if (isOfflineImage(con)) {
+            con.disconnect();
+            throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
+        }
+        super.followDownloadConnection(con, ignore);
     }
 
     public static String[] getAnnotationNames() {
