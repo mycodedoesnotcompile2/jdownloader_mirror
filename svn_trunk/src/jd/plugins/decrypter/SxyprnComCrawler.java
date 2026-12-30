@@ -24,7 +24,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.PluginForHost;
 import jd.plugins.hoster.SxyprnCom;
 
-@DecrypterPlugin(revision = "$Revision: 54120 $", interfaceVersion = 2, names = { "sxyprn.com" }, urls = { "https?://(?:www\\.)?sxyprn\\.(?:com|net)/.+" })
+@DecrypterPlugin(revision = "$Revision: 54409 $", interfaceVersion = 10, names = { "sxyprn.com" }, urls = { "https?://(?:www\\.)?sxyprn\\.(?:com|net)/.+" })
 public class SxyprnComCrawler extends PluginForDecrypt {
     public SxyprnComCrawler(PluginWrapper wrapper) {
         super(wrapper);

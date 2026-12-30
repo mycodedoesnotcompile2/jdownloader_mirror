@@ -42,7 +42,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54409 $", interfaceVersion = 3, names = {}, urls = {})
 public class FirestreamTo extends PluginForHost {
     public FirestreamTo(final PluginWrapper wrapper) {
         super(wrapper);
@@ -137,6 +137,12 @@ public class FirestreamTo extends PluginForHost {
         }
         final String videoDataJson = br.getRegex("<script id=\"video-data\" type=\"application/json\">(.*?)</script>").getMatch(0);
         if (videoDataJson == null) {
+            final Browser brc = br.cloneBrowser();
+            brc.getPage("/api/videos/" + fid + "/cold-restore");
+            final Map<String, Object> response = restoreFromString(brc.getRequest().getHtmlCode(), TypeRef.MAP);
+            if ("Restore service unavailable".equals(response.get("error"))) {
+                throw new PluginException(LinkStatus.ERROR_TEMPORARILY_UNAVAILABLE, "Restore service unavailable");
+            }
             throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
         }
         final Map<String, Object> root = restoreFromString(videoDataJson, TypeRef.MAP);

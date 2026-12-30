@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
+import org.appwork.net.protocol.http.HTTPConstants;
 import org.appwork.storage.TypeRef;
 import org.appwork.utils.StringUtils;
 import org.jdownloader.plugins.controller.LazyPlugin;
@@ -25,7 +26,7 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 52588 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54416 $", interfaceVersion = 10, names = {}, urls = {})
 public class PorncomixinfoNet extends PluginForDecrypt {
     @Override
     public Browser createNewBrowserInstance() {
@@ -49,6 +50,8 @@ public class PorncomixinfoNet extends PluginForDecrypt {
     private List<String> getDeadDomains() {
         final ArrayList<String> deadDomains = new ArrayList<String>();
         deadDomains.add("porncomixinfo.com"); // 2024-09-04
+        deadDomains.add("binalbro.com");
+        deadDomains.add("porncomixinfo.net");
         return deadDomains;
     }
 
@@ -83,6 +86,8 @@ public class PorncomixinfoNet extends PluginForDecrypt {
         if (br.getHttpConnection().getResponseCode() == 404) {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
+        final ArrayList<String[]> customHeaders = new ArrayList<String[]>();
+        customHeaders.add(new String[] { HTTPConstants.HEADER_REQUEST_USER_AGENT, br.getRequest().getHeaders().getValue(HTTPConstants.HEADER_REQUEST_USER_AGENT) });
         final ArrayList<DownloadLink> ret = new ArrayList<DownloadLink>();
         final Regex urlinfo = new Regex(param.getCryptedUrl(), this.getSupportedLinks());
         final String seriesSlug = urlinfo.getMatch(0);
@@ -105,6 +110,7 @@ public class PorncomixinfoNet extends PluginForDecrypt {
                 for (final Map<String, Object> imagesmap : imagesmaps) {
                     final String imageurl = imagesmap.get("src").toString();
                     final DownloadLink link = createDownloadlink(DirectHTTP.createURLForThisPlugin(imageurl));
+                    link.setProperty(DirectHTTP.PROPERTY_HEADERS, customHeaders);
                     link.setAvailable(true);
                     ret.add(link);
                 }
@@ -128,6 +134,7 @@ public class PorncomixinfoNet extends PluginForDecrypt {
                             continue;
                         }
                         final DownloadLink link = createDownloadlink(DirectHTTP.createURLForThisPlugin(imageurl));
+                        link.setProperty(DirectHTTP.PROPERTY_HEADERS, customHeaders);
                         ret.add(link);
                     }
                 }
@@ -138,6 +145,7 @@ public class PorncomixinfoNet extends PluginForDecrypt {
             for (final String url : urls) {
                 if (StringUtils.endsWithCaseInsensitive(url, "cover.jpg") || StringUtils.endsWithCaseInsensitive(url, "cover.webp")) {
                     final DownloadLink link = createDownloadlink(DirectHTTP.createURLForThisPlugin(url));
+                    link.setProperty(DirectHTTP.PROPERTY_HEADERS, customHeaders);
                     ret.add(link);
                 } else if (StringUtils.endsWithCaseInsensitive(url, ".webp")) {
                     webpurls.add(url);
@@ -147,6 +155,7 @@ public class PorncomixinfoNet extends PluginForDecrypt {
                 /* Final fallback for cover URLs */
                 for (final String webpurl : webpurls) {
                     final DownloadLink link = createDownloadlink(DirectHTTP.createURLForThisPlugin(webpurl));
+                    link.setProperty(DirectHTTP.PROPERTY_HEADERS, customHeaders);
                     ret.add(link);
                 }
             }

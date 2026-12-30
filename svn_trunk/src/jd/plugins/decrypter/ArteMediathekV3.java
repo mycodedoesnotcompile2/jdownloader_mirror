@@ -41,6 +41,7 @@ import org.jdownloader.plugins.components.config.ArteMediathekConfig.QualitySele
 import org.jdownloader.plugins.components.config.ArteMediathekConfig.ThumbnailFilenameMode;
 import org.jdownloader.plugins.components.hls.HlsContainer;
 import org.jdownloader.plugins.components.hls.HlsContainer.CODEC_TYPE;
+import org.jdownloader.plugins.components.hls.HlsContainer.MEDIA.TYPE;
 import org.jdownloader.plugins.components.hls.HlsContainer.StreamCodec;
 import org.jdownloader.plugins.components.hls.HlsContainerStorable;
 import org.jdownloader.plugins.controller.LazyPlugin;
@@ -62,7 +63,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.ArteTv;
 import jd.plugins.hoster.DirectHTTP;
 
-@DecrypterPlugin(revision = "$Revision: 54407 $", interfaceVersion = 4, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54409 $", interfaceVersion = 4, names = {}, urls = {})
 public class ArteMediathekV3 extends PluginForDecrypt {
     public ArteMediathekV3(PluginWrapper wrapper) {
         super(wrapper);
@@ -326,7 +327,7 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         final String programId = vid.get("programId").toString();
         final String title = vid.get("title").toString();
         /* is NOT the video subtitle(s) */
-        final String subtitle = (String) vid.get("subtitle");
+        final String subtitle = StringUtils.valueOrEmpty((String) vid.get("subtitle"));
         final String date;
         final Object firstBroadcastDateO = vid.get("firstBroadcastDate");
         if (firstBroadcastDateO != null) {
@@ -484,7 +485,6 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                         // TODO
                         throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT, "Unknown quality:" + url);
                     }
-                    // TODO: no subtitles yet
                     String audioCode = null;
                     String audioShortLabel = null;
                     boolean enhances_speech_intelligibility = false;
@@ -756,18 +756,6 @@ public class ArteMediathekV3 extends PluginForDecrypt {
                  * would still be incorperated in BEST selection which would be wrong.
                  */
                 if (videoStreamsByLanguage.size() > 1) {
-                    /* Only even allow to skip items if there are more than two versions */
-                    if (versionInfo.hasAnySubtitle()) {
-                        if (AudioType.AUDIO_DESCRIPTION.equals(versionInfo.getAudioType()) && !cfg.isCrawlSubtitledBurnedInVersionsAudioDescription()) {
-                            continue;
-                        } else if (versionInfo.hasSubtitleFull() && !cfg.isCrawlSubtitledBurnedInVersionsFull()) {
-                            continue;
-                        } else if (versionInfo.hasSubtitlePartial() && !cfg.isCrawlSubtitledBurnedInVersionsPartial()) {
-                            continue;
-                        } else if (versionInfo.hasSubtitleForHearingImpaired() && !cfg.isCrawlSubtitledBurnedInVersionsHearingImpaired()) {
-                            continue;
-                        }
-                    }
                     if (cfg.getLanguageSelectionMode() == LanguageSelectionMode.ALL_SELECTED) {
                         /* Allow only selected languages, skip the rest */
                         if (!selectedLanguages.contains(versionInfo.getAudioLanguage())) {
@@ -895,11 +883,11 @@ public class ArteMediathekV3 extends PluginForDecrypt {
     }
 
     private String getAndSetFilename(final DownloadLink link) {
-        String filename;
         final ArteMediathekConfig cfg = get(this.getConfigInterface());
         final FilenameSchemeType schemeType = cfg.getFilenameSchemeTypeV2();
-        String customFilenameScheme = cfg.getFilenameScheme();
-        if (schemeType == FilenameSchemeType.CUSTOM && !StringUtils.isEmpty(customFilenameScheme)) {
+        String customFilenameScheme;
+        String filename;
+        if (schemeType == FilenameSchemeType.CUSTOM && !StringUtils.isEmpty(customFilenameScheme = schemeType.getPattern(cfg))) {
             /* User customized filename scheme */
             /* Legacy compatibility for old arte config/crawler version 46182 */
             customFilenameScheme = customFilenameScheme.replace("*vpi*__*language*", "*vpi*_*language*"); // fix old mistake: one
@@ -908,12 +896,11 @@ public class ArteMediathekV3 extends PluginForDecrypt {
             customFilenameScheme = customFilenameScheme.replace("*title*", "*title_and_subtitle*"); // update changed tag name
             filename = customFilenameScheme;
         } else if (schemeType == FilenameSchemeType.ORIGINAL) {
-            filename = "*original_filename*";
+            filename = schemeType.getPattern(cfg);
         } else if (schemeType == FilenameSchemeType.LEGACY) {
-            filename = "*date*_arte_*title_and_subtitle*_*video_id*_*language*_*shortlanguage*_*resolution*_*bitrate**ext*";
+            filename = schemeType.getPattern(cfg);
         } else {
-            /* FilenameSchemeType.DEFAULT and fallback */
-            filename = "*date*_*platform*_*title_and_subtitle*_*video_id*_*language*_*shortlanguage*_*resolution*_*bitrate**ext*";
+            filename = schemeType.getPattern(cfg);
         }
         final String width = link.getStringProperty(PROPERTY_WIDTH);
         final String height = link.getStringProperty(PROPERTY_HEIGHT);
@@ -922,7 +909,17 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         filename = filename.replace("*date*", link.getStringProperty(PROPERTY_DATE));
         final String shortLanguage = link.getStringProperty(PROPERTY_ORIGINAL_AUDIO_LANGUAGE, link.getStringProperty(PROPERTY_AUDIO_SHORT_LABEL, ""));
         filename = filename.replace("*shortlanguage*", shortLanguage);
-        filename = filename.replace("*language*", link.getStringProperty(PROPERTY_AUDIO_LABEL));
+        String language = link.getStringProperty(PROPERTY_AUDIO_LABEL);
+        final HlsContainerStorable linkContainer = HlsContainerStorable.restoreFrom(link);
+        if (linkContainer != null && linkContainer.getMedia(TYPE.SUBTITLES, null).size() > 0) {
+            if (filename.contains("*subtitle_language*")) {
+                filename = filename.replace("*subtitle_language*", linkContainer.getMedia(TYPE.SUBTITLES, null).get(0).getName());
+            } else {
+                language += " (Subtitle=" + linkContainer.getMedia(TYPE.SUBTITLES, null).get(0).getName() + ")";
+            }
+        }
+        filename = filename.replace("*subtitle_language*", "");/* handled in condition above */
+        filename = filename.replace("*language*", language);
         filename = filename.replace("*width*", width);
         filename = filename.replace("*height*", height);
         filename = filename.replace("*resolution*", width + "x" + height);
@@ -936,8 +933,8 @@ public class ArteMediathekV3 extends PluginForDecrypt {
         } else {
             filename = filename.replace("*bitrate*", "");
         }
-        filename = filename.replace("*video_codec*", link.getStringProperty(PROPERTY_VIDEO_CODEC, ""));
-        filename = filename.replace("*stream_type*", link.hasCompressedProperty(HlsContainerStorable.DOWNLOADLINK_PROPERTY) ? "HLS" : "MP4");
+        filename = filename.replace("*video_codec*", link.getStringProperty(PROPERTY_VIDEO_CODEC, (linkContainer != null ? "" : "H264")));
+        filename = filename.replace("*stream_type*", linkContainer != null ? "HLS" : "MP4");
         filename = filename.replace("*original_filename*", link.getStringProperty(PROPERTY_ORIGINAL_FILENAME));
         filename = filename.replace("*ext*", ".mp4");
         filename = filename.replace("*title*", link.getStringProperty(PROPERTY_TITLE));

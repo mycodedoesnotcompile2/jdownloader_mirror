@@ -39,7 +39,7 @@ import jd.plugins.HostPlugin;
 import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 
-@HostPlugin(revision = "$Revision: 54403 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54409 $", interfaceVersion = 3, names = {}, urls = {})
 public class ImagetwistCom extends XFileSharingProBasic {
     public ImagetwistCom(final PluginWrapper wrapper) {
         super(wrapper);
@@ -128,12 +128,13 @@ public class ImagetwistCom extends XFileSharingProBasic {
 
     @Override
     protected String getDllinkImagehost(DownloadLink link, Account account, Browser br, final String src) {
-        String dllink = super.getDllinkImagehost(link, account, br, src);
-        if (StringUtils.isEmpty(dllink)) {
-            // phun.imagetwist.com
-            dllink = new Regex(src, "src\\s*=\\s*\"(https?://[^\"]+)\"[^>]*class\\s*=\\s*\"pic").getMatch(0);
+        if ("phun.imagetwist.com".equals(getHost())) {
+            final String dllink = new Regex(src, "src\\s*=\\s*\"(https?://[^\"]+)\"[^>]*class\\s*=\\s*\"pic").getMatch(0);
+            if (dllink != null) {
+                return dllink;
+            }
         }
-        return dllink;
+        return super.getDllinkImagehost(link, account, br, src);
     }
 
     @Override

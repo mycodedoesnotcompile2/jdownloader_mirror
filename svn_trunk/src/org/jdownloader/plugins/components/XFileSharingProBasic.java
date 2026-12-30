@@ -13,10 +13,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Currency;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -78,6 +80,7 @@ import jd.config.SubConfiguration;
 import jd.controlling.AccountController;
 import jd.controlling.linkcrawler.LinkCrawlerDeepInspector;
 import jd.http.Browser;
+import jd.http.Cookie.ManualCookie;
 import jd.http.Cookies;
 import jd.http.Request;
 import jd.http.URLConnectionAdapter;
@@ -106,7 +109,7 @@ import jd.plugins.components.PluginJSonUtils;
 import jd.plugins.components.SiteType.SiteTemplate;
 import jd.plugins.components.UserAgents;
 
-@HostPlugin(revision = "$Revision: 54402 $", interfaceVersion = 2, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54412 $", interfaceVersion = 2, names = {}, urls = {})
 public abstract class XFileSharingProBasic extends PluginForHost implements DownloadConnectionVerifier {
     public XFileSharingProBasic(PluginWrapper wrapper) {
         super(wrapper);
@@ -213,7 +216,7 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
 
     @Override
     public LazyPlugin.FEATURE[] getFeatures() {
-        final Set<LazyPlugin.FEATURE> ret = new HashSet<LazyPlugin.FEATURE>();
+        final EnumSet<LazyPlugin.FEATURE> ret = EnumSet.noneOf(LazyPlugin.FEATURE.class);
         if (enableAccountApiOnlyMode()) {
             ret.add(LazyPlugin.FEATURE.API_KEY_LOGIN);
         } else {
@@ -3951,6 +3954,10 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
     protected String correctBR(final Browser br) {
         synchronized (correctedBrowserRequestMap) {
             final Request request = br.getRequest();
+            if (StringUtils.containsIgnoreCase(br.getHttpConnection().getContentType(), "application/json")) {
+                /* do not alter json response */
+                return request.getHtmlCode();
+            }
             String html[] = correctedBrowserRequestMap.get(request);
             if (html == null) {
                 html = new String[2];
@@ -5020,7 +5027,14 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
     }
 
     protected void fetchAccountInfoWebsiteStorage(final Browser br, final Account account, final AccountInfo ai) throws Exception {
-        final String space[] = new Regex(getCorrectBR(br), ">\\s*Used space:?\\s*</td>.*?<td.*?b>\\s*([0-9\\.]+)\\s*(?:of\\s*[0-9\\.]+)?\\s*(KB|MB|GB|TB)?\\s*</b>").getRow(0);
+        /* for example: katfile.com */
+        String space[] = new Regex(getCorrectBR(br), ">\\s*(?:已使用空间|Used space)\\s*</span>\\s*<small>\\s*([0-9\\.]+)\\s*/\\s*([0-9\\.]+)\\s*([TGMKB]+)").getRow(0);
+        if (space != null) {
+            final long storageUsed = parseSize(Size.TRAFFIC, space[0] + " " + space[2]);
+            ai.setUsedSpace(storageUsed);
+            return;
+        }
+        space = new Regex(getCorrectBR(br), ">\\s*Used space:?\\s*</td>.*?<td.*?b>\\s*([0-9\\.]+)\\s*(?:of\\s*[0-9\\.]+)?\\s*(KB|MB|GB|TB)?\\s*</b>").getRow(0);
         if (space == null || space.length == 0) {
             return;
         }
@@ -6062,11 +6076,13 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
     /* Set cookies on all known domains */
     private void setCookies(final Browser br, final Cookies cookies) {
         cookies.remove("lang");
+        cookies.remove("lang_manual");
+        cookies.add(new ManualCookie(getHost(), "lang", "english"));
+        // without lang_manual, auto language detection has higher priority (eg katfile)
+        cookies.add(new ManualCookie(getHost(), "lang_manual", "2"));
         br.setCookies(cookies);
         for (final String domain : siteSupportedNames()) {
             br.setCookies(domain, cookies);
-            // set/override lang cookies
-            br.setCookie(domain, "lang", "english");
         }
     }
 
@@ -7333,29 +7349,52 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
         try {
             this.prepBrowser(br, getMainPage(br));
             br.setCookiesExclusive(true);
+            final Map<DownloadLink, Integer> filenameRetryMap = new IdentityHashMap<DownloadLink, Integer>();
+            final LinkedList<DownloadLink> retryList = new LinkedList<DownloadLink>();
             final List<DownloadLink> links = new ArrayList<DownloadLink>();
             int index = 0;
-            while (index < urls.length) {
+            while (index < urls.length || retryList.size() > 0) {
                 links.clear();
+                final StringBuilder sb = new StringBuilder();
                 /* 2026-12-07: Tested with up to 100 items using xfilesharing.com demo page (not logged in) */
                 while (index < urls.length && links.size() < 100) {
                     final DownloadLink link = urls[index];
                     index++;
                     /* ShortURLs need to be single-checked. */
                     if (!isShortURL(link)) {
+                        if (sb.length() > 0) {
+                            sb.append("\n");
+                        }
+                        final String url = this.getNormalizedDownloadURL(link);
+                        sb.append(url);
                         links.add(link);
                     }
+                }
+                while (retryList.size() > 0 && links.size() < 100) {
+                    final DownloadLink link = retryList.removeLast();
+                    if (sb.length() > 0) {
+                        sb.append("\n");
+                    }
+                    String url = this.getNormalizedDownloadURL(link);
+                    switch (filenameRetryMap.get(link)) {
+                    case 1:
+                        /* URLDecode */
+                        url = URLEncode.decodeURIComponent(url);
+                        break;
+                    case 2:
+                        /* fuid only */
+                        final String fuid = this.getFUIDFromURL(link);
+                        url = url.replaceFirst(Pattern.quote(fuid) + ".*", fuid);
+                        break;
+                    default:
+                        throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
+                    }
+                    sb.append(url);
+                    links.add(link);
                 }
                 if (links.isEmpty()) {
                     /* Only ShortURLs */
                     continue;
-                }
-                final StringBuilder sb = new StringBuilder();
-                for (final DownloadLink link : links) {
-                    if (sb.length() > 0) {
-                        sb.append("\n");
-                    }
-                    sb.append(this.getNormalizedDownloadURL(link));
                 }
                 final Map<String, Object> params = new LinkedHashMap<String, Object>();
                 params.put("list", sb.toString());
@@ -7387,6 +7426,7 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
                         }
                     }
                     final String color = result != null ? result.get("color").toString() : null;
+                    final String status = result != null ? result.get("status").toString() : null;
                     if ("green".equalsIgnoreCase(color)) {
                         numberofOnline++;
                         final String filesizeWithUnit = (String) result.get("fsize");
@@ -7401,8 +7441,20 @@ public abstract class XFileSharingProBasic extends PluginForHost implements Down
                             link.setAvailable(true);
                         }
                     } else if ("red".equalsIgnoreCase(color)) {
-                        numberofOffline++;
-                        link.setAvailable(false);
+                        if ("Filename don't match!".equals(status)) {
+                            retryList.add(link);
+                            final Integer retryMode = filenameRetryMap.getOrDefault(link, Integer.valueOf(0)) + 1;
+                            filenameRetryMap.put(link, retryMode);
+                            logger.info("Retry link status:" + status + " for " + fuid + " mode" + retryMode);
+                            link.setAvailable(true);
+                        } else if ("Not found!".equals(status)) {
+                            numberofOffline++;
+                            link.setAvailable(false);
+                        } else {
+                            logger.info("Unknown link status:" + status);
+                            numberofOffline++;
+                            link.setAvailable(false);
+                        }
                     } else {
                         logger.warning("Unknown linkcheck status '" + color + "' for: " + link.getPluginPatternMatcher());
                     }

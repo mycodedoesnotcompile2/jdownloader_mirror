@@ -7427,7 +7427,7 @@ public interface GuiTranslation extends TranslateInterface {
     @Default(lngs = { "en" }, values = { "Audio Bitrate" })
     String YOUTUBE_CONFIG_PANEL_TABLE_AUDIO_BITRATE();
 
-    @Default(lngs = { "en" }, values = { "Typ" })
+    @Default(lngs = { "en" }, values = { "Type" })
     String YOUTUBE_CONFIG_PANEL_TABLE_TYPE();
 
     @Default(lngs = { "en" }, values = { "Image: %s1" })

@@ -27,6 +27,17 @@ import java.util.regex.Pattern;
 import javax.script.ScriptEngine;
 import javax.script.ScriptEngineManager;
 
+import org.appwork.utils.DebugMode;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.encoding.URLEncode;
+import org.jdownloader.plugins.components.config.HitomiLaConfig;
+import org.jdownloader.plugins.components.config.HitomiLaConfig.PreferredImageFormat;
+import org.jdownloader.plugins.config.PluginJsonConfig;
+import org.jdownloader.plugins.controller.LazyPlugin;
+import org.jdownloader.scripting.JavaScriptEngineFactory;
+import org.mozilla.javascript.Context;
+import org.mozilla.javascript.FunctionObject;
+
 import jd.PluginWrapper;
 import jd.controlling.ProgressController;
 import jd.http.Browser;
@@ -44,23 +55,12 @@ import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 import jd.plugins.hoster.DirectHTTP;
 
-import org.appwork.utils.DebugMode;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.encoding.URLEncode;
-import org.jdownloader.plugins.components.config.HitomiLaConfig;
-import org.jdownloader.plugins.components.config.HitomiLaConfig.PreferredImageFormat;
-import org.jdownloader.plugins.config.PluginJsonConfig;
-import org.jdownloader.plugins.controller.LazyPlugin;
-import org.jdownloader.scripting.JavaScriptEngineFactory;
-import org.mozilla.javascript.Context;
-import org.mozilla.javascript.FunctionObject;
-
 /**
  *
  * @author raztoki
  *
  */
-@DecrypterPlugin(revision = "$Revision: 54120 $", interfaceVersion = 3, names = { "hitomi.la" }, urls = { "https?://(?:www\\.)?hitomi\\.la/(?:galleries/\\d+\\.html|reader/\\d+\\.html|[^/]+/.*?-\\d+\\.html)" })
+@DecrypterPlugin(revision = "$Revision: 54409 $", interfaceVersion = 3, names = { "hitomi.la" }, urls = { "https?://(?:www\\.)?hitomi\\.la/(?:galleries/\\d+\\.html|reader/\\d+\\.html|[^/]+/.*?-\\d+\\.html)" })
 public class HitomiLa extends PluginForDecrypt {
     public HitomiLa(PluginWrapper wrapper) {
         super(wrapper);
@@ -233,8 +233,7 @@ public class HitomiLa extends PluginForDecrypt {
     public static final Pattern SUBDOMAIN_FROM_URL_PATTERN  = Pattern.compile("/[0-9a-f]/([0-9a-f]{2})/");
     public static final Pattern URL_FROM_URL_PATTERN        = Pattern.compile("//..?\\.(hitomi\\.la|gold-usergeneratedcontent\\.net)/");
     public static final Pattern FULL_PATH_FROM_HASH_PATTERN = Pattern.compile("^.*(..)(.)$");
-
-    private ScriptEngine engine = null;
+    private ScriptEngine        engine                      = null;
 
     public static String jsStringPad(String string) {
         final String ret = StringUtils.fillPre(string, "0", 3);
@@ -260,7 +259,7 @@ public class HitomiLa extends PluginForDecrypt {
         return ret;
     }
 
-    protected String fetchGG(Browser br) throws IOException {
+    protected static String fetchGG(Browser br) throws IOException {
         final Browser brc = br.cloneBrowser();
         brc.setFollowRedirects(true);
         String gg = brc.getPage("https://ltn.gold-usergeneratedcontent.net/gg.js");
@@ -280,6 +279,9 @@ public class HitomiLa extends PluginForDecrypt {
             if (StringUtils.isEmpty(js)) {
                 throw new PluginException(LinkStatus.ERROR_PLUGIN_DEFECT);
             }
+            js = js.replaceAll("(?m)^//.+[\r\n]+", "");
+            js = js.replaceAll("let ", "var ");
+            js = js.replaceAll("(?s)(var is_safari.*?function subdomain)", "function subdomain");
             final ScriptEngineManager manager = JavaScriptEngineFactory.getScriptEngineManager(this);
             engine = manager.getEngineByName("javascript");
             final Context jsContext = Context.enter();
@@ -289,6 +291,7 @@ public class HitomiLa extends PluginForDecrypt {
                 final Method jsStringPad = HitomiLa.class.getMethod("jsStringPad", new Class[] { String.class });
                 engine.put("jsStringPad", new FunctionObject("jsStringPad", jsStringPad, jsContext.initStandardObjects()));
                 engine.eval("var navigator={};");
+                engine.eval("var dtdd=false;");
                 engine.eval("navigator[\"userAgent\"] = \"test\";");
                 engine.eval(js);
                 final String gg = fetchGG(br);

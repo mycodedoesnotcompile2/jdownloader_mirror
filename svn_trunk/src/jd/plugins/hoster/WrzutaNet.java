@@ -22,7 +22,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import org.appwork.storage.JSonMapperException;
+import org.appwork.storage.TypeRef;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.formatter.SizeFormatter;
+import org.appwork.utils.formatter.TimeFormatter;
+import org.appwork.utils.parser.UrlQuery;
+import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.CaptchaHelperHostPluginCloudflareTurnstile;
+
 import jd.PluginWrapper;
+import jd.controlling.AccountController;
 import jd.http.Browser;
 import jd.http.Request;
 import jd.nutils.encoding.Encoding;
@@ -41,15 +50,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForHost;
 
-import org.appwork.storage.JSonMapperException;
-import org.appwork.storage.TypeRef;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.formatter.SizeFormatter;
-import org.appwork.utils.formatter.TimeFormatter;
-import org.appwork.utils.parser.UrlQuery;
-import org.jdownloader.captcha.v2.challenge.cloudflareturnstile.CaptchaHelperHostPluginCloudflareTurnstile;
-
-@HostPlugin(revision = "$Revision: 52354 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54409 $", interfaceVersion = 3, names = {}, urls = {})
 public class WrzutaNet extends PluginForHost {
     public WrzutaNet(PluginWrapper wrapper) {
         super(wrapper);
@@ -89,7 +90,7 @@ public class WrzutaNet extends PluginForHost {
     public static String[] getAnnotationUrls() {
         final List<String> ret = new ArrayList<String>();
         for (final String[] domains : getPluginDomains()) {
-            ret.add("https?://(?:www\\.)?" + buildHostsPatternPart(domains) + "/file/([A-Za-z0-9]{20})(/([^/]+))?");
+            ret.add("https?://(?:www\\.)?" + buildHostsPatternPart(domains) + "(?:/file)?/([A-Za-z0-9]{20})(/([^/]+))?");
         }
         return ret.toArray(new String[0]);
     }
@@ -139,7 +140,7 @@ public class WrzutaNet extends PluginForHost {
 
     @Override
     public AvailableStatus requestFileInformation(final DownloadLink link) throws IOException, PluginException {
-        return requestFileInformation(link, null);
+        return requestFileInformation(link, AccountController.getInstance().getValidAccount(this));
     }
 
     private AvailableStatus requestFileInformation(final DownloadLink link, final Account account) throws IOException, PluginException {
@@ -154,7 +155,7 @@ public class WrzutaNet extends PluginForHost {
             }
         }
         final boolean useAPI = true;
-        if (useAPI) {
+        if (useAPI && account != null) {
             return this.requestFileInformationAPI(link, account);
         } else {
             return this.requestFileInformationWebsite(link, account);
@@ -170,7 +171,13 @@ public class WrzutaNet extends PluginForHost {
             throw new PluginException(LinkStatus.ERROR_FILE_NOT_FOUND);
         }
         String filename = br.getRegex(">([^<]+)</h6>").getMatch(0);
+        if (filename == null) {
+            filename = br.getRegex("class\\s*=\\s*\"file-name\"\\s*>\\s*([^<]+)\\s*<").getMatch(0);
+        }
         String filesize = br.getRegex("Rozmiar:?\\s*</span>\\s*<span[^>]*>([^<]+)<").getMatch(0);
+        if (filesize == null) {
+            filesize = br.getRegex("Rozmiar:?\\s*<strong[^>]*>([^<]+)<").getMatch(0);
+        }
         if (filename != null) {
             link.setName(Encoding.htmlDecode(filename.trim()));
         } else {

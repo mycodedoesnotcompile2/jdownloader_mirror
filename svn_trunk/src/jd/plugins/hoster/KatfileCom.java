@@ -47,7 +47,7 @@ import jd.plugins.DownloadLink;
 import jd.plugins.HostPlugin;
 import jd.plugins.PluginException;
 
-@HostPlugin(revision = "$Revision: 54010 $", interfaceVersion = 3, names = {}, urls = {})
+@HostPlugin(revision = "$Revision: 54413 $", interfaceVersion = 3, names = {}, urls = {})
 public class KatfileCom extends XFileSharingProBasic {
     public KatfileCom(final PluginWrapper wrapper) {
         super(wrapper);
@@ -85,7 +85,7 @@ public class KatfileCom extends XFileSharingProBasic {
 
     private static BufferedImage colorize(BufferedImage original, Color color) {
         final BufferedImage ret = new BufferedImage(original.getWidth(), original.getHeight(), BufferedImage.TYPE_INT_RGB);
-        Graphics2D g2d = ret.createGraphics();
+        final Graphics2D g2d = ret.createGraphics();
         g2d.setColor(color);
         g2d.fillRect(0, 0, original.getWidth(), original.getHeight());
         g2d.drawImage(original, 0, 0, null);
@@ -109,7 +109,10 @@ public class KatfileCom extends XFileSharingProBasic {
          * 2026-10-23: New account page layout: <span>Traffic available today</span><small>0.0 / 200 GB today</small> --> "used / max" (same
          * format as the "Used space" bar)
          */
-        final String[] trafficUsedAndMax = new Regex(getCorrectBR(br), ">\\s*Traffic available(?:\\s*today)?\\s*</span>\\s*<small>\\s*([0-9\\.]+)\\s*/\\s*([0-9\\.]+)\\s*([TGMKB]+)").getRow(0);
+        String[] trafficUsedAndMax = new Regex(getCorrectBR(br), ">\\s*Traffic available(?:\\s*today)?\\s*</span>\\s*<small>\\s*([0-9\\.]+)\\s*/\\s*([0-9\\.]+)\\s*([TGMKB]+)").getRow(0);
+        if (trafficUsedAndMax == null) {
+            trafficUsedAndMax = new Regex(getCorrectBR(br), ">\\s*本月可用流量\\s*</span>\\s*<small>\\s*([0-9\\.]+)\\s*/\\s*([0-9\\.]+)\\s*([TGMKB]+)").getRow(0);
+        }
         if (trafficUsedAndMax != null) {
             final long trafficUsed = parseSize(Size.TRAFFIC, trafficUsedAndMax[0] + " " + trafficUsedAndMax[2]);
             final long trafficMax = parseSize(Size.TRAFFIC, trafficUsedAndMax[1] + " " + trafficUsedAndMax[2]);
@@ -171,6 +174,17 @@ public class KatfileCom extends XFileSharingProBasic {
     @Override
     protected boolean supports_lifetime_account() {
         return true;
+    }
+
+    @Override
+    protected boolean is_lifetime_account(Browser br) {
+        if (br.containsHTML("class\\s*=\\s*\"kacc-badge\"[^>]*>\\s*Lifetime\\s*<")) {
+            return true;
+        } else if (br.containsHTML("(高级账号有效至|Premium account expire)\\s*</div>\\s*<div[^>]*>\\s*Lifetime\\s*<")) {
+            return true;
+        } else {
+            return super.is_lifetime_account(br);
+        }
     }
 
     @Override
@@ -307,17 +321,6 @@ public class KatfileCom extends XFileSharingProBasic {
             return super.isOffline(link, br);
         }
     }
-    // @Override
-    // protected boolean isPremiumOnlyURL(final Browser br) {
-    // final String url = br != null ? br.getURL() : null;
-    // if (url == null) {
-    // return false;
-    // } else if (StringUtils.containsIgnoreCase(url, "/?op=registration&redirect=")) {
-    // return true;
-    // } else {
-    // return super.isPremiumOnlyURL(br);
-    // }
-    // }
 
     @Override
     protected String getPremiumOnlyErrorMessage(final Browser br) {

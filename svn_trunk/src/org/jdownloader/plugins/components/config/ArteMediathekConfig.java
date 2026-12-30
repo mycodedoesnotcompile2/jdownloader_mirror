@@ -1,5 +1,6 @@
 package org.jdownloader.plugins.components.config;
 
+import java.lang.ref.WeakReference;
 import java.util.Set;
 
 import org.appwork.storage.config.annotations.AboutConfig;
@@ -13,31 +14,30 @@ import org.appwork.utils.StringUtils;
 import org.jdownloader.plugins.config.Order;
 import org.jdownloader.plugins.config.PluginConfigInterface;
 import org.jdownloader.plugins.config.PluginHost;
+import org.jdownloader.plugins.config.PluginJsonConfig;
 import org.jdownloader.plugins.config.TakeValueFromSubconfig;
 import org.jdownloader.plugins.config.Type;
+import org.jdownloader.plugins.controller.host.HostPluginController;
+import org.jdownloader.plugins.controller.host.LazyHostPlugin;
 
 @PluginHost(host = "arte.tv", type = Type.CRAWLER)
 public interface ArteMediathekConfig extends PluginConfigInterface {
-    final String                                        text_CrawlThumbnail                                 = "Crawl thumbnail?";
-    final String                                        text_ThumbnailFilenameMode                          = "Set thumbnail filename mode";
-    final String                                        text_QualitySelectionMode                           = "Define how this plugin should pick your desired qualities";
-    final String                                        text_CrawlSubtitledBurnedInVersionsFull             = "Crawl subtitled burned in versions (full)?";
-    final String                                        text_CrawlSubtitledBurnedInVersionsPartial          = "Crawl subtitled burned in versions (partial/forced)?";
-    final String                                        text_CrawlSubtitledBurnedInVersionsHearingImpaired  = "Crawl subtitled burned in versions (hearing impaired)?";
-    final String                                        text_CrawlSubtitledBurnedInVersionsAudioDescription = "Crawl subtitled burned in versions (audio description)?";
-    final String                                        text_CrawlHTTP240p                                  = "Crawl 240p?";
-    final String                                        text_CrawlHTTP360p                                  = "Crawl 360p?";
-    final String                                        text_CrawlHTTP480p                                  = "Crawl 480p?";
-    final String                                        text_CrawlHTTP720p                                  = "Crawl 720p?";
-    final String                                        text_CrawlHTTP1080p                                 = "Crawl 1080p?";
-    final String                                        text_CrawlUnknownHTTPVideoQualities                 = "Crawl unknown http video qualities?";
-    final String                                        text_LanguageSelectionMode                          = "Language selection mode";
-    final String                                        text_QualitySelectionFallbackMode                   = "Define what to add if based on your selection no video results are found";
-    final String                                        text_GetFilenameSchemeTypeV2                        = "Select filename scheme type";
-    final String                                        text_GetFilenameScheme                              = "Enter custom filename scheme";
-    final String                                        text_GetPackagenameSchemeType                       = "Select package name scheme type";
-    final String                                        text_GetPackagenameScheme                           = "Enter custom package name scheme";
-    public static final ArteMediathekConfig.TRANSLATION TRANSLATION                                         = new TRANSLATION();
+    final String                                        text_CrawlThumbnail                 = "Crawl thumbnail?";
+    final String                                        text_ThumbnailFilenameMode          = "Set thumbnail filename mode";
+    final String                                        text_QualitySelectionMode           = "Define how this plugin should pick your desired qualities";
+    final String                                        text_CrawlHTTP240p                  = "Crawl 240p?";
+    final String                                        text_CrawlHTTP360p                  = "Crawl 360p?";
+    final String                                        text_CrawlHTTP480p                  = "Crawl 480p?";
+    final String                                        text_CrawlHTTP720p                  = "Crawl 720p?";
+    final String                                        text_CrawlHTTP1080p                 = "Crawl 1080p?";
+    final String                                        text_CrawlUnknownHTTPVideoQualities = "Crawl unknown http video qualities?";
+    final String                                        text_LanguageSelectionMode          = "Language selection mode";
+    final String                                        text_QualitySelectionFallbackMode   = "Define what to add if based on your selection no video results are found";
+    final String                                        text_GetFilenameSchemeTypeV2        = "Select filename scheme type";
+    final String                                        text_GetFilenameScheme              = "Enter custom filename scheme";
+    final String                                        text_GetPackagenameSchemeType       = "Select package name scheme type";
+    final String                                        text_GetPackagenameScheme           = "Enter custom package name scheme";
+    public static final ArteMediathekConfig.TRANSLATION TRANSLATION                         = new TRANSLATION();
 
     public static enum LANGUAGE {
         ENGLISH("en"),
@@ -73,22 +73,6 @@ public interface ArteMediathekConfig extends PluginConfigInterface {
 
         public String getThumbnailFilenameMode_label() {
             return text_ThumbnailFilenameMode;
-        }
-
-        public String getCrawlSubtitledBurnedInVersionsFull_label() {
-            return text_CrawlSubtitledBurnedInVersionsFull;
-        }
-
-        public String getCrawlSubtitledBurnedInVersionsPartial_label() {
-            return text_CrawlSubtitledBurnedInVersionsPartial;
-        }
-
-        public String getCrawlSubtitledBurnedInVersionsHearingImpaired_label() {
-            return text_CrawlSubtitledBurnedInVersionsHearingImpaired;
-        }
-
-        public String getCrawlSubtitledBurnedInVersionsAudioDescription_label() {
-            return text_CrawlSubtitledBurnedInVersionsAudioDescription;
         }
 
         public String getQualitySelectionMode_label() {
@@ -174,38 +158,6 @@ public interface ArteMediathekConfig extends PluginConfigInterface {
     ThumbnailFilenameMode getThumbnailFilenameMode();
 
     void setThumbnailFilenameMode(ThumbnailFilenameMode thumbnailFilenameScheme);
-
-    @AboutConfig
-    @DefaultBooleanValue(true)
-    @DescriptionForConfigEntry(text_CrawlSubtitledBurnedInVersionsFull)
-    @Order(60)
-    boolean isCrawlSubtitledBurnedInVersionsFull();
-
-    void setCrawlSubtitledBurnedInVersionsFull(boolean b);
-
-    @AboutConfig
-    @DefaultBooleanValue(true)
-    @DescriptionForConfigEntry(text_CrawlSubtitledBurnedInVersionsPartial)
-    @Order(61)
-    boolean isCrawlSubtitledBurnedInVersionsPartial();
-
-    void setCrawlSubtitledBurnedInVersionsPartial(boolean b);
-
-    @AboutConfig
-    @DefaultBooleanValue(true)
-    @DescriptionForConfigEntry(text_CrawlSubtitledBurnedInVersionsHearingImpaired)
-    @Order(62)
-    boolean isCrawlSubtitledBurnedInVersionsHearingImpaired();
-
-    void setCrawlSubtitledBurnedInVersionsHearingImpaired(boolean b);
-
-    @AboutConfig
-    @DefaultBooleanValue(true)
-    @DescriptionForConfigEntry(text_CrawlSubtitledBurnedInVersionsAudioDescription)
-    @Order(63)
-    boolean isCrawlSubtitledBurnedInVersionsAudioDescription();
-
-    void setCrawlSubtitledBurnedInVersionsAudioDescription(boolean b);
 
     public static enum QualitySelectionMode implements LabelInterface {
         BEST {
@@ -367,27 +319,60 @@ public interface ArteMediathekConfig extends PluginConfigInterface {
         DEFAULT {
             @Override
             public String getLabel() {
-                return "Default: *date*_*platform*_*title_and_subtitle*_*video_id*_*language*_*shortlanguage*_*resolution*_*bitrate**ext*";
+                return "Default: " + getPattern(null);
+            }
+
+            @Override
+            public String getPattern(ArteMediathekConfig cfg) {
+                return "*date*_*platform*_*title_and_subtitle*_*video_id*_*language*_*shortlanguage*_*subtitle_language*_*resolution*_*bitrate**ext*";
             }
         },
         ORIGINAL {
             @Override
             public String getLabel() {
-                return "Original";
+                return "Original: " + getPattern(null);
+            }
+
+            @Override
+            public String getPattern(ArteMediathekConfig cfg) {
+                return "*original_filename*";
             }
         },
         CUSTOM {
+            WeakReference<LazyHostPlugin> plugin = new WeakReference<LazyHostPlugin>(null);
+
             @Override
             public String getLabel() {
-                return "Custom";
+                return "Custom: " + getPattern(null);
+            }
+
+            @Override
+            public String getPattern(ArteMediathekConfig cfg) {
+                if (cfg != null) {
+                    return cfg.getFilenameScheme();
+                }
+                LazyHostPlugin plg;
+                if ((plg = plugin.get()) == null) {
+                    plg = HostPluginController.getInstance().get("arte.tv");
+                    plugin = new WeakReference<LazyHostPlugin>(plg);
+                }
+                final ArteMediathekConfig _cfg = PluginJsonConfig.get(plg, ArteMediathekConfig.class);
+                return _cfg.getFilenameScheme();
             }
         },
         LEGACY {
             @Override
             public String getLabel() {
-                return "Legacy (like old plugin: *date*_arte_*title_and_subtitle*_*video_id*_*language*_*shortlanguage*_*resolution*_*bitrate*)";
+                return "Legacy (like old plugin: " + getPattern(null) + ")";
+            }
+
+            @Override
+            public String getPattern(ArteMediathekConfig cfg) {
+                return "*date*_arte_*title_and_subtitle*_*video_id*_*language*_*shortlanguage*_*resolution*_*bitrate**ext*";
             }
         };
+
+        public abstract String getPattern(ArteMediathekConfig cfg);
     }
 
     @AboutConfig

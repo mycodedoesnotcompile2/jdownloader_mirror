@@ -34,7 +34,6 @@ import org.appwork.utils.net.URLHelper;
 import org.appwork.utils.parser.UrlQuery;
 import org.jdownloader.plugins.components.config.RaiplayItConfig;
 import org.jdownloader.plugins.components.config.RaiplayItConfig.QualitySelectionMode;
-import org.jdownloader.plugins.components.hls.HlsContainer;
 import org.jdownloader.plugins.config.PluginJsonConfig;
 import org.jdownloader.scripting.JavaScriptEngineFactory;
 
@@ -56,7 +55,7 @@ import jd.plugins.LinkStatus;
 import jd.plugins.PluginException;
 import jd.plugins.PluginForDecrypt;
 
-@DecrypterPlugin(revision = "$Revision: 52965 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54409 $", interfaceVersion = 3, names = {}, urls = {})
 public class RaiplayItCrawler extends PluginForDecrypt {
     public RaiplayItCrawler(PluginWrapper wrapper) {
         super(wrapper);
@@ -657,33 +656,21 @@ public class RaiplayItCrawler extends PluginForDecrypt {
             }
             if (crawlHLS) {
                 /* https://svn.jdownloader.org/issues/84276 */
-                logger.warning("Crawling HLS: Split audio/video could cause JD to only download video or audio");
                 final Browser hls = br.cloneBrowser();
                 hls.setFollowRedirects(true);
                 hls.getPage(dllink);
                 if (hls.getRegex("Access Denied").patternFind()) {
                     logger.severe("Access denied! The hmac is corrupt, maybe. Try to set a coherent User-Agent.");
                 }
-                final List<HlsContainer> availableQualities = HlsContainer.getHlsQualities(hls);
-                final ArrayList<HlsContainer> qualitiesToAdd = new ArrayList<HlsContainer>();
-                if (mode == QualitySelectionMode.BEST) {
-                    /* Add best quality only */
-                    final HlsContainer best = HlsContainer.findBestVideoByBandwidth(availableQualities);
-                    qualitiesToAdd.add(best);
-                } else {
-                    /* Add all available qualities */
-                    qualitiesToAdd.addAll(availableQualities);
-                }
-                for (final HlsContainer singleHlsQuality : availableQualities) {
-                    logger.info("Adding quality: " + singleHlsQuality.getStreamURL());
-                    final DownloadLink dl = this.createDownloadlink(singleHlsQuality.getStreamURL());
-                    final String filename = title + "_" + singleHlsQuality.getStandardFilename();
-                    dl.setFinalFileName(filename);
-                    dl._setFilePackage(fp);
-                    if (description != null) {
-                        dl.setComment(description);
+                final ArrayList<DownloadLink> downloadLinks = GenericM3u8Decrypter.parseM3U8(this, dllink, hls, null, null, title);
+                if (downloadLinks != null) {
+                    for (final DownloadLink downloadLink : downloadLinks) {
+                        downloadLink._setFilePackage(fp);
+                        if (description != null) {
+                            downloadLink.setComment(description);
+                        }
                     }
-                    ret.add(dl);
+                    ret.addAll(downloadLinks);
                 }
             }
         } else {

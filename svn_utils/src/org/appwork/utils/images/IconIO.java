@@ -190,15 +190,14 @@ public class IconIO {
                 ((ScalableIcon) delegate).paintIcon(c, g, x, y, getIconWidth(), getIconHeight());
                 return;
             }
-            final Graphics2D g2 = (Graphics2D) g;
-            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, this.interpolation.getHint());
+            final Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, interpolation.getHint());
             g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            final AffineTransform old = g2.getTransform();
             g2.translate(x, y);
-            g2.scale(this.faktor, this.faktor);
+            g2.scale(faktor, faktor);
             paintDelegate(c, g2, 0, 0, parents);
-            g2.setTransform(old);
+            g2.dispose();
         }
 
     }

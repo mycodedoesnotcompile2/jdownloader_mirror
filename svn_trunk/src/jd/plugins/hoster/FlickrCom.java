@@ -51,6 +51,7 @@ import jd.controlling.AccountController;
 import jd.http.Browser;
 import jd.http.Cookies;
 import jd.http.URLConnectionAdapter;
+import jd.http.requests.PostRequest;
 import jd.nutils.encoding.Encoding;
 import jd.parser.Regex;
 import jd.plugins.Account;
@@ -71,7 +72,7 @@ import jd.plugins.download.HashInfo;
 import jd.plugins.download.raf.HTTPDownloader;
 import jd.utils.JDUtilities;
 
-@HostPlugin(revision = "$Revision: 54369 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
+@HostPlugin(revision = "$Revision: 54409 $", interfaceVersion = 2, names = { "flickr.com" }, urls = { "https?://(?:www\\.)?flickr\\.com/photos/([^/]+)/(\\d+)(?:/in/album-\\d+|/in/gallery-\\d+@N\\d+-\\d+)?" })
 public class FlickrCom extends PluginForHost {
     public FlickrCom(PluginWrapper wrapper) {
         super(wrapper);
@@ -256,10 +257,12 @@ public class FlickrCom extends PluginForHost {
             return null;
         } else if (!"o".equalsIgnoreCase(getPreferredQualityStr(link))) {
             return null;
-        } else if (!StringUtils.containsIgnoreCase(storedDirecturl, "live.staticflickr.com")) {
-            return null;
         } else if (Boolean.FALSE.equals(link.getProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD))) {
             /* We already tried this and it did not work. */
+            return null;
+        } else if (StringUtils.containsIgnoreCase(storedDirecturl, "/photo_download.gne")) {
+            return storedDirecturl;
+        } else if (!StringUtils.containsIgnoreCase(storedDirecturl, "live.staticflickr.com")) {
             return null;
         }
         final String imageID = new Regex(storedDirecturl, "/\\d+/(\\d+)").getMatch(0);
@@ -267,7 +270,7 @@ public class FlickrCom extends PluginForHost {
         if (imageID == null || imageSecret == null) {
             return null;
         }
-        return "https://flickr.com/photo_download.gne?id=" + imageID + "&secret=" + imageSecret + "&size=o&source=photoPageEngagement";
+        return "https://www.flickr.com/photo_download.gne?id=" + imageID + "&secret=" + imageSecret + "&size=o&source=photoPageEngagement";
     }
 
     /**
@@ -315,9 +318,14 @@ public class FlickrCom extends PluginForHost {
      */
     private boolean openOriginalDownload(final DownloadLink link, final Account account, final String downloadURL) throws Exception {
         try {
-            br.setCurrentURL(link.getPluginPatternMatcher());
+            https: // www.flickr.com/photos/kxz/55107848491/
+            br.getHeaders().put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0");
+            br.setCurrentURL(link.getPluginPatternMatcher() + "/");
             /* 2026-12-16: Resume is not supported */
-            dl = jd.plugins.BrowserAdapter.openDownload(br, link, downloadURL, false, getMaxChunks(link));
+            final PostRequest post = br.createPostRequest(downloadURL + "&format=json", "cf-turnstile-response=");
+            post.getHeaders().put("Accept", "application/json");
+            post.getHeaders().put("Origin", "https://www.flickr.com");
+            dl = jd.plugins.BrowserAdapter.openDownload(br, link, post, false, getMaxChunks(link));
             this.handleConnectionErrors(br, dl.getConnection());
             link.setProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD, Boolean.TRUE);
             setHashFromConnection(link, dl.getConnection());
@@ -388,8 +396,9 @@ public class FlickrCom extends PluginForHost {
             storedDirecturl = null;
         }
         /* Picture direct-URLs are static --> Rely on them. */
+        final boolean isDownload = PluginEnvironment.DOWNLOAD.isCurrentPluginEnvironment();
         if (storedDirecturl != null) {
-            if (PluginEnvironment.DOWNLOAD.isCurrentPluginEnvironment() && !isVideo(link)) {
+            if (isDownload && !isVideo(link)) {
                 /* Photo directurls are static and handleDownload opens the connection right after this anyway -> No extra check needed. */
                 setFilename(this, link);
                 return AvailableStatus.TRUE;
@@ -416,7 +425,6 @@ public class FlickrCom extends PluginForHost {
         } else {
             availablecheckWebsite(link, account);
         }
-        final boolean isDownload = PluginEnvironment.DOWNLOAD.isCurrentPluginEnvironment();
         final boolean isVideo = isVideo(link);
         final String directurl;
         // directurl is fresh, either via availablecheckAPI(photos) or getVideoDownloadurlAPI(videos)
@@ -864,6 +872,11 @@ public class FlickrCom extends PluginForHost {
                 link.setProperty(PROPERTY_SECRET, secret);
             }
         } else {
+            final String secret = (String) photo.get("secret");
+            if (!StringUtils.isEmpty(secret)) {
+                /* required for (original) downloads */
+                link.setProperty(PROPERTY_SECRET, secret);
+            }
             extension = ".jpg";
             /* Try to find photo directurl right away */
             String maxQualityName = null;
@@ -871,9 +884,13 @@ public class FlickrCom extends PluginForHost {
             String userPreferredQualityDownloadurl = null;
             final String[] allPhotoQualities = getPhotoQualityStringsDescending();
             for (final String qualityStr : allPhotoQualities) {
-                final String url = (String) photo.get("url_" + qualityStr);
+                String url = (String) photo.get("url_" + qualityStr);
                 if (url == null) {
-                    continue;
+                    if ("o".equals(qualityStr) && !StringUtils.isEmpty(secret) && !Boolean.FALSE.equals(link.getProperty(PROPERTY_IMAGE_ORIGINAL_DOWNLOAD))) {
+                        url = "https://www.flickr.com/photo_download.gne?id=" + photoID + "&secret=" + secret + "&size=o&source=photoPageEngagement";
+                    } else {
+                        continue;
+                    }
                 }
                 /* First found = best */
                 if (maxQualityDownloadurl == null) {

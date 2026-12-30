@@ -21,6 +21,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
+import org.appwork.storage.TypeRef;
+import org.appwork.utils.StringUtils;
+import org.appwork.utils.formatter.SizeFormatter;
+import org.appwork.utils.parser.UrlQuery;
+import org.jdownloader.plugins.components.YetiShareCore;
+
 import jd.PluginWrapper;
 import jd.controlling.AccountController;
 import jd.controlling.ProgressController;
@@ -44,13 +50,7 @@ import jd.plugins.PluginForDecrypt;
 import jd.plugins.PluginForHost;
 import jd.plugins.components.SiteType.SiteTemplate;
 
-import org.appwork.storage.TypeRef;
-import org.appwork.utils.StringUtils;
-import org.appwork.utils.formatter.SizeFormatter;
-import org.appwork.utils.parser.UrlQuery;
-import org.jdownloader.plugins.components.YetiShareCore;
-
-@DecrypterPlugin(revision = "$Revision: 53513 $", interfaceVersion = 3, names = {}, urls = {})
+@DecrypterPlugin(revision = "$Revision: 54409 $", interfaceVersion = 3, names = {}, urls = {})
 public class GenericYetiShareFolder extends PluginForDecrypt {
     public GenericYetiShareFolder(PluginWrapper wrapper) {
         super(wrapper);
@@ -203,17 +203,17 @@ public class GenericYetiShareFolder extends PluginForDecrypt {
         }
         final int maxItemsPerPage = 100;
         if (folderIDFromHTML != null) {
-            folderquery.add("pageType", "folder");
-            folderquery.add("nodeId", folderIDFromHTML);
+            folderquery.addAndReplace("pageType", "folder");
+            folderquery.addAndReplace("nodeId", folderIDFromHTML);
         } else {
-            folderquery.add("pageType", "nonaccountshared");
-            folderquery.add("nodeId", "");
+            folderquery.addAndReplace("pageType", "nonaccountshared");
+            folderquery.addAndReplace("nodeId", "");
         }
-        folderquery.add("perPage", Integer.toString(maxItemsPerPage));
-        folderquery.add("filterOrderBy", "");
-        folderquery.add("additionalParams%5BsearchTerm%5D", "");
-        folderquery.add("additionalParams%5BfilterUploadedDateRange%5D", "");
-        folderquery.add("pageStart", "1");
+        folderquery.addAndReplace("perPage", Integer.toString(maxItemsPerPage));
+        folderquery.addAndReplace("filterOrderBy", "");
+        folderquery.addAndReplace("additionalParams%5BsearchTerm%5D", "");
+        folderquery.addAndReplace("additionalParams%5BfilterUploadedDateRange%5D", "");
+        folderquery.addAndReplace("pageStart", "1");
         br.postPage("/account/ajax/load_files", folderquery.toString());
         Map<String, Object> entries = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
         if (entries.containsKey("javascript")) {
@@ -295,6 +295,7 @@ public class GenericYetiShareFolder extends PluginForDecrypt {
                     final String filesizeStr = new Regex(html, "dtsizeraw\\s*=\\s*\"(\\d+)\"").getMatch(0);
                     final String internalFileID = new Regex(html, "fileId\\s*=\\s*\"(\\d+)\"").getMatch(0);
                     if (StringUtils.isEmpty(url) || StringUtils.isEmpty(internalFileID)) {
+                        System.out.println(22);
                         /* Skip invalid items */
                         continue;
                     } else if (!dupes.add(url)) {
@@ -354,7 +355,7 @@ public class GenericYetiShareFolder extends PluginForDecrypt {
             }
             final int numberofItemsNewThisPage = ret.size() - numberofResultsOld;
             logger.info("Crawled page " + page + " | New this page: " + numberofItemsNewThisPage + " | Total so far: " + ret.size());
-            final String nextpageStr = br.getRegex("onClick=\"loadImages\\('(?:folder|nonaccountshared)', '\\d+', (\\d+),[^\\)]+\\); return false;\"><span>Next</span>").getMatch(0);
+            final String nextpageStr = br.getRegex("onClick=\"loadImages\\('(?:folder|nonaccountshared)',\\s*'\\d*',\\s*(\\d+),[^\\)]+\\); return false;\">(\\s*" + (page + 1) + "|<span>Next</span>)").getMatch(0);
             /* Only continue if found page matches expected page! */
             if (this.isAbort()) {
                 logger.info("Stopping because: Aborted by user");
@@ -365,13 +366,13 @@ public class GenericYetiShareFolder extends PluginForDecrypt {
             } else if (nextpageStr == null) {
                 logger.info("Stopping because: Failed to find nextpage");
                 break pagination;
-            } else if (nextpageStr.equals(Integer.toString(page + 1))) {
-                logger.info("Stopping because: nextpage == current page");
+            } else if (!nextpageStr.equals(Integer.toString(page + 1))) {
+                logger.info("Stopping because: nextpage != expected nextpage " + (page + 1));
                 break pagination;
             }
             /* Continue to next page */
             page++;
-            folderquery.add("pageStart", Integer.toString(page));
+            folderquery.addAndReplace("pageStart", Integer.toString(page));
             br.postPage("/account/ajax/load_files", folderquery.toString());
             entries = restoreFromString(br.getRequest().getHtmlCode(), TypeRef.MAP);
             htmlInsideJson = (String) entries.get("html");
